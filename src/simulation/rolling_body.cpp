@@ -1,0 +1,1139 @@
+#include <kinetra/simulation/rolling_body.h>
+
+#include <kinetra/simulation/fingerprint.h>
+#include <kinetra/simulation/state_text.h>
+
+#include <algorithm>
+#include <cmath>
+#include <initializer_list>
+#include <limits>
+#include <stdexcept>
+#include <string_view>
+#include <utility>
+
+namespace kinetra {
+namespace {
+
+constexpr std::size_t axle_count = RollingState::axle_count;
+constexpr std::size_t wheel_count = RollingState::wheel_count;
+
+constexpr float touch_gap = 2e-4f;
+constexpr float joint_height = 5e-4f;
+constexpr float same_plane = 1 - 1e-6f;
+constexpr float smooth_turn = 0.955f;
+constexpr float support_slope = 0.5f;
+constexpr float upright = 0.5f;
+constexpr float swept_part = 0.85f;
+constexpr int most_pieces = 8;
+constexpr float least_piece = 1.f / 16;
+constexpr float steepest_turn = 0.3f;
+constexpr int place_rounds = 8;
+constexpr float place_accuracy = 1e-6f;
+constexpr int impulse_rounds = 24;
+constexpr int push_rounds = 10;
+constexpr int leaning_push_rounds = 3;
+constexpr int lean_rounds = 3;
+constexpr float axle_return_rate = 5;
+constexpr float slide_pull_rate = 10;
+constexpr float slide_leave_speed = 0.3f;
+constexpr float slide_end_slack = 1e-3f;
+constexpr int sight_parts = 8;
+constexpr float heading_speed = 0.5f;
+constexpr float landing_urgency = 5;
+constexpr float unbounded = std::numeric_limits<float>::infinity();
+
+void require(bool valid, const char *message) {
+    if (!valid)
+        throw std::invalid_argument(message);
+}
+
+float clamped(float value, float limit) {
+    return std::clamp(value, -limit, limit);
+}
+Vec3 clamped(Vec3 value, float limit) {
+    const float size = length(value);
+    return size > limit ? value * (limit / size) : value;
+}
+Vec3 across(Vec3 v, Vec3 normal) {
+    return v - normal * dot(v, normal);
+}
+
+struct Place {
+    Vec3 position;
+    Quaternion rotation;
+    Vec3 weight;
+
+    Vec3 arm(Vec3 local) const { return rotated(local - weight, rotation); }
+    Vec3 at(Vec3 local) const { return position + arm(local); }
+    Vec3 forward() const { return rotated({1, 0, 0}, rotation); }
+    Vec3 up() const { return rotated({0, 0, 1}, rotation); }
+};
+
+struct Motion {
+    Vec3 velocity;
+    Vec3 turning;
+};
+
+struct Inertia {
+    float mass;
+    Vec3 principal;
+    Quaternion rotation;
+
+    Vec3 turning(Vec3 momentum) const {
+        const Vec3 local = rotated(momentum, conjugate(rotation));
+        return rotated({local.x / principal.x, local.y / principal.y, local.z / principal.z}, rotation);
+    }
+    Vec3 momentum(Vec3 turning) const {
+        const Vec3 local = rotated(turning, conjugate(rotation));
+        return rotated({local.x * principal.x, local.y * principal.y, local.z * principal.z}, rotation);
+    }
+    float energy(const Motion &motion) const {
+        return (mass * dot(motion.velocity, motion.velocity) +
+                dot(motion.turning, momentum(motion.turning))) /
+               2;
+    }
+};
+
+struct Row {
+    Vec3 direction{}, twist{}, turned{};
+    float mass{}, impulse{}, drive{};
+
+    float speed(const Motion &motion) const {
+        return dot(direction, motion.velocity) + dot(twist, motion.turning) - drive;
+    }
+    void apply(Motion &motion, float amount, float inverse_mass) const {
+        motion.velocity = motion.velocity + direction * (amount * inverse_mass);
+        motion.turning = motion.turning + turned * amount;
+    }
+    void solve(Motion &motion, float target, float least, float most, float inverse_mass) {
+        const float wanted = std::clamp(impulse + (target - speed(motion)) * mass, least, most);
+        apply(motion, wanted - impulse, inverse_mass);
+        impulse = wanted;
+    }
+};
+
+Row row_of(const Inertia &inertia, Vec3 direction, Vec3 arm, Vec3 driven) {
+    Row row{.direction = direction, .twist = cross(arm, direction)};
+    row.turned = inertia.turning(row.twist);
+    row.mass = 1 / (1 / inertia.mass + dot(row.twist, row.turned));
+    row.drive = dot(direction, driven);
+    return row;
+}
+
+struct Touch {
+    SolidHandle solid{};
+    SurfacePoint surface{};
+    Vec3 point{};
+    float gap{};
+};
+
+enum class Hold {
+    both_wheels,
+    left_wheel,
+    right_wheel,
+    slide,
+    wheel_side,
+    weight,
+};
+
+struct Contact {
+    Hold hold{};
+    std::size_t index{};
+    std::array<std::optional<Touch>, 2> wheels{};
+    Vec3 arm{}, ground{}, normal{}, forward{}, side{};
+    float gap{}, along{}, side_speed{};
+    float forward_grip{}, side_grip{}, side_hold{};
+    bool smooth{}, level{};
+
+    bool on_axle() const { return hold < Hold::slide; }
+    bool guided() const { return on_axle() || hold == Hold::slide; }
+};
+
+class Contacts {
+  public:
+    static constexpr std::size_t capacity = 24;
+    void add(const Contact &contact) {
+        if (count_ < capacity)
+            contacts_[count_++] = contact;
+    }
+    Contact *begin() { return contacts_.data(); }
+    Contact *end() { return contacts_.data() + count_; }
+    const Contact *begin() const { return contacts_.data(); }
+    const Contact *end() const { return contacts_.data() + count_; }
+    std::size_t size() const { return count_; }
+    const Contact &operator[](std::size_t i) const { return contacts_[i]; }
+    const Contact *guide(std::size_t axle) const {
+        const auto found = std::find_if(begin(), end(), [&](const Contact &contact) {
+            return contact.guided() && contact.index == axle;
+        });
+        return found == end() ? nullptr : found;
+    }
+
+  private:
+    std::array<Contact, capacity> contacts_{};
+    std::size_t count_{};
+};
+
+struct Rows {
+    Row normal, forward, side;
+    float earlier_load{}, earlier_side{};
+};
+using ContactRows = std::array<Rows, Contacts::capacity>;
+
+struct Push {
+    Vec3 force{}, torque{};
+    std::array<float, axle_count> shift{};
+};
+
+bool turns_along(const Contact &before, const Contact &after) {
+    if (before.hold != after.hold)
+        return false;
+    const float same = dot(before.normal, after.normal);
+    return same >= same_plane || ((before.smooth || after.smooth) && same >= smooth_turn);
+}
+
+class Stepper {
+  public:
+    Stepper(const SolidScene &scene, const RollingSettings &settings, const RollingControls &controls,
+            RollingState &state, std::vector<SceneSurface> &near)
+        : scene_(scene), set_(settings), controls_(controls), state_(state), near_(near) {
+        const float size = length(settings.gravity);
+        up_ = size > 0 ? -settings.gravity / size : Vec3{0, 0, 1};
+    }
+
+    void run(float seconds) {
+        for (std::size_t i = 0; i < wheel_count; ++i)
+            earlier_load_[i / 2] += state_.wheels[i] ? state_.wheels[i]->load : 0;
+        search(seconds);
+        keep_slides();
+        float left = seconds;
+        const float least = seconds * least_piece;
+        for (int count = 0; count < most_pieces && left >= least; ++count)
+            left -= piece(left, least);
+        report(seconds);
+    }
+
+  private:
+    Place place() const { return {state_.position, state_.rotation, state_.weight}; }
+    Inertia inertia(Quaternion rotation) const { return {set_.mass, set_.inertia, rotation}; }
+    float axle_x(std::size_t axle) const { return axle == 0 ? set_.wheelbase / 2 : -set_.wheelbase / 2; }
+
+    void search(float seconds) {
+        const float reach = length(state_.weight) + set_.wheelbase + 2 * set_.track + set_.wheel_radius +
+                            set_.weight_radius + set_.slide_reach +
+                            (length(state_.velocity) + length(state_.weight_velocity)) * 2 * seconds +
+                            length(set_.gravity) * seconds * seconds;
+        scene_.surfaces_within(state_.position, reach, near_);
+    }
+
+    std::optional<Touch> touch(SolidHandle solid, Vec3 center, float radius, float reach) const {
+        const SurfacePoint surface = nearest_surface(scene_.solid(solid), center);
+        if (!(surface.distance - radius <= reach))
+            return std::nullopt;
+        return Touch{solid, surface, surface.on_surface(center), surface.distance - radius};
+    }
+
+    std::optional<Touch> support(Vec3 center, Vec3 up) const {
+        std::optional<Touch> best;
+        const auto rank = [](const Touch &touch) {
+            return touch.gap + (touch.surface.kind == SurfaceKind::edge ? joint_height : 0);
+        };
+        for (const auto &near : near_) {
+            const auto found = touch(near.solid, center, set_.wheel_radius, set_.track);
+            if (found && dot(found->surface.normal, up) > support_slope &&
+                (!best || rank(*found) < rank(*best)))
+                best = found;
+        }
+        return best;
+    }
+
+    std::array<Vec3, 2> wheel_centers(const Place &at, std::size_t axle, float lean) const {
+        const float half = set_.track / 2;
+        const Vec3 out{0, half * kinetra::cos(lean), half * kinetra::sin(lean)};
+        const Vec3 middle{axle_x(axle), 0, 0};
+        return {at.at(middle + out), at.at(middle - out)};
+    }
+
+    std::optional<Contact> slide_contact(const Place &at, std::size_t axle, SolidHandle solid,
+                                         std::optional<std::size_t> edge) const {
+        const Vec3 center = at.at({axle_x(axle), 0, 0});
+        const auto nearest = nearest_slide_edge(scene_.solid(solid), center);
+        if (!nearest || (edge && nearest->edge != *edge))
+            return std::nullopt;
+        const auto line = slide_edge(scene_.solid(solid), nearest->edge);
+        const Vec3 direction = nearest->at.direction, offset = center - nearest->at.point;
+        const Vec3 normal = normalized(across(up_, direction));
+        if (normal == Vec3{} || (!line.closed && std::abs(dot(offset, direction)) > slide_end_slack))
+            return std::nullopt;
+        Contact contact{.hold = Hold::slide, .index = axle};
+        contact.wheels[0] = Touch{solid, {0, normal, SurfaceKind::smooth}, nearest->at.point, 0};
+        contact.normal = normal;
+        contact.forward = direction;
+        contact.side = cross(normal, direction);
+        contact.arm = center - at.position;
+        contact.ground = contact.arm - normal * set_.wheel_radius;
+        contact.gap = dot(offset, normal) - line.radius - set_.wheel_radius;
+        contact.along = nearest->along;
+        contact.side_speed = -dot(offset, contact.side) * slide_pull_rate;
+        contact.forward_grip = set_.slide_grip;
+        contact.side_hold = set_.slide_hold;
+        contact.smooth = contact.level = true;
+        return contact;
+    }
+
+    std::optional<Contact> axle_contact(const Place &at, std::size_t axle, float &lean,
+                                        int rounds = lean_rounds) const {
+        const Vec3 up = at.up();
+        std::array<Vec3, 2> centers{};
+        std::array<std::optional<Touch>, 2> wheels{};
+        for (int round = 0;; ++round) {
+            centers = wheel_centers(at, axle, lean);
+            wheels = {support(centers[0], up), support(centers[1], up)};
+            if (!wheels[0] || !wheels[1] || round == rounds)
+                break;
+            const float next =
+                clamped(lean - (wheels[0]->gap - wheels[1]->gap) / set_.track, set_.lean_limit);
+            if (std::abs(next - lean) <= place_accuracy)
+                break;
+            lean = next;
+        }
+        if (!wheels[0] && !wheels[1])
+            return std::nullopt;
+        Contact contact{.index = axle, .wheels = wheels};
+        Vec3 center;
+        if (wheels[0] && wheels[1] && std::abs(wheels[0]->gap - wheels[1]->gap) <= touch_gap) {
+            contact.hold = Hold::both_wheels;
+            contact.gap = (wheels[0]->gap + wheels[1]->gap) / 2;
+            contact.normal = normalized(wheels[0]->surface.normal + wheels[1]->surface.normal);
+            center = (centers[0] + centers[1]) / 2;
+        } else {
+            const std::size_t lower = !wheels[1] || (wheels[0] && wheels[0]->gap <= wheels[1]->gap) ? 0 : 1;
+            contact.hold = lower == 0 ? Hold::left_wheel : Hold::right_wheel;
+            contact.gap = wheels[lower]->gap;
+            contact.normal = wheels[lower]->surface.normal;
+            center = centers[lower];
+        }
+        contact.smooth = (wheels[0] && wheels[0]->surface.kind == SurfaceKind::smooth) ||
+                         (wheels[1] && wheels[1]->surface.kind == SurfaceKind::smooth);
+        contact.level = contact.hold == Hold::both_wheels && wheels[0]->surface.kind != SurfaceKind::edge &&
+                        wheels[1]->surface.kind != SurfaceKind::edge;
+        const Vec3 ahead = normalized(across(at.forward(), contact.normal));
+        const Vec3 left = cross(contact.normal, ahead);
+        const float slope = (axle == 0 ? set_.steer : -set_.steer) * kinetra::sin(lean) / kinetra::cos(lean);
+        const float size = std::sqrt(1 + slope * slope);
+        contact.forward = (ahead + left * slope) / size;
+        contact.side = (left - ahead * slope) / size;
+        contact.arm = center - at.position;
+        contact.ground = contact.arm - contact.normal * set_.wheel_radius;
+        contact.forward_grip = set_.rolling_drag + controls_.brake * set_.brake_grip;
+        contact.side_grip = set_.grip;
+        return contact;
+    }
+
+    void add_ball(Contacts &contacts, const Place &at, Hold hold, std::size_t index, Vec3 center,
+                  float radius, const std::optional<Touch> &under) const {
+        for (const auto &near : near_) {
+            const auto found = touch(near.solid, center, radius, touch_gap);
+            if (!found || (under && under->solid == found->solid))
+                continue;
+            if (under && dot(found->point - under->point, under->surface.normal) <= joint_height)
+                continue;
+            Contact contact{.hold = hold, .index = index};
+            contact.wheels[0] = found;
+            contact.normal = found->surface.normal;
+            contact.forward = any_perpendicular(contact.normal);
+            contact.side = cross(contact.normal, contact.forward);
+            contact.arm = center - at.position;
+            contact.ground = found->point - at.position;
+            contact.gap = found->gap;
+            if (hold == Hold::weight || !under)
+                contact.forward_grip = contact.side_grip = set_.weight_grip;
+            contacts.add(contact);
+        }
+    }
+
+    Contacts contacts_at(const Place &at, std::array<float, axle_count> &leans,
+                         int rounds = lean_rounds) const {
+        Contacts contacts;
+        for (std::size_t axle = 0; axle < axle_count; ++axle) {
+            std::array<std::optional<Touch>, 2> under{};
+            if (const auto &slide = state_.slides[axle]) {
+                if (const auto contact = slide_contact(at, axle, slide->solid, slide->edge))
+                    contacts.add(*contact);
+            } else if (const auto contact = axle_contact(at, axle, leans[axle], rounds)) {
+                contacts.add(*contact);
+                under = contact->wheels;
+            }
+            const auto centers = wheel_centers(at, axle, leans[axle]);
+            for (std::size_t side = 0; side < 2; ++side)
+                add_ball(contacts, at, Hold::wheel_side, 2 * axle + side, centers[side], set_.wheel_radius,
+                         under[side]);
+        }
+        add_ball(contacts, at, Hold::weight, 0, at.position, set_.weight_radius, std::nullopt);
+        return contacts;
+    }
+
+    float axle_speed(const Contact &contact) const {
+        const Vec3 speed = state_.velocity + cross(state_.angular_velocity, contact.arm) -
+                           rotated(state_.weight_velocity, state_.rotation);
+        return dot(speed, contact.normal);
+    }
+
+    void hold_slides() {
+        const Place at = place();
+        const auto fits = [&](const Contact &contact) {
+            const float aside = contact.side_speed / slide_pull_rate;
+            return contact.gap > -set_.wheel_radius &&
+                   contact.gap * contact.gap + aside * aside <= set_.slide_reach * set_.slide_reach &&
+                   !(contact.gap > touch_gap && axle_speed(contact) > slide_leave_speed) &&
+                   std::abs(dot(at.forward(), contact.forward)) >= kinetra::cos(set_.slide_angle);
+        };
+        for (std::size_t axle = 0; axle < axle_count; ++axle) {
+            auto &slide = state_.slides[axle];
+            if (!slide)
+                continue;
+            const auto contact = controls_.slide && scene_.contains(slide->solid)
+                                     ? slide_contact(at, axle, slide->solid, slide->edge)
+                                     : std::nullopt;
+            if (contact && fits(*contact))
+                slide->along = contact->along;
+            else
+                slide.reset();
+        }
+        if (!controls_.slide || (state_.slides[0] && state_.slides[1]))
+            return;
+        const bool held = state_.sliding();
+        for (const auto &near : near_) {
+            std::array<std::optional<Contact>, axle_count> found{};
+            std::array<std::size_t, axle_count> edges{};
+            for (std::size_t axle = 0; axle < axle_count; ++axle) {
+                if (state_.slides[axle])
+                    continue;
+                found[axle] = slide_contact(at, axle, near.solid, std::nullopt);
+                if (found[axle] && !fits(*found[axle]))
+                    found[axle].reset();
+                if (found[axle])
+                    edges[axle] =
+                        nearest_slide_edge(scene_.solid(near.solid), at.at({axle_x(axle), 0, 0}))->edge;
+            }
+            if (!held && !(found[0] && found[1] && edges[0] == edges[1]))
+                continue;
+            for (std::size_t axle = 0; axle < axle_count; ++axle)
+                if (found[axle])
+                    state_.slides[axle] = SlideHold{near.solid, edges[axle], found[axle]->along};
+            if (state_.slides[0] && state_.slides[1])
+                break;
+        }
+    }
+
+    void keep_slides() {
+        hold_slides();
+        if (!state_.slides[0] || !state_.slides[1])
+            state_.slides = {};
+    }
+
+    void move_weight(float seconds) {
+        if (state_.weight_contact) {
+            state_.weight_velocity = {};
+            return;
+        }
+        const Vec3 offset = controls_.weight - state_.weight;
+        const float left = length(offset);
+        const float fastest = std::min(
+            {controls_.weight_speed, left / seconds, std::sqrt(2 * controls_.weight_acceleration * left)});
+        const Vec3 wanted = left > 0 ? offset * (fastest / left) : Vec3{};
+        state_.weight_velocity = state_.weight_velocity + clamped(wanted - state_.weight_velocity,
+                                                                  controls_.weight_acceleration * seconds);
+    }
+
+    float turn_rate(float wanted, float seconds) const { return std::min(wanted, 0.5f / seconds); }
+
+    void balance(Push &push, const Place &at, const Contacts &contacts, float seconds) const {
+        Vec3 normal{};
+        float lean = 0, room = 0;
+        std::array<float, axle_count> rooms{};
+        std::size_t held = 0, level = 0;
+        for (std::size_t axle = 0; axle < axle_count; ++axle) {
+            const Contact *contact = contacts.guide(axle);
+            if (!contact || contact->gap > touch_gap)
+                continue;
+            normal = normal + contact->normal;
+            ++held;
+            if (contact->hold != Hold::both_wheels)
+                continue;
+            ++level;
+            lean += state_.axle_lean[axle];
+            rooms[axle] = earlier_load_[axle] * set_.track / 2;
+            room += rooms[axle];
+        }
+        const Vec3 up = at.up();
+        normal = normalized(normal);
+        if (held == 0 || dot(up, normal) < upright)
+            return;
+        const Vec3 ahead = normalized(across(at.forward(), normal)), left = cross(normal, ahead);
+        lean = level > 0 ? lean / static_cast<float>(level) : kinetra::atan2(dot(up, left), dot(up, normal));
+        const float rate = turn_rate(set_.lean_rate, seconds);
+        const float height = set_.mass * state_.weight.z * state_.weight.z;
+        const float wanted = clamped(controls_.lean, set_.lean_limit) - lean;
+        const float roll =
+            clamped((set_.inertia.x + height) *
+                        (rate * rate * wanted + 2 * rate * dot(state_.angular_velocity, ahead)),
+                    room + set_.balance_help);
+        push.torque = push.torque - ahead * roll;
+        if (const float carried = clamped(roll, room); room > 0)
+            for (std::size_t axle = 0; axle < axle_count; ++axle) {
+                if (!(rooms[axle] > 0))
+                    continue;
+                const Contact &contact = *contacts.guide(axle);
+                push.shift[axle] = carried * (rooms[axle] / room) / set_.track;
+                const Vec3 drift = (contact.wheels[1]->surface.normal - contact.wheels[0]->surface.normal) *
+                                   push.shift[axle];
+                push.force = push.force + drift;
+                push.torque = push.torque + cross(contact.arm, drift);
+            }
+    }
+
+    struct Landing {
+        Vec3 normal, velocity;
+        float seconds;
+    };
+    std::optional<Landing> landing(const Place &at) const {
+        const float part = set_.landing_sight / sight_parts;
+        Vec3 from = at.at({}), velocity = state_.velocity;
+        for (int i = 0; i < sight_parts; ++i) {
+            const Vec3 to = from + velocity * part + set_.gravity * (part * part / 2);
+            if (const auto hit = scene_.sweep(from, to, set_.wheel_radius)) {
+                const float whole = length(to - from);
+                const float share = whole > 0 ? hit->distance / whole : 0;
+                velocity = velocity + set_.gravity * (part * share);
+                if (dot(hit->surface.normal, up_) <= 0)
+                    return std::nullopt;
+                return Landing{hit->surface.normal, velocity, (static_cast<float>(i) + share) * part};
+            }
+            from = to;
+            velocity = velocity + set_.gravity * part;
+        }
+        return std::nullopt;
+    }
+
+    void fly(Push &push, const Place &at, float seconds) const {
+        const Vec3 local = rotated(state_.angular_velocity, conjugate(at.rotation));
+        const auto spun = [&](float wanted, float now, float inertia) {
+            return wanted == 0 ? 0 : clamped((wanted - now) * inertia / seconds, set_.spin_torque);
+        };
+        Vec3 torque{spun(controls_.spin.x, local.x, set_.inertia.x),
+                    spun(controls_.spin.y, local.y, set_.inertia.y),
+                    spun(controls_.spin.z, local.z, set_.inertia.z)};
+        if (const auto ground = set_.landing_help > 0 ? landing(at) : std::nullopt) {
+            const Vec3 up = at.up(), axis = cross(up, ground->normal);
+            const float angle = kinetra::atan2(length(axis), dot(up, ground->normal));
+            const Vec3 about = axis == Vec3{} ? at.forward() : normalized(axis);
+            Vec3 error = rotated(about * angle, conjugate(at.rotation));
+            const Quaternion level = rotation_about(about, angle);
+            const Vec3 ahead = rotated(at.forward(), level);
+            Vec3 course = across(ground->velocity, ground->normal);
+            if (length(course) > heading_speed) {
+                course = dot(course, ahead) < 0 ? -course : course;
+                error.z += kinetra::atan2(dot(cross(ahead, course), ground->normal), dot(ahead, course));
+            }
+            const float rate = turn_rate(
+                std::max(set_.lean_rate, landing_urgency / std::max(ground->seconds, seconds)), seconds);
+            const auto turned = [&](float asked, float off, float now, float inertia) {
+                return asked == 0 ? inertia * (rate * rate * off - 2 * rate * now) : 0;
+            };
+            const Vec3 help{turned(controls_.spin.x, error.x, local.x, set_.inertia.x),
+                            turned(controls_.spin.y, error.y, local.y, set_.inertia.y),
+                            turned(controls_.spin.z, error.z, local.z, set_.inertia.z)};
+            torque = torque + clamped(help, set_.landing_help);
+        }
+        push.torque = push.torque + rotated(torque, at.rotation);
+    }
+
+    Push push_at(const Place &at, const Contacts &contacts, float seconds) const {
+        Push push;
+        const float speed = length(state_.velocity);
+        push.force = set_.gravity * set_.mass - state_.velocity * (set_.air_drag * set_.mass * speed);
+        bool held = false;
+        for (std::size_t axle = 0; axle < axle_count; ++axle) {
+            const Contact *contact = contacts.guide(axle);
+            if (!contact || (contact->on_axle() && contact->gap > touch_gap))
+                continue;
+            if (contact->on_axle() && !held)
+                push.force = push.force + normalized(across(at.forward(), contact->normal)) * controls_.push;
+            held = true;
+        }
+        if (held)
+            balance(push, at, contacts, seconds);
+        else if (std::ranges::none_of(contacts, [](const Contact &contact) { return !contact.guided(); }))
+            fly(push, at, seconds);
+        return push;
+    }
+
+    void kick(Motion &motion, const Push &push, const Inertia &inertia, float seconds) const {
+        motion.velocity = motion.velocity + push.force * (seconds / set_.mass);
+        motion.turning = motion.turning + inertia.turning(push.torque * seconds);
+    }
+
+    Place moved(const Place &from, const Motion &motion, const Inertia &inertia, float seconds) const {
+        const Vec3 momentum = inertia.momentum(motion.turning);
+        const Inertia half{set_.mass, set_.inertia, advanced(from.rotation, motion.turning, seconds / 2)};
+        return {from.position + motion.velocity * seconds,
+                advanced(from.rotation, half.turning(momentum), seconds),
+                from.weight + state_.weight_velocity * seconds};
+    }
+
+    static std::array<std::size_t, Contacts::capacity> level_partners(const Contacts &contacts) {
+        std::array<std::size_t, Contacts::capacity> partners{};
+        partners.fill(Contacts::capacity);
+        std::array<std::size_t, axle_count> level{Contacts::capacity, Contacts::capacity};
+        for (std::size_t i = 0; i < contacts.size(); ++i)
+            if (contacts[i].level)
+                level[contacts[i].index] = i;
+        if (level[0] < Contacts::capacity && level[1] < Contacts::capacity) {
+            partners[level[0]] = level[1];
+            partners[level[1]] = level[0];
+        }
+        return partners;
+    }
+
+    void solve(const Contacts &contacts, ContactRows &rows, Motion &motion,
+               const std::array<float, Contacts::capacity> &targets, float seconds) const {
+        const float inverse = 1 / set_.mass;
+        const auto partners = level_partners(contacts);
+        const float pull = set_.balance_help / set_.wheelbase * seconds;
+        for (int round = 0; round < impulse_rounds; ++round)
+            for (std::size_t i = 0; i < contacts.size(); ++i) {
+                const Contact &contact = contacts[i];
+                Rows &row = rows[i];
+                const float least = partners[i] < contacts.size()
+                                        ? -std::min(pull, std::max(0.f, rows[partners[i]].normal.impulse))
+                                        : 0;
+                row.normal.solve(motion, targets[i], least, unbounded, inverse);
+                const float load = std::max(0.f, row.normal.impulse);
+                const float along = contact.forward_grip * load;
+                row.forward.solve(motion, 0, -along, along, inverse);
+                const float whole = contact.side_grip * (row.earlier_load + load);
+                const float used = row.forward.impulse;
+                const float aside = contact.hold == Hold::slide
+                                        ? contact.side_hold * seconds
+                                        : std::sqrt(std::max(0.f, whole * whole - used * used));
+                row.side.solve(motion, contact.side_speed, -aside - row.earlier_side,
+                               aside - row.earlier_side, inverse);
+            }
+    }
+
+    ContactRows rows_at(const Contacts &contacts, const Place &at, const Inertia &inertia,
+                        Quaternion sideways) const {
+        ContactRows rows{};
+        const Vec3 driven = rotated(state_.weight_velocity, at.rotation);
+        for (std::size_t i = 0; i < contacts.size(); ++i) {
+            const Contact &contact = contacts[i];
+            const Vec3 drive = contact.hold == Hold::weight ? Vec3{} : driven;
+            rows[i].normal = row_of(inertia, contact.normal, contact.arm, drive);
+            rows[i].forward = row_of(inertia, contact.forward, contact.ground, drive);
+            rows[i].side =
+                row_of(inertia, rotated(contact.side, sideways), rotated(contact.ground, sideways), drive);
+        }
+        return rows;
+    }
+
+    static Contacts touching(const Contacts &all) {
+        Contacts kept;
+        for (const Contact &contact : all)
+            if (contact.gap <= touch_gap || contact.hold == Hold::slide)
+                kept.add(contact);
+        return kept;
+    }
+
+    struct Drift {
+        Motion motion;
+        Place place;
+        std::array<float, axle_count> leans;
+        ContactRows rows;
+    };
+
+    Drift drift(const Place &start, const Contacts &contacts, const Push &push, float seconds) const {
+        const Inertia inertia = this->inertia(start.rotation);
+        Drift result{{state_.velocity, state_.angular_velocity}, start, state_.axle_lean, {}};
+        for (std::size_t axle = 0; axle < axle_count; ++axle) {
+            const Contact *guide = contacts.guide(axle);
+            if (!guide || !guide->on_axle())
+                result.leans[axle] -= clamped(result.leans[axle], axle_return_rate * seconds);
+        }
+        result.rows =
+            rows_at(contacts, start, inertia,
+                    rotation_about(state_.angular_velocity, length(state_.angular_velocity) * seconds / 2));
+        kick(result.motion, push, inertia, seconds / 2);
+        std::array<float, Contacts::capacity> targets{};
+        for (std::size_t i = 0; i < contacts.size(); ++i)
+            targets[i] = std::min(0.f, -contacts[i].gap / seconds);
+        for (int round = 0; round < place_rounds; ++round) {
+            solve(contacts, result.rows, result.motion, targets, seconds);
+            result.place = moved(start, result.motion, inertia, seconds);
+            float worst = 0;
+            for (std::size_t i = 0; i < contacts.size(); ++i) {
+                const Contact &before = contacts[i];
+                if (!before.guided())
+                    continue;
+                const auto after = guide_at(result.place, before.index, result.leans[before.index]);
+                if (!after || !turns_along(before, *after)) {
+                    targets[i] = 0;
+                    continue;
+                }
+                const float speed = result.rows[i].normal.speed(result.motion);
+                const float missing = std::min(0.f, before.gap) - after->gap;
+                if (missing > 0 || result.rows[i].normal.impulse != 0)
+                    worst = std::max(worst, std::abs(missing));
+                const Vec3 along = result.motion.velocity + cross(result.motion.turning, before.arm);
+                targets[i] = std::min(speed + missing / seconds, steepest_turn * length(along));
+            }
+            if (worst <= place_accuracy)
+                break;
+        }
+        return result;
+    }
+
+    std::optional<Contact> guide_at(const Place &at, std::size_t axle, float &lean) const {
+        if (const auto &slide = state_.slides[axle])
+            return slide_contact(at, axle, slide->solid, slide->edge);
+        return axle_contact(at, axle, lean);
+    }
+
+    float free_share(const Place &start, const Place &end, const std::array<float, axle_count> &leans) const {
+        float share = 1;
+        const auto look = [&](Vec3 from, Vec3 to, float radius) {
+            const float whole = length(to - from);
+            if (whole <= (1 - swept_part) * radius)
+                return;
+            if (const auto hit = scene_.sweep(from, to, radius * swept_part))
+                share = std::min(share, hit->distance / whole);
+        };
+        for (std::size_t axle = 0; axle < axle_count; ++axle) {
+            const auto from = wheel_centers(start, axle, state_.axle_lean[axle]);
+            const auto to = wheel_centers(end, axle, leans[axle]);
+            for (std::size_t side = 0; side < 2; ++side)
+                look(from[side], to[side], set_.wheel_radius);
+        }
+        look(start.position, end.position, set_.weight_radius);
+        return share;
+    }
+
+    bool sunk(const Contacts &contacts) const {
+        return std::ranges::any_of(contacts, [&](const Contact &contact) {
+            return contact.gap < -(1 - swept_part) * set_.wheel_radius;
+        });
+    }
+
+    Contacts pushed_out(Place &at, std::array<float, axle_count> &leans) const {
+        for (int round = 0;; ++round) {
+            const Contacts contacts = contacts_at(at, leans, round < leaning_push_rounds ? lean_rounds : 0);
+            const Inertia inertia = this->inertia(at.rotation);
+            bool clear = true;
+            Motion move{};
+            for (const Contact &contact : contacts) {
+                if (contact.gap >= -place_accuracy)
+                    continue;
+                clear = false;
+                const Row row = row_of(inertia, contact.normal, contact.arm, {});
+                const float missing = -contact.gap - row.speed(move);
+                if (missing > 0)
+                    row.apply(move, missing * row.mass, 1 / set_.mass);
+            }
+            if (clear || round == push_rounds)
+                return contacts;
+            at.position = at.position + move.velocity;
+            at.rotation = advanced(at.rotation, move.turning, 1);
+        }
+    }
+
+    float piece(float left, float least) {
+        const Place start = place();
+        std::array<float, axle_count> leans = state_.axle_lean;
+        const Contacts all = contacts_at(start, leans);
+        state_.axle_lean = leans;
+        const Contacts contacts = touching(all);
+        move_weight(left);
+        const Push push = push_at(start, contacts, left);
+        float seconds = left;
+        Drift moved = drift(start, contacts, push, seconds);
+        if (const float share = free_share(start, moved.place, moved.leans); share < 1) {
+            seconds = std::min(left, std::max(left * share, least));
+            moved = drift(start, contacts, push, seconds);
+        }
+        finish(moved, start, contacts, push, seconds);
+        return seconds;
+    }
+
+    void finish(Drift &moved, const Place &start, const Contacts &before, const Push &push, float seconds) {
+        Place at = moved.place;
+        Motion motion = moved.motion;
+        Contacts after = pushed_out(at, moved.leans);
+        if (const float share = free_share(start, at, moved.leans); share < 1 || sunk(after)) {
+            const auto leans = moved.leans;
+            const auto stop_at = [&](float part) {
+                at = {lerp(start.position, at.position, part), slerp(start.rotation, at.rotation, part),
+                      lerp(start.weight, at.weight, part)};
+                for (std::size_t axle = 0; axle < axle_count; ++axle)
+                    moved.leans[axle] =
+                        state_.axle_lean[axle] + (leans[axle] - state_.axle_lean[axle]) * part;
+                after = contacts_at(at, moved.leans, 0);
+            };
+            stop_at(share < 1 ? share : 0);
+            if (sunk(after))
+                stop_at(0);
+        }
+        after = touching(after);
+        const Inertia inertia = this->inertia(at.rotation);
+        motion.turning = inertia.turning(this->inertia(start.rotation).momentum(motion.turning));
+        ContactRows rows = rows_at(after, at, inertia, {});
+        for (std::size_t i = 0; i < before.size(); ++i) {
+            const auto held = std::ranges::find_if(after, [&](const Contact &contact) {
+                return contact.guided() && contact.guided() == before[i].guided() &&
+                       contact.index == before[i].index;
+            });
+            if (held == after.end())
+                continue;
+            const Row &side = moved.rows[i].side;
+            Rows &later = rows[static_cast<std::size_t>(held - after.begin())];
+            later.earlier_load = std::max(0.f, moved.rows[i].normal.impulse);
+            later.earlier_side = 2 * side.impulse;
+            motion.velocity = motion.velocity + side.direction * (side.impulse / set_.mass);
+            motion.turning = motion.turning + inertia.turning(side.twist * side.impulse);
+        }
+        kick(motion, push, inertia, seconds / 2);
+        if (const float lift = -dot(set_.gravity, at.position - moved.place.position); lift > 0) {
+            const float energy = inertia.energy(motion);
+            const float kept = energy > 0 ? std::sqrt(std::max(0.f, 1 - set_.mass * lift / energy)) : 0;
+            motion = {motion.velocity * kept, motion.turning * kept};
+        }
+        state_.weight = at.weight;
+        std::array<float, Contacts::capacity> targets{};
+        for (std::size_t i = 0; i < after.size(); ++i)
+            targets[i] = std::min(0.f, -after[i].gap / seconds);
+        solve(after, rows, motion, targets, seconds);
+        stop_tumbling(after, rows, motion, inertia);
+        note_loads(before, moved.rows);
+        note_loads(after, rows);
+        for (std::size_t axle = 0; axle < axle_count; ++axle) {
+            shift_[axle] += push.shift[axle] * seconds;
+            state_.axle_lean[axle] = moved.leans[axle];
+        }
+        state_.position = at.position;
+        state_.rotation = at.rotation;
+        state_.velocity = motion.velocity;
+        state_.angular_velocity = motion.turning;
+        last_ = after;
+    }
+
+    void stop_tumbling(const Contacts &contacts, const ContactRows &rows, Motion &motion,
+                       const Inertia &inertia) const {
+        float held = 0;
+        for (std::size_t i = 0; i < contacts.size(); ++i)
+            if (contacts[i].hold == Hold::weight)
+                held += rows[i].normal.impulse * set_.weight_grip * set_.weight_radius;
+        if (!(held > 0))
+            return;
+        const Vec3 momentum = inertia.momentum(motion.turning);
+        motion.turning = inertia.turning(momentum - clamped(momentum, held));
+    }
+
+    void note_loads(const Contacts &contacts, const ContactRows &rows) {
+        for (std::size_t i = 0; i < contacts.size(); ++i) {
+            const float impulse = rows[i].normal.impulse;
+            const Contact &contact = contacts[i];
+            const std::size_t axle = contact.index;
+            switch (contact.hold) {
+            case Hold::both_wheels:
+                loads_[2 * axle] += impulse / 2;
+                loads_[2 * axle + 1] += impulse / 2;
+                break;
+            case Hold::left_wheel:
+                loads_[2 * axle] += impulse;
+                break;
+            case Hold::right_wheel:
+                loads_[2 * axle + 1] += impulse;
+                break;
+            case Hold::wheel_side:
+                loads_[contact.index] += impulse;
+                break;
+            case Hold::weight:
+                weight_load_ += impulse;
+                break;
+            case Hold::slide:
+                break;
+            }
+        }
+    }
+
+    void report(float seconds) {
+        state_.wheels = {};
+        state_.weight_contact.reset();
+        const auto note = [&](std::optional<RollingContact> &place, const Touch &touch, float impulse) {
+            if (!place && touch.gap <= touch_gap)
+                place = RollingContact{touch.solid, touch.point, touch.surface.normal, touch.surface.kind,
+                                       std::max(0.f, impulse / seconds)};
+        };
+        for (const Contact &contact : last_) {
+            if (contact.on_axle())
+                for (std::size_t side = 0; side < 2; ++side) {
+                    const float shifted = side == 0 ? -shift_[contact.index] : shift_[contact.index];
+                    const std::size_t wheel = 2 * contact.index + side;
+                    if (contact.wheels[side])
+                        note(state_.wheels[wheel], *contact.wheels[side], loads_[wheel] + shifted);
+                }
+            else if (contact.hold == Hold::wheel_side)
+                note(state_.wheels[contact.index], *contact.wheels[0], loads_[contact.index]);
+            else if (contact.hold == Hold::weight)
+                note(state_.weight_contact, *contact.wheels[0], weight_load_);
+        }
+    }
+
+    const SolidScene &scene_;
+    const RollingSettings &set_;
+    const RollingControls &controls_;
+    RollingState &state_;
+    std::vector<SceneSurface> &near_;
+    Vec3 up_{};
+    std::array<float, axle_count> earlier_load_{}, shift_{};
+    std::array<float, wheel_count> loads_{};
+    float weight_load_{};
+    Contacts last_;
+};
+
+void require_valid(const RollingSettings &set) {
+    const auto positive = [](std::initializer_list<float> values) {
+        return std::ranges::all_of(values, [](float value) { return std::isfinite(value) && value > 0; });
+    };
+    const auto not_negative = [](std::initializer_list<float> values) {
+        return std::ranges::all_of(values, [](float value) { return std::isfinite(value) && value >= 0; });
+    };
+    require(positive({set.mass, set.inertia.x, set.inertia.y, set.inertia.z, set.wheelbase, set.track,
+                      set.wheel_radius, set.weight_radius}),
+            "A rolling body needs a mass, an inertia and sizes above zero");
+    require(finite(set.gravity) && std::isfinite(set.steer), "Gravity and steering must be finite");
+    require(
+        not_negative({set.lean_limit, set.lean_rate, set.grip, set.brake_grip, set.rolling_drag, set.air_drag,
+                      set.weight_grip, set.spin_torque, set.balance_help, set.landing_help, set.landing_sight,
+                      set.slide_reach, set.slide_angle, set.slide_grip, set.slide_hold}),
+        "A rolling body's settings cannot be negative");
+    require(set.lean_limit <= 1, "An axle can lean at most one radian");
+}
+
+void require_valid(const RollingControls &controls) {
+    require(std::isfinite(controls.push) && std::isfinite(controls.lean) && finite(controls.weight) &&
+                finite(controls.spin),
+            "A rolling body's controls must be finite");
+    require(controls.brake >= 0 && controls.brake <= 1, "A brake is between 0 and 1");
+    require(std::isfinite(controls.weight_speed) && controls.weight_speed >= 0 &&
+                std::isfinite(controls.weight_acceleration) && controls.weight_acceleration >= 0,
+            "A weight moves with a finite speed and acceleration that are not negative");
+}
+
+bool all_finite(const RollingState &state) {
+    return finite(state.position) && finite(state.rotation) && finite(state.velocity) &&
+           finite(state.angular_velocity) && finite(state.weight) && finite(state.weight_velocity) &&
+           std::ranges::all_of(state.axle_lean, [](float lean) { return std::isfinite(lean); });
+}
+
+RollingState valid(RollingState state) {
+    require(all_finite(state) && dot(state.rotation, state.rotation) > 0,
+            "A rolling body's state must be finite, with a rotation");
+    if (std::abs(dot(state.rotation, state.rotation) - 1) > 1e-5f)
+        state.rotation = normalized(state.rotation);
+    return state;
+}
+
+void write(StateWriter &out, Vec3 value) {
+    out << value.x << value.y << value.z;
+}
+Vec3 read_vector(StateReader &in) {
+    const float x = in.value<float>();
+    const float y = in.value<float>();
+    const float z = in.value<float>();
+    return {x, y, z};
+}
+void write(StateWriter &out, SolidHandle solid) {
+    out << solid.slot << solid.generation;
+}
+SolidHandle read_handle(StateReader &in) {
+    const auto slot = in.value<std::uint32_t>();
+    return {slot, in.value<std::uint32_t>()};
+}
+
+constexpr std::string_view contact_tag = "rolling_contact";
+constexpr std::string_view slide_tag = "rolling_slide";
+
+void write(StateWriter &out, const std::optional<RollingContact> &contact) {
+    out.line(contact_tag) << contact.has_value();
+    if (!contact)
+        return;
+    write(out, contact->solid);
+    write(out, contact->point);
+    write(out, contact->normal);
+    out << contact->kind << contact->load;
+}
+std::optional<RollingContact> read_contact(StateReader &in) {
+    if (!in.line(contact_tag).value<bool>())
+        return std::nullopt;
+    RollingContact contact;
+    contact.solid = read_handle(in);
+    contact.point = read_vector(in);
+    contact.normal = read_vector(in);
+    contact.kind = in.choice(SurfaceKind::edge);
+    contact.load = in.value<float>();
+    return contact;
+}
+void write(StateWriter &out, const std::optional<SlideHold> &slide) {
+    out.line(slide_tag) << slide.has_value();
+    if (!slide)
+        return;
+    write(out, slide->solid);
+    out << slide->edge << slide->along;
+}
+std::optional<SlideHold> read_slide(StateReader &in) {
+    if (!in.line(slide_tag).value<bool>())
+        return std::nullopt;
+    SlideHold slide;
+    slide.solid = read_handle(in);
+    slide.edge = in.value<std::size_t>();
+    slide.along = in.value<float>();
+    return slide;
+}
+
+void add(Fingerprint &hash, const std::optional<RollingContact> &contact) {
+    hash.add(contact.has_value());
+    if (!contact)
+        return;
+    hash.add(contact->solid.slot);
+    hash.add(contact->solid.generation);
+    hash.add(contact->point);
+    hash.add(contact->normal);
+    hash.add(static_cast<int>(contact->kind));
+    hash.add(contact->load);
+}
+
+}
+
+Pose RollingState::pose() const {
+    return {position - rotated(weight, rotation), rotation};
+}
+
+std::size_t RollingState::wheels_touching() const {
+    return static_cast<std::size_t>(
+        std::ranges::count_if(wheels, [](const auto &wheel) { return wheel.has_value(); }));
+}
+
+bool RollingState::sliding() const {
+    return std::ranges::any_of(slides, [](const auto &slide) { return slide.has_value(); });
+}
+
+std::uint64_t RollingState::fingerprint() const {
+    Fingerprint hash;
+    hash.add(position);
+    hash.add(rotation.w);
+    hash.add(rotation.vector());
+    for (const Vec3 value : {velocity, angular_velocity, weight, weight_velocity})
+        hash.add(value);
+    for (const float lean : axle_lean)
+        hash.add(lean);
+    for (const auto &wheel : wheels)
+        add(hash, wheel);
+    add(hash, weight_contact);
+    for (const auto &slide : slides) {
+        hash.add(slide.has_value());
+        if (!slide)
+            continue;
+        hash.add(slide->solid.slot);
+        hash.add(slide->solid.generation);
+        hash.add(slide->edge);
+        hash.add(slide->along);
+    }
+    return hash.value();
+}
+
+void RollingState::store(std::ostream &stream) const {
+    StateWriter out{stream};
+    write(out.line("rolling_place"), position);
+    out << rotation.w;
+    write(out, rotation.vector());
+    write(out.line("rolling_motion"), velocity);
+    write(out, angular_velocity);
+    write(out.line("rolling_weight"), weight);
+    write(out, weight_velocity);
+    out.line("rolling_axles");
+    for (const float lean : axle_lean)
+        out << lean;
+    for (const auto &wheel : wheels)
+        write(out, wheel);
+    write(out, weight_contact);
+    for (const auto &slide : slides)
+        write(out, slide);
+}
+
+RollingState RollingState::restored(std::istream &stream) {
+    StateReader in{stream};
+    RollingState state;
+    state.position = read_vector(in.line("rolling_place"));
+    const float w = in.value<float>();
+    const Vec3 axis = read_vector(in);
+    state.rotation = {w, axis.x, axis.y, axis.z};
+    state.velocity = read_vector(in.line("rolling_motion"));
+    state.angular_velocity = read_vector(in);
+    state.weight = read_vector(in.line("rolling_weight"));
+    state.weight_velocity = read_vector(in);
+    in.line("rolling_axles");
+    for (float &lean : state.axle_lean)
+        lean = in.value<float>();
+    for (auto &wheel : state.wheels)
+        wheel = read_contact(in);
+    state.weight_contact = read_contact(in);
+    for (auto &slide : state.slides)
+        slide = read_slide(in);
+    in.end_line();
+    if (!all_finite(state))
+        throw std::runtime_error("Invalid state: a rolling body with a value that is not finite");
+    return state;
+}
+
+RollingState rolling_state_at(const Pose &pose, Vec3 weight) {
+    RollingState state;
+    state.rotation = pose.rotation;
+    state.weight = weight;
+    state.position = to_world(pose, weight);
+    return valid(state);
+}
+
+RollingBody::RollingBody(const RollingSettings &settings, const RollingState &state)
+    : settings_(settings), state_(valid(state)) {
+    require_valid(settings);
+}
+
+void RollingBody::settings(const RollingSettings &settings) {
+    require_valid(settings);
+    settings_ = settings;
+}
+
+void RollingBody::state(const RollingState &state) {
+    state_ = valid(state);
+}
+
+Vec3 RollingBody::wheel(std::size_t index) const {
+    if (index >= wheel_count)
+        throw std::out_of_range("A rolling body has four wheels");
+    const std::size_t axle = index / 2;
+    const float lean = state_.axle_lean[axle],
+                half = index % 2 == 0 ? settings_.track / 2 : -settings_.track / 2;
+    return to_world(state_.pose(), {axle == 0 ? settings_.wheelbase / 2 : -settings_.wheelbase / 2,
+                                    half * kinetra::cos(lean), half * kinetra::sin(lean)});
+}
+
+void RollingBody::step(const SolidScene &scene, const RollingControls &controls, float seconds) {
+    require(std::isfinite(seconds) && seconds > 0, "A step needs a finite time above zero");
+    require_valid(controls);
+    RollingState next = state_;
+    Stepper{scene, settings_, controls, next, near_}.run(seconds);
+    require(all_finite(next), "A rolling body moved out of the numbers");
+    state_ = next;
+}
+
+}
