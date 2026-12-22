@@ -97,6 +97,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **State the floating-point flags a determinism helper needs, and check the generated code under them.**
 - **Pass every input of a C-library test through a run-time value**: constant arguments test the compiler's folding.
 - **Trial: when a new type joins the overloads of an existing function, compile the existing braced calls, Lab's included, with its header forced in** (`g++ -fsyntax-only -include <header>`): a type that can be made from fewer values than it has members makes them ambiguous, and CI stays green until something includes the header (case: SMB-M87/Kinetra#677; look again at the v0.3.0 retro).
+- **Test a nearest-point query at each shape's own center, axis and middle line, and just beside them, at offsets below the code's tolerance and below 1e-22**: a skipped candidate or an underflowed length gives infinity or NaN there, and random points never land on it.
 - **Test extracted geometry under translation and another scale of world units.**
 - **Trial: when an exact geometric check guards a call made every frame, test it on a valid shape after turning it and moving it far from the origin**: rounding can break a property that the caller's own data has (case: SMB-M87/Kinetra#700; look again at the v0.3.0 retro).
 - **Keep assertion operands printable** when replacing scalar checks with value types, so failures show values.
