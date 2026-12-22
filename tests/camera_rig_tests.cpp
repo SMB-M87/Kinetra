@@ -735,3 +735,146 @@ TEST_CASE("a flying camera keeps a tilt outside its limits until it is turned ba
     CHECK(clearance(scene, camera.view().place) > 0.18f);
     CHECK_FALSE(camera.advance(scene, {}, 1. / 60));
 }
+
+TEST_CASE("a camera that eases into straight up or down keeps turning with its rule") {
+    const SolidScene scene;
+    const Vec3 point{2, 3, 0.5f};
+    OrbitSettings settings = orbit;
+    settings.least_tilt = EyeView::straight_down;
+    settings.most_tilt = EyeView::straight_up;
+    for (const float side : {-1.f, 1.f}) {
+        CAPTURE(side);
+        OrbitCamera camera{settings, {1.2f, pi / 2 + side, 5}};
+        const auto wait = [&] {
+            for (int i = 0; i < 600; ++i)
+                CHECK_FALSE(camera.advance(scene, point, 1. / 60));
+        };
+        camera.cut(scene, point);
+        camera.turn(0, side * 9);
+        wait();
+        CHECK(camera.view().turn == doctest::Approx(1.2f).epsilon(1e-3));
+        camera.turn(1, 0);
+        wait();
+        CHECK(camera.view().turn == doctest::Approx(2.2f).epsilon(1e-3));
+        camera.cut(scene, point);
+        CHECK(camera.view().turn == doctest::Approx(2.2f).epsilon(1e-3));
+        CHECK(camera.view().tilt == doctest::Approx(pi / 2 + side * pi / 2).epsilon(1e-3));
+    }
+    FollowSettings above = follow;
+    above.back = above.look_ahead = 0;
+    above.above = 6;
+    FollowCamera camera{above};
+    CHECK(camera.start(scene, {{6, 6, 5}, 1, 1.2f, 1}, {point, {0, 1, 0}, 1}));
+    for (const Vec3 heading : {Vec3{0, 1, 0}, Vec3{1, 0, 0}}) {
+        for (int i = 0; i < 600; ++i)
+            CHECK_FALSE(camera.advance(scene, {point, heading, 1}, 1. / 60));
+        CHECK(sight_change({{}, camera.view().turn}, looking_at({}, heading)) < 1e-3f);
+    }
+}
+
+TEST_CASE("a shape placed on the way a camera follows makes it cut, and it says so") {
+    SolidScene scene = floor_only();
+    scene.insert(box({0, 0, 3}, {0.1f, 6, 3}));
+    FollowSettings slow = follow;
+    slow.feel.place_seconds = 3;
+    FollowCamera camera{slow};
+    Vec3 point{-8, 5, 0.6f};
+    camera.cut(scene, {point, {1, 0, 0}, 4});
+    const auto ride = [&](Vec3 corner) {
+        int cuts = 0;
+        while (length(corner - point) > 0.05f) {
+            const Vec3 way = normalized(corner - point);
+            point = point + way * 0.05f;
+            cuts += camera.advance(scene, {point, way, 3}, 1. / 60);
+        }
+        return cuts;
+    };
+    for (const Vec3 corner :
+         {Vec3{-2, 5, 0.6f}, Vec3{-1, 7.5f, 0.6f}, Vec3{1.5f, 7, 0.6f}, Vec3{1, -1, 0.6f}})
+        CHECK(ride(corner) == 0);
+    REQUIRE(scene.sweep(camera.view().place, point, 0.1f));
+    scene.insert(box({5, 5, 3}, {4.8f, 0.02f, 3}));
+    int cuts = 0;
+    for (int i = 0; i < 600; ++i) {
+        const Vec3 before = camera.view().place;
+        const bool cut = camera.advance(scene, {point, {0, -1, 0}, 0}, 1. / 60);
+        cuts += cut;
+        CHECK((cut || length(camera.view().place - before) < 0.5f));
+    }
+    CHECK(cuts == 1);
+    CHECK_FALSE(scene.sweep(camera.view().place, point, 0.1f));
+}
+
+TEST_CASE("a camera that starts from inside a shape says that it cut") {
+    SolidScene scene = floor_only();
+    scene.insert(box({8, 0, 3}, {2, 2, 2}));
+    const EyeView inside{{8, 0, 3}, 0, 1.2f, 1};
+    FollowCamera following{follow};
+    CHECK_FALSE(following.start(scene, inside, {{0, 0, 1}, {0, 1, 0}, 0}));
+    CHECK(length(following.view().place - Vec3{0, -4.5f, 3.4f}) < 1e-4f);
+    OrbitCamera circling{orbit, {0, 1, 5}};
+    CHECK_FALSE(circling.start(scene, inside, {0, 0, 1}));
+    CHECK(clearance(scene, circling.view().place) > 0.09f);
+    const EyeView close{{8, -2.12f, 3}, 0, 1.2f, 1};
+    CHECK(following.start(scene, close, {{0, -4, 1}, {0, 1, 0}, 0}));
+    CHECK(following.view() == close);
+}
+
+TEST_CASE("a camera keeps its direction when its rider comes up against the wall behind them") {
+    SolidScene scene;
+    scene.insert(box({0, -1, 0}, {50, 1, 50}));
+    OrbitCamera circling{orbit, {0, pi / 2, 5}};
+    FollowSettings close = follow;
+    close.look_ahead = 0;
+    FollowCamera following{close};
+    circling.cut(scene, {0, 1, 0});
+    following.cut(scene, {{0, 1, 0}, {0, 1, 0}, 1});
+    for (int i = 0; i <= 300; ++i) {
+        const Vec3 rider{0, std::max(0.01f, 1 - static_cast<float>(i) / 200), 0};
+        CHECK_FALSE(circling.advance(scene, rider, 1. / 60));
+        CHECK_FALSE(following.advance(scene, {rider, {0, 1, 0}, 1}, 1. / 60));
+        CHECK(std::abs(circling.view().turn) < 0.01f);
+        CHECK(std::abs(following.view().turn) < 0.01f);
+    }
+    circling.cut(scene, {0, 0.19f, 0});
+    CHECK(circling.view().turn == doctest::Approx(0));
+}
+
+TEST_CASE("a fast drag turns an orbit camera all the way, in the direction of the drag") {
+    const SolidScene scene;
+    OrbitCamera camera{orbit, {0, 1.2f, 5}};
+    camera.cut(scene, {});
+    float turned = 0;
+    const auto advance = [&] {
+        const float before = camera.view().turn;
+        camera.advance(scene, {}, 1. / 60);
+        const float step = kinetra::wrapped_angle(camera.view().turn - before);
+        CHECK(step > -1e-3f);
+        turned += step;
+    };
+    camera.turn(3.5f, 0);
+    for (int i = 0; i < 300; ++i)
+        advance();
+    CHECK(turned == doctest::Approx(3.5f).epsilon(1e-3));
+    for (int i = 0; i < 360; ++i) {
+        if (i < 60)
+            camera.turn(0.2f, 0);
+        advance();
+    }
+    CHECK(turned == doctest::Approx(15.5f).epsilon(1e-3));
+    CHECK(camera.goal().turn == doctest::Approx(15.5f - 4 * pi).epsilon(1e-3));
+}
+
+TEST_CASE("a camera stays under a low roof with its rider, down to a gap as wide as its radius") {
+    for (const float gap : {0.22f, 0.25f, 0.3f, 0.35f, 0.45f, 1.f})
+        for (const float share : {0.1f, 0.5f, 0.9f}) {
+            CAPTURE(gap);
+            CAPTURE(share);
+            SolidScene scene = floor_only();
+            scene.insert(box({0, 0, gap + 0.5f}, {20, 20, 0.5f}));
+            FollowCamera camera{follow};
+            camera.cut(scene, {{0, 0, gap * share}, {0, 1, 0}, 1});
+            CHECK(camera.view().place.z < gap);
+            CHECK(clearance(scene, camera.view().place) > 0.09f);
+        }
+}

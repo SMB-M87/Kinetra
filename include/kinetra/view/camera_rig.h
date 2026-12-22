@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <vector>
@@ -75,22 +76,36 @@ template <class Step> void in_camera_steps(double seconds, Step step) {
         step(static_cast<float>(i / count), each);
 }
 
+inline constexpr float least_camera_room = 0.5f;
+
+inline bool cramped(const SolidScene &scene, Vec3 place, float radius) {
+    constexpr float rounding = 0.9f;
+    return scene.nearest(place, radius * least_camera_room * rounding).has_value();
+}
+
 inline Vec3 roomy_place(const SolidScene &scene, Vec3 place, float radius) {
-    constexpr int most_pushes = 8, most_rises = 48;
+    constexpr int full_pushes = 4, most_pushes = 16, most_rises = 48;
     constexpr float enough = 0.75f, over = 1.001f;
     const auto surface_near = [&](Vec3 at) { return scene.nearest(at, radius); };
+    Vec3 roomiest = place;
+    float room = -std::numeric_limits<float>::infinity();
     for (int push = 0; push < most_pushes; ++push) {
         const auto near = surface_near(place);
         if (!near)
             return place;
-        place = place + near->surface.normal * (radius * over - near->surface.distance);
+        if (near->surface.distance > room) {
+            room = near->surface.distance;
+            roomiest = place;
+        }
+        const float strength = push < full_pushes ? 1 : 0.5f;
+        place = place + near->surface.normal * (strength * (radius * over - near->surface.distance));
     }
+    if (room >= radius * least_camera_room)
+        return roomiest;
     const auto roomy = [&](Vec3 at) {
         const auto near = surface_near(at);
         return !near || near->surface.distance >= radius * enough;
     };
-    if (roomy(place))
-        return place;
     float rise = radius;
     for (int i = 0; i < most_rises; ++i, rise *= 1.5f)
         if (const Vec3 higher = place + Vec3{0, 0, rise}; roomy(higher))
@@ -110,14 +125,14 @@ class LeashedEye {
     }
 
     bool start(const SolidScene &scene, Vec3 place, Vec3 point, Vec3 wanted, float radius) {
-        const Vec3 from = roomy_place(scene, place, radius), pivot = roomy_place(scene, point, radius);
-        if (!open(scene, from, pivot, radius)) {
+        const Vec3 pivot = roomy_place(scene, point, radius);
+        if (cramped(scene, place, radius) || !open(scene, place, pivot, radius)) {
             put(scene, point, wanted, radius);
             return false;
         }
         point_ = point;
         corners_.assign(1, pivot);
-        place_ = goal_ = from;
+        place_ = goal_ = place;
         return true;
     }
 
@@ -126,8 +141,7 @@ class LeashedEye {
             put(scene, point, wanted, radius);
             return true;
         };
-        if (scene.nearest(place_, radius * least_room * 0.9f) ||
-            !open(scene, place_, corners_.front(), radius))
+        if (cramped(scene, place_, radius) || !whole(scene, radius))
             return cut();
         carry(scene, point, radius);
         const Vec3 pivot = roomy_place(scene, point, radius);
@@ -140,15 +154,23 @@ class LeashedEye {
         else
             follow_corners(goal, ease.share);
         goal_ = goal;
-        const bool lost = !linked && length(corners_.back() - place_) <= radius * least_room;
+        const bool lost = !linked && length(corners_.back() - place_) <= radius * least_camera_room;
         return lost && cut();
     }
 
   private:
-    static constexpr float least_room = 0.5f;
-
     static bool open(const SolidScene &scene, Vec3 from, Vec3 to, float radius) {
-        return !scene.sweep(from, to, radius * least_room);
+        return !scene.sweep(from, to, radius * least_camera_room);
+    }
+
+    bool whole(const SolidScene &scene, float radius) const {
+        Vec3 from = place_;
+        for (const Vec3 corner : corners_) {
+            if (!open(scene, from, corner, radius))
+                return false;
+            from = corner;
+        }
+        return true;
     }
 
     static Vec3 reachable(const SolidScene &scene, Vec3 pivot, Vec3 wanted, float radius) {
@@ -201,6 +223,20 @@ class LeashedEye {
     std::vector<Vec3> corners_;
 };
 
+struct Aim {
+    float turn, tilt;
+};
+
+inline Aim aimed(Vec3 from, Vec3 target, const Aim &own, float radius) {
+    constexpr float beside = 0.01f;
+    const Vec3 toward = target - from;
+    const float away = length(toward), across = length(Vec2{toward.x, toward.y});
+    if (away <= 2 * radius)
+        return own;
+    const EyeView view = looking_at({from, own.turn, own.tilt}, target);
+    return {across > beside * away ? view.turn : own.turn, view.tilt};
+}
+
 class EasedSight {
   public:
     float turn() const { return turn_; }
@@ -210,17 +246,12 @@ class EasedSight {
         turn_ = turn_goal_ = view.turn;
         tilt_ = tilt_goal_ = view.tilt;
     }
-    void look(Vec3 from, Vec3 target, float turn_overhead, const Ease &ease) {
-        EyeView goal;
-        goal.place = from;
-        goal.turn = turn_overhead;
-        goal.tilt = tilt_goal_;
-        goal = looking_at(goal, target);
-        turn_ = ease.toward_angle(turn_, turn_goal_, goal.turn);
-        tilt_ = std::clamp(ease.toward(tilt_, tilt_goal_, goal.tilt), EyeView::straight_down,
+    void look(const Aim &aim, const Ease &ease) {
+        turn_ = ease.toward_angle(turn_, turn_goal_, aim.turn);
+        tilt_ = std::clamp(ease.toward(tilt_, tilt_goal_, aim.tilt), EyeView::straight_down,
                            EyeView::straight_up);
-        turn_goal_ = goal.turn;
-        tilt_goal_ = goal.tilt;
+        turn_goal_ = aim.turn;
+        tilt_goal_ = aim.tilt;
     }
 
   private:
@@ -327,9 +358,13 @@ class FollowCamera {
         const float share = std::clamp(std::abs(speed) / settings_.full_speed, 0.f, 1.f);
         return settings_.field_of_view + (settings_.field_at_full_speed - settings_.field_of_view) * share;
     }
+    detail::Aim aim(Vec3 point) const {
+        const EyeView own = looking_at({wanted(point), turn_}, target(point));
+        return detail::aimed(eye_.place(), target(point), {own.turn, own.tilt}, settings_.feel.radius);
+    }
     void settle(const Followed &followed) {
-        view_ =
-            looking_at({eye_.place(), turn_, EyeView::level, field(followed.speed)}, target(followed.point));
+        const detail::Aim now = aim(followed.point);
+        view_ = {eye_.place(), now.turn, now.tilt, field(followed.speed)};
         sight_.set(view_);
         before_ = followed;
     }
@@ -343,7 +378,7 @@ class FollowCamera {
             settle(now);
             return true;
         }
-        sight_.look(eye_.place(), target(now.point), turn_, look);
+        sight_.look(aim(now.point), look);
         const float lens = field(now.speed);
         view_ = {eye_.place(), sight_.turn(), sight_.tilt(), look.toward(view_.field_of_view, lens, lens)};
         before_ = now;
@@ -393,15 +428,18 @@ class OrbitCamera {
     }
 
     const EyeView &view() const { return view_; }
-    const OrbitPlace &goal() const { return goal_; }
+    OrbitPlace goal() const { return {wrapped_angle(goal_.turn), goal_.tilt, goal_.distance}; }
 
     void go(const OrbitPlace &place) {
-        detail::require_camera(std::isfinite(place.turn) && std::isfinite(place.tilt) &&
-                                   std::isfinite(place.distance),
-                               "An orbit camera needs a finite turn, tilt and distance");
-        goal_ = within_limits(place);
+        require(place);
+        goal_ =
+            within_limits({now_.turn + wrapped_angle(place.turn - now_.turn), place.tilt, place.distance});
     }
-    void turn(float turn, float tilt) { go({goal_.turn + turn, goal_.tilt + tilt, goal_.distance}); }
+    void turn(float turn, float tilt) {
+        const OrbitPlace turned{goal_.turn + turn, goal_.tilt + tilt, goal_.distance};
+        require(turned);
+        goal_ = within_limits(turned);
+    }
     void zoom(float steps) {
         detail::require_camera(std::isfinite(steps), "An orbit camera zooms by a finite number of steps");
         goal_.distance = std::clamp(goal_.distance * std::pow(zoom_factor, -steps),
@@ -451,27 +489,40 @@ class OrbitCamera {
     static void require(Vec3 point) {
         detail::require_camera(finite(point), "An orbit camera needs a finite point to circle");
     }
+    static void require(const OrbitPlace &place) {
+        detail::require_camera(std::isfinite(place.turn) && std::isfinite(place.tilt) &&
+                                   std::isfinite(place.distance),
+                               "An orbit camera needs a finite turn, tilt and distance");
+    }
     OrbitPlace within_limits(const OrbitPlace &place) const {
-        return {wrapped_angle(place.turn), std::clamp(place.tilt, settings_.least_tilt, settings_.most_tilt),
+        return {place.turn, std::clamp(place.tilt, settings_.least_tilt, settings_.most_tilt),
                 std::clamp(place.distance, settings_.distance.minimum, settings_.distance.maximum)};
     }
     Vec3 wanted(Vec3 point) const { return point - sight_direction(now_.turn, now_.tilt) * now_.distance; }
+    detail::Aim aim(Vec3 point) const {
+        return detail::aimed(eye_.place(), point, {wrapped_angle(now_.turn), now_.tilt},
+                             settings_.feel.radius);
+    }
     void settle(Vec3 point) {
-        view_ = looking_at({eye_.place(), now_.turn, now_.tilt, settings_.field_of_view}, point);
+        const detail::Aim now = aim(point);
+        view_ = {eye_.place(), now.turn, now.tilt, settings_.field_of_view};
         sight_.set(view_);
         before_ = point;
     }
     bool move(const SolidScene &scene, Vec3 point, float step) {
         const detail::Ease place{settings_.feel.place_seconds, step}, turn{settings_.feel.turn_seconds, step},
             look{settings_.feel.look_seconds, step};
-        now_ = {turn.toward_angle(now_.turn, goal_.turn, goal_.turn),
+        const float nearest_turn = wrapped_angle(goal_.turn);
+        now_.turn += nearest_turn - goal_.turn;
+        goal_.turn = nearest_turn;
+        now_ = {turn.toward(now_.turn, goal_.turn, goal_.turn),
                 turn.toward(now_.tilt, goal_.tilt, goal_.tilt),
                 turn.toward(now_.distance, goal_.distance, goal_.distance)};
         if (eye_.advance(scene, point, wanted(point), settings_.feel.radius, place)) {
             settle(point);
             return true;
         }
-        sight_.look(eye_.place(), point, now_.turn, look);
+        sight_.look(aim(point), look);
         const float lens = settings_.field_of_view;
         view_ = {eye_.place(), sight_.turn(), sight_.tilt(), look.toward(view_.field_of_view, lens, lens)};
         before_ = point;
@@ -549,8 +600,7 @@ class FlyCamera {
 
   private:
     bool move(const SolidScene &scene, Vec3 goal, float step) {
-        constexpr float least_room = 0.5f;
-        const bool buried = scene.nearest(view_.place, settings_.radius * least_room).has_value();
+        const bool buried = detail::cramped(scene, view_.place, settings_.radius);
         if (buried)
             view_.place = detail::roomy_place(scene, view_.place, settings_.radius);
         const detail::Ease ease{settings_.ease_seconds, step};
