@@ -56,6 +56,8 @@ All files are in [include/kinetra/simulation](https://github.com/SMB-M87/Kinetra
 
 **An amount per square, or a world made in pieces.** [cell_grid.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/cell_grid.h) and [chunk_cache.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/chunk_cache.h), in [cells and chunks](Engine-simulation-cells).
 
+**How deep a dead end in a maze goes.** [dead_end.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/dead_end.h), in [how deep a dead end goes](Engine-simulation-cells#how-deep-a-dead-end-goes).
+
 ## Finding a way
 
 **A route for a circle between obstacles.** [navigation.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/navigation.h). **For a box on a grid with busy and quiet cells.** [weighted_grid.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/weighted_grid.h). **For many agents to one goal.** [distance_field.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/distance_field.h). **Walls that change while you plan.** [occupancy_raster.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/occupancy_raster.h). All four are in [navigation](Engine-navigation).
