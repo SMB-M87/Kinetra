@@ -56,6 +56,12 @@ AvoidanceAgent wall(std::uint64_t id, Vec2 center, Vec2 half, float angle = 0) {
     return body;
 }
 
+AvoidanceAgent box_agent(std::uint64_t id, Vec2 center, Vec2 half) {
+    AvoidanceAgent body = wall(id, center, half);
+    body.cooperative = true;
+    return body;
+}
+
 constexpr float demo_dt = 0.00833333377f;
 constexpr float demo_radius = 0.449999988f;
 AvoidanceSettings demo_settings() {
@@ -251,6 +257,56 @@ TEST_CASE("The neighbor whose hard constraint holds the result back is named") {
     const auto away = avoid_collisions(circle(0, {}, {-settings.max_speed, 0}), {-settings.max_speed, 0},
                                        neighbors, dt, settings);
     CHECK_FALSE(away.binding.has_value());
+    CHECK(racing.bound_by == std::vector<std::uint64_t>{7});
+    CHECK(away.bound_by.capacity() == 0);
+}
+
+TEST_CASE("An agent wedged between a wall and another agent names both, each once, by id") {
+    for (const auto displacement : {StepDisplacement::end_velocity, StepDisplacement::world_step})
+        for (const float scale : {1.f, 1000.f})
+            for (int shift = 0; shift < 12; ++shift) {
+                auto settings = guaranteed_settings(scale);
+                settings.displacement = displacement;
+                const Vec2 origin = Vec2{0.37f * float(shift), 3.1f * float(shift)} * scale;
+                CAPTURE(int(displacement));
+                CAPTURE(scale);
+                CAPTURE(shift);
+                std::vector<AvoidanceAgent> bodies{
+                    box_agent(4, origin, Vec2{0.25f, 0.25f} * scale),
+                    wall(9, origin + Vec2{0.86f, 0} * scale, Vec2{0.25f, 4} * scale),
+                    box_agent(6, origin + Vec2{0.02f, -0.87f} * scale, Vec2{0.25f, 0.25f} * scale)};
+                for (auto &body : bodies)
+                    body.hard_only = true;
+                for (int step = 0; step < 240; ++step) {
+                    const auto &agent = bodies[0];
+                    const std::vector<AvoidanceAgent> neighbors{bodies[1], bodies[2]};
+                    const auto result = avoid_collisions(agent, Vec2{1, -1} * scale, neighbors, dt, settings);
+                    const Vec2 position =
+                        displacement == StepDisplacement::world_step
+                            ? world_step_position(agent.position, agent.velocity, result.acceleration, dt)
+                            : agent.position + result.velocity * dt;
+                    if (step >= 120) {
+                        CAPTURE(step);
+                        CHECK(length(result.velocity) < 0.001f * scale);
+                        CHECK(result.bound_by == std::vector<std::uint64_t>{6, 9});
+                        const Vec2 away{-1, 1};
+                        CHECK(avoid_collisions(agent, away * scale, neighbors, dt, settings)
+                                  .bound_by.capacity() == 0);
+                    }
+                    bodies[0].position = position;
+                    bodies[0].velocity = result.velocity;
+                }
+            }
+}
+
+TEST_CASE("Without the guarantee no neighbor is named") {
+    auto settings = guaranteed_settings(1);
+    std::vector<AvoidanceAgent> neighbors{wall(7, {1.1005f, 0}, {0.5f, 2})};
+    neighbors[0].hard_only = true;
+    const auto agent = circle(0, {}, {});
+    CHECK(avoid_collisions(agent, {1, 0}, neighbors, dt, settings).bound_by.size() == 1);
+    settings.guarantee = AvoidanceGuarantee::off;
+    CHECK(avoid_collisions(agent, {1, 0}, neighbors, dt, settings).bound_by.empty());
 }
 
 TEST_CASE("A column of followers at Demo's slot distance keeps its speed") {

@@ -5,8 +5,10 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <random>
 #include <vector>
@@ -16,7 +18,7 @@ using namespace guarantee_testing;
 
 namespace {
 struct RunReport {
-    std::size_t updates{}, below_clearance{}, unguarded{};
+    std::size_t updates{}, below_clearance{}, unguarded{}, misnamed{};
     double travel_share{};
     double least_gap_in_clearances{std::numeric_limits<double>::max()};
 };
@@ -60,6 +62,12 @@ RunReport run_crowd(std::uint32_t seed, std::size_t count, int steps, float dt, 
             const Vec2 preferred = limited((crowd.goals[i] - agent.position) * 2.f, settings.max_speed);
             results[i] = avoid_collisions(agent, preferred, neighbors[i], dt, settings);
             report.unguarded += results[i].unguarded;
+            const auto &named = results[i].bound_by;
+            const bool ordered =
+                std::adjacent_find(named.begin(), named.end(), std::greater_equal<>{}) == named.end();
+            const bool holds_tightest =
+                !results[i].binding || std::binary_search(named.begin(), named.end(), *results[i].binding);
+            report.misnamed += ordered && holds_tightest ? 0u : 1u;
             ++report.updates;
         }
         for (std::size_t i = 0; i < crowd.agents; ++i) {
@@ -91,6 +99,7 @@ void check_step_size(float dt, std::uint32_t seed,
         CAPTURE(report.travel_share);
         CHECK(report.below_clearance == 0);
         CHECK(report.unguarded == 0);
+        CHECK(report.misnamed == 0);
         CHECK(report.least_gap_in_clearances >= 1);
         CHECK(report.travel_share > 0.1);
         updates += report.updates;

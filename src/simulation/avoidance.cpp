@@ -658,13 +658,10 @@ bool within(std::span<const detail::HardConstraint> hard, const AvoidanceAgent &
     });
 }
 
-AvoidanceResult within_hard(const AvoidanceAgent &agent, Vec2 solution, Vec2 stop,
+AvoidanceResult scaled_back(const AvoidanceAgent &agent, Vec2 solution, Vec2 stop,
                             std::span<const detail::HardConstraint> hard, std::span<const Plane> soft,
                             float dt, const AvoidanceSettings &settings, const detail::StepModel &model) {
-    AvoidanceResult result = finished(agent, solution, soft, dt, settings);
-    if (within(hard, agent, result, model))
-        return result;
-    result = finished(agent, stop, soft, dt, settings);
+    AvoidanceResult result = finished(agent, stop, soft, dt, settings);
     double lower = 0, upper = 1;
     for (int iteration = 0; iteration < 24; ++iteration) {
         const double middle = (lower + upper) / 2;
@@ -710,15 +707,22 @@ AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
         return result;
     }
     const Vec2 solution = solved(planes, hard.size(), stop, problem);
-    AvoidanceResult result = within_hard(agent, solution, stop, hard, soft.planes, dt, settings, model);
+    const AvoidanceResult aim = finished(agent, solution, soft.planes, dt, settings);
+    const bool kept = within(hard, agent, aim, model);
+    AvoidanceResult result =
+        kept ? aim : scaled_back(agent, solution, stop, hard, soft.planes, dt, settings, model);
+    const auto slack = [&](std::size_t i, const AvoidanceResult &at) {
+        return std::min(detail::hard_slack(hard[i], agent, at.velocity, at.acceleration, model) / dt,
+                        dot_precise(planes[i].normal, at.velocity) - planes[i].minimum);
+    };
     double least = settings.velocity_tolerance;
     for (std::size_t i = 0; i < hard.size(); ++i) {
         result.unguarded += hard[i].guaranteed ? 0u : 1u;
-        const double slack =
-            std::min(detail::hard_slack(hard[i], agent, result.velocity, result.acceleration, model) / dt,
-                     dot_precise(planes[i].normal, result.velocity) - planes[i].minimum);
-        if (slack <= least) {
-            least = slack;
+        const double left = slack(i, result);
+        if (left <= settings.velocity_tolerance || (!kept && slack(i, aim) <= settings.velocity_tolerance))
+            result.bound_by.push_back(hard[i].id);
+        if (left <= least) {
+            least = left;
             result.binding = hard[i].id;
         }
     }
