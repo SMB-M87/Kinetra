@@ -206,3 +206,67 @@ TEST_CASE("a picker refuses what the solids refuse") {
                     std::invalid_argument);
     CHECK(solids.size() == 0);
 }
+
+TEST_CASE("a plate is picked exactly where the point under the pixel at its height lies on it") {
+    constexpr float radius = 1.5f;
+    const Vec2 place = camera.position + Vec2{0.7f, -0.4f};
+    std::vector<SceneView> views{SceneView{}};
+    views.insert(views.end(), tilted_views.begin(), tilted_views.end());
+    for (const SceneView &view : views)
+        for (const float height : {-2.f, 0.f, 3.f}) {
+            CAPTURE(int(view.mode));
+            CAPTURE(view.turn);
+            CAPTURE(height);
+            const SceneCamera eye{camera, view};
+            SolidPicker solids;
+            solids.circle(place, radius, {height, 0});
+            int on_it = 0, wrong = 0;
+            for (int y = 0; y < 600; y += 6)
+                for (int x = 0; x < 800; x += 6) {
+                    const Vec2 pixel{float(x), float(y)};
+                    const float away = length(eye.ground(pixel, height) - place);
+                    if (std::abs(away - radius) < 0.01f)
+                        continue;
+                    on_it += away < radius;
+                    wrong += solids.nearest(eye, pixel).has_value() != (away < radius);
+                }
+            CHECK(on_it > 20);
+            CHECK(wrong == 0);
+        }
+}
+
+TEST_CASE("leaving out what stands outside the floor in view changes no pick, however tall the solids are") {
+    constexpr float half_width = 0.4f, spacing = 2.5f;
+    constexpr int reach = 40;
+    const Vec2 half{half_width, half_width};
+    for (const SceneView &view : tilted_views)
+        for (const float tall : {2.f, 12.f, 60.f}) {
+            CAPTURE(int(view.mode));
+            CAPTURE(view.turn);
+            CAPTURE(tall);
+            const SceneCamera eye{camera, view};
+            const Aabb floor = floor_in_view(eye, tall);
+            SolidPicker all, kept;
+            std::vector<std::size_t> index_in_all;
+            for (int row = -reach; row <= reach; ++row)
+                for (int column = -reach; column <= reach; ++column) {
+                    const Vec2 center = camera.position + Vec2{float(column), float(row)} * spacing;
+                    if (floor.overlaps({center - half, center + half})) {
+                        index_in_all.push_back(all.size());
+                        kept.box(center, half, 0, {0, tall});
+                    }
+                    all.box(center, half, 0, {0, tall});
+                }
+            CHECK(kept.size() < all.size());
+            int lost = 0, picked = 0;
+            for (int y = 0; y < 600; y += 40)
+                for (int x = 0; x < 800; x += 40) {
+                    const Vec2 pixel{float(x), float(y)};
+                    const auto wanted = all.nearest(eye, pixel), found = kept.nearest(eye, pixel);
+                    picked += wanted.has_value();
+                    lost += found ? index_in_all[*found] != wanted : wanted.has_value();
+                }
+            CHECK(picked > 0);
+            CHECK(lost == 0);
+        }
+}
