@@ -364,7 +364,7 @@ TEST_CASE("a weight thrown up lifts the body off the ground by what the legs gav
 TEST_CASE("a push of a real foot gives about 15 kilometres per hour") {
     SolidScene scene;
     scene.insert(floor_block());
-    RollingBody body = rider_at({}, {0, 0, wheel_radius}, {}, 0.9f);
+    RollingBody body = rider_at({}, {0, 0, wheel_radius}, {}, 0.6f);
     RollingControls controls;
     controls.push = 520;
     run(body, scene, controls, 72);
@@ -530,7 +530,7 @@ TEST_CASE("balance help holds a standing body up, and without it the body falls 
             rolling_state_at({{0, 0, wheel_radius}, rotation_about({1, 0, 0}, 0.25f)}, {0, 0, 0.9f});
         state.axle_lean = {-0.25f, -0.25f};
         RollingBody body{settings, state};
-        run(body, scene, {}, 360);
+        run(body, scene, holding(0.9f), 360);
         return body.state();
     };
     CHECK(stand(300).up().z > 0.99f);

@@ -25,7 +25,7 @@ struct RollingSettings {
     float wheel_radius{0.027f};
     float weight_radius{0.15f};
 
-    float steer{0.35f};
+    float steer{0.2f};
     float lean_limit{0.5f};
     float lean_rate{10};
     float grip{0.9f};
@@ -49,7 +49,7 @@ struct RollingControls {
     float push{};
     float brake{};
     float lean{};
-    Vec3 weight{0, 0, 0.9f};
+    Vec3 weight{0, 0, 0.6f};
     float weight_speed{2};
     float weight_acceleration{10};
     Vec3 spin{};
@@ -76,11 +76,11 @@ struct RollingState {
     static constexpr std::size_t axle_count = 2;
     static constexpr std::size_t wheel_count = 2 * axle_count;
 
-    Vec3 position{0, 0, 0.927f};
+    Vec3 position{0, 0, 0.627f};
     Quaternion rotation{};
     Vec3 velocity{};
     Vec3 angular_velocity{};
-    Vec3 weight{0, 0, 0.9f};
+    Vec3 weight{0, 0, 0.6f};
     Vec3 weight_velocity{};
     std::array<float, axle_count> axle_lean{};
     std::array<std::optional<RollingContact>, wheel_count> wheels{};
@@ -100,7 +100,7 @@ struct RollingState {
     friend bool operator==(const RollingState &, const RollingState &) = default;
 };
 
-RollingState rolling_state_at(const Pose &pose, Vec3 weight = {0, 0, 0.9f});
+RollingState rolling_state_at(const Pose &pose, Vec3 weight = {0, 0, 0.6f});
 
 class RollingBody {
   public:
