@@ -2398,3 +2398,39 @@ TEST_CASE("the exact sum of doubles keeps the sign that rounding drops") {
     CHECK(detail::exact_sum_sign(std::array{0.0, -0.0}) == 0);
     CHECK(detail::exact_sum_sign(std::array{-0x1p-1074, 0.0, 0.0}) == -1);
 }
+
+TEST_CASE("blending two numbers gives both ends exactly and never leaves them") {
+    constexpr float large = 1e8f, small = 0.1f;
+    static_assert(kinetra::lerp(2.f, 6.f, 0.25f) == 3);
+    for (const auto &[a, b] :
+         {std::pair{large, small}, {small, large}, {-large, small}, {0.3f, 0.7f}, {5.f, 5.f}}) {
+        CHECK(kinetra::lerp(a, b, 0) == a);
+        CHECK(kinetra::lerp(a, b, 1) == b);
+        for (int i = 0; i <= 1000; ++i) {
+            const float between = kinetra::lerp(a, b, static_cast<float>(i) / 1000);
+            CHECK(between >= std::min(a, b));
+            CHECK(between <= std::max(a, b));
+        }
+    }
+    CHECK(kinetra::lerp(1.f, 3.f, 1.5f) == 4);
+}
+
+TEST_CASE("the named turns are the angles that the arcsine gives") {
+    CHECK(kinetra::quarter_turn == kinetra::asin(1));
+    CHECK(kinetra::half_turn == 2 * kinetra::quarter_turn);
+    CHECK(kinetra::half_turn == std::numbers::pi_v<float>);
+}
+
+TEST_CASE("a blend of two numbers never turns back as its share grows") {
+    for (const auto &[a, b] :
+         {std::pair{0.1f, 0.3f}, {1.f, std::nextafter(1.f, 2.f)}, {-3.f, 1e6f}, {0.7f, -0.2f}}) {
+        float before = a;
+        for (int i = 1; i <= 100000; ++i) {
+            const float here = kinetra::lerp(a, b, static_cast<float>(i) / 100000);
+            if (a < b ? here < before : here > before)
+                FAIL("turned back at step ", i, " between ", a, " and ", b);
+            before = here;
+        }
+        CHECK(before == b);
+    }
+}

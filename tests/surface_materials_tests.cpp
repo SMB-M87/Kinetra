@@ -14,7 +14,6 @@
 #include <cstdlib>
 #include <limits>
 #include <memory>
-#include <numbers>
 #include <stdexcept>
 #include <vector>
 
@@ -28,7 +27,6 @@ constexpr int width = 320, height = 240, seam = height / 4;
 constexpr Color grey{0.5f, 0.5f, 0.5f};
 constexpr Color red{0.8f, 0.1f, 0.1f}, green{0.1f, 0.7f, 0.2f}, blue{0.1f, 0.2f, 0.8f},
     yellow{0.9f, 0.8f, 0.1f};
-constexpr float half_turn = std::numbers::pi_v<float>, quarter = half_turn / 2;
 
 std::shared_ptr<const LitMesh> lit(Mesh mesh) {
     return std::make_shared<const LitMesh>(SurfaceMesh{std::move(mesh), {}});
@@ -210,7 +208,7 @@ TEST_CASE("a floor in parts looks like the same floor in one piece") {
 TEST_CASE("a turned part of concrete runs on in the one beside it, and wood's grain turns with its piece") {
     Stage stage;
     const EyeView view = eye_at({0.3f, -1.4f, 1.1f}, {0.2f, 0.4f, 0});
-    const Pose turned{{}, rotation_about({0, 0, 1}, quarter)};
+    const Pose turned{{}, rotation_about({0, 0, 1}, quarter_turn)};
     const auto difference = [&](Material material) {
         LitScene straight = clear_day(), other = straight;
         straight.fixed = {{block({-8, -8, -1}, {8, 8, 0}), made_of(material)}};
@@ -317,7 +315,7 @@ TEST_CASE("each moving piece carries its own part of the image, and it turns alo
     };
     scene.moving = {{cube, part({0, 0}), {{-1.5f, 0, 0}, {}}},
                     {cube, part({0.5f, 0.5f}), {{1.5f, 0, 0}, {}}},
-                    {cube, part({0.5f, 0}), {{4.5f, 0, 0}, rotation_about({0, 0, 1}, quarter)}}};
+                    {cube, part({0.5f, 0}), {{4.5f, 0, 0}, rotation_about({0, 0, 1}, quarter_turn)}}};
     const EyeView front = eye_at({1.5f, -9, 1}, {1.5f, 0, 1});
     stage.picture(scene, front);
     const Rgba left = stage.at(front, {-1.5f, -1, 1}), right = stage.at(front, {1.5f, -1, 1}),
@@ -507,7 +505,7 @@ TEST_CASE("a moving piece that turns takes its pattern along, metal included") {
         scene.shadows = {0, 0};
         scene.moving = {{block({-1, -1, 0}, {1, 1, 1}), made_of(material)}};
         const Picture before = stage.picture(scene, eye_at({0, -1.5f, 2.6f}, {0, 0, 1}));
-        scene.moving[0].pose.rotation = rotation_about({0, 0, 1}, quarter);
+        scene.moving[0].pose.rotation = rotation_about({0, 0, 1}, quarter_turn);
         CHECK(pixels_apart(before, stage.picture(scene, eye_at({1.5f, 0, 2.6f}, {0, 0, 1}))) < seam);
     }
 }
