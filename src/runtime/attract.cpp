@@ -74,15 +74,24 @@ bool AttractMode::play_from(std::size_t scene, Vec2 viewport) {
         camera_.viewport = AttractLayout(viewport).picture.size;
         try {
             session_ = settings_.scenes[scene_].create(camera_);
+            if (session_) {
+                session_->advance(0, scene_input(), camera_);
+                return true;
+            }
         } catch (const std::exception &) {
             session_.reset();
         }
-        if (session_) {
-            session_->advance(0, scene_input(), camera_);
-            return true;
-        }
     }
     return false;
+}
+
+bool AttractMode::plays_on(double seconds) {
+    try {
+        session_->advance(seconds, scene_input(), camera_);
+        return session_->request() == SessionRequest::none;
+    } catch (const std::exception &) {
+        return false;
+    }
 }
 
 AttractStep AttractMode::step(double real_seconds, const Input &input, Vec2 viewport) {
@@ -98,8 +107,7 @@ AttractStep AttractMode::step(double real_seconds, const Input &input, Vec2 view
         played_ += seconds;
         if (played_ < settings_.scene_seconds) {
             camera_.viewport = AttractLayout(viewport).picture.size;
-            session_->advance(seconds, scene_input(), camera_);
-            if (session_->request() == SessionRequest::none)
+            if (plays_on(seconds))
                 return AttractStep::playing;
         }
         if (play_from(scene_ + 1, viewport))

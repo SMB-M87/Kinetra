@@ -412,3 +412,27 @@ TEST_CASE("a scene's camera follows the window, and the next scene gets a camera
     CHECK(given[1].position == Camera2D{}.position);
     CHECK(given[1].pixels_per_unit == Camera2D{}.pixels_per_unit);
 }
+
+TEST_CASE("a scene that throws while it plays makes way for the next") {
+    struct Breaking final : Session {
+        int steps{};
+        void advance(double, const Input &, Camera2D &) override {
+            if (++steps == 3)
+                throw std::runtime_error("broken on the way");
+        }
+        void render(Runtime &) override {}
+        std::string title() override { return "BREAKING"; }
+    };
+    const AttractScene breaking{"BREAKING", [](Camera2D &) { return std::make_unique<Breaking>(); }};
+    Trace trace;
+    AttractMode attract({.scenes = {breaking, scene(trace, "A")}, .idle_seconds = 1});
+    SyntheticInput device;
+    attract.step(0, device.next_frame(), window);
+    REQUIRE(wait(attract, device, 1) == AttractStep::started);
+    CHECK(wait(attract, device, 1) == AttractStep::playing);
+    auto step = AttractStep::waiting;
+    CHECK_NOTHROW(step = attract.step(1, device.next_frame(), window));
+    CHECK(step == AttractStep::changed);
+    CHECK(attract.scene() == std::optional<std::size_t>(1));
+    CHECK(wait(attract, device, 1) == AttractStep::playing);
+}

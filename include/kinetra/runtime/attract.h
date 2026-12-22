@@ -72,6 +72,7 @@ class AttractMode {
 
     bool untouched(const Input &input);
     bool play_from(std::size_t scene, Vec2 viewport);
+    bool plays_on(double seconds);
 };
 
 }
