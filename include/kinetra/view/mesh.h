@@ -201,6 +201,87 @@ inline Mesh prism_mesh(std::span<const Vec2> outline) {
     return detail::prism(outline, detail::strictly_convex_winding(outline));
 }
 
+struct RingPart {
+    float start{};
+    float share{1};
+};
+
+namespace detail {
+inline void require_ring(Vec2 center, float radius, float width, RingPart part) {
+    if (!finite(center) || !std::isfinite(radius) || radius < 0 || !std::isfinite(width) || width < 0 ||
+        !std::isfinite(part.start) || !std::isfinite(part.share))
+        throw std::invalid_argument(
+            "A ring needs a finite place, a finite radius and width of 0 or more, and a finite part");
+}
+
+inline bool whole(RingPart part) {
+    return std::abs(part.share) >= 1;
+}
+
+inline std::vector<Vec2> ring_directions(RingPart part) {
+    constexpr float whole_segments = 64;
+    constexpr float full_turn = 2 * std::numbers::pi_v<float>;
+    const float share = std::clamp(part.share, -1.f, 1.f);
+    const auto segments = static_cast<std::size_t>(std::ceil(std::abs(share) * whole_segments));
+    std::vector<Vec2> directions;
+    if (segments == 0)
+        return directions;
+    directions.reserve(segments + 1);
+    const float step = std::copysign(full_turn / whole_segments, share);
+    for (std::size_t i = 0; i < segments; ++i)
+        directions.push_back(unit_vector(part.start + step * static_cast<float>(i)));
+    directions.push_back(whole(part) ? directions.front() : unit_vector(part.start + share * full_turn));
+    if (share < 0)
+        std::ranges::reverse(directions);
+    return directions;
+}
+}
+
+inline Mesh ring_mesh(Vec2 center, float radius, float width, RingPart part = {}) {
+    detail::require_ring(center, radius, width, part);
+    const std::vector<Vec2> directions = detail::ring_directions(part);
+    const float inner = std::max(0.f, radius - width / 2), outer = radius + width / 2;
+    Mesh mesh;
+    const auto quad = [&](const std::array<MeshVertex, 4> &corners) {
+        const std::size_t first = mesh.vertices.size();
+        mesh.vertices.insert(mesh.vertices.end(), corners.begin(), corners.end());
+        for (const std::size_t corner : {0u, 1u, 2u, 0u, 2u, 3u})
+            mesh.indices.push_back(static_cast<std::uint16_t>(first + corner));
+    };
+    const auto end = [&](Vec2 direction, float from, float to, Vec2 facing) {
+        const Vec2 a = center + direction * from, b = center + direction * to;
+        const Vec3 normal = at_height(facing, 0);
+        quad({{{at_height(a, 0), normal},
+               {at_height(b, 0), normal},
+               {at_height(b, 1), normal},
+               {at_height(a, 1), normal}}});
+    };
+    for (std::size_t i = 1; i < directions.size(); ++i) {
+        const Vec2 from = directions[i - 1], to = directions[i];
+        const Vec2 a = center + from * inner, b = center + from * outer;
+        const Vec2 c = center + to * outer, d = center + to * inner;
+        const Vec3 up{0, 0, 1}, out_from = at_height(from, 0), out_to = at_height(to, 0);
+        quad({{{at_height(a, 1), up}, {at_height(b, 1), up}, {at_height(c, 1), up}, {at_height(d, 1), up}}});
+        quad({{{at_height(d, 0), -up},
+               {at_height(c, 0), -up},
+               {at_height(b, 0), -up},
+               {at_height(a, 0), -up}}});
+        quad({{{at_height(b, 0), out_from},
+               {at_height(c, 0), out_to},
+               {at_height(c, 1), out_to},
+               {at_height(b, 1), out_from}}});
+        quad({{{at_height(d, 0), -out_to},
+               {at_height(a, 0), -out_from},
+               {at_height(a, 1), -out_from},
+               {at_height(d, 1), -out_to}}});
+    }
+    if (!directions.empty() && !detail::whole(part)) {
+        end(directions.front(), inner, outer, -perpendicular(directions.front()));
+        end(directions.back(), outer, inner, perpendicular(directions.back()));
+    }
+    return mesh;
+}
+
 class SolidMesh {
   public:
     static constexpr std::size_t most_vertices = std::numeric_limits<std::uint16_t>::max();

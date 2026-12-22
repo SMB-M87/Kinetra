@@ -638,23 +638,116 @@ TEST_CASE("solids refuse a bad shape or height in every view, and any call outsi
     const std::array<Vec2, 2> line{Vec2{0, 0}, Vec2{1, 0}};
     CHECK_THROWS_AS(solids.box({0, 0}, {1, 1}, 0, {0, 1}, red), std::logic_error);
     CHECK_THROWS_AS(solids.circle({0, 0}, 1, {0, 1}, red), std::logic_error);
+    CHECK_THROWS_AS(solids.ring({0, 0}, 1, 1, {}, {0, 1}, red), std::logic_error);
     CHECK_THROWS_AS(solids.polygon(pentagon, {0, 1}, red), std::logic_error);
     for (const SceneView &view : {SceneView{}, angled_view}) {
         stage.scene_frame(view, [&] {
             for (const SolidHeight rise : {SolidHeight{0, -1}, SolidHeight{nan, 1}, SolidHeight{0, nan}}) {
                 CHECK_THROWS_AS(solids.box({0, 0}, {1, 1}, 0, rise, red), std::invalid_argument);
                 CHECK_THROWS_AS(solids.circle({0, 0}, 1, rise, red), std::invalid_argument);
+                CHECK_THROWS_AS(solids.ring({0, 0}, 1, 1, {}, rise, red), std::invalid_argument);
                 CHECK_THROWS_AS(solids.polygon(pentagon, rise, red), std::invalid_argument);
             }
             CHECK_THROWS_AS(solids.box({nan, 0}, {1, 1}, 0, {0, 1}, red), std::invalid_argument);
             CHECK_THROWS_AS(solids.box({0, 0}, {-1, 1}, 0, {0, 1}, red), std::invalid_argument);
             CHECK_THROWS_AS(solids.box({0, 0}, {1, 1}, nan, {0, 1}, red), std::invalid_argument);
             CHECK_THROWS_AS(solids.circle({0, 0}, -1, {0, 1}, red), std::invalid_argument);
+            CHECK_THROWS_AS(solids.ring({0, 0}, -1, 1, {}, {0, 1}, red), std::invalid_argument);
+            CHECK_THROWS_AS(solids.ring({0, 0}, 1, 1, {0, nan}, {0, 1}, red), std::invalid_argument);
             CHECK_THROWS_AS(solids.polygon(dented, {0, 1}, red), std::invalid_argument);
             CHECK_THROWS_AS(solids.polygon(line, {0, 1}, red), std::invalid_argument);
         });
         CHECK_MESSAGE(!stage.inked(), "a refused solid drew something");
     }
+}
+
+TEST_CASE("a translucent ring covers its part of the turn once, without seams, in every view") {
+    Stage stage;
+    constexpr Vec2 center{0.4f, -0.2f};
+    constexpr float radius = 2.5f, width = 1, start = 0.6f;
+    constexpr int steps = 720, end_steps = 12;
+    const Color half_red{1, 0, 0, 0.5f}, ground = blue, mixed{0.5f, 0, 0.5f};
+    std::vector<SceneView> views(tilted_views.begin(), tilted_views.end());
+    views.emplace_back();
+    for (const SceneView &view : views)
+        for (const SolidHeight rise : {SolidHeight{0, 0}, SolidHeight{0.2f, 0.3f}})
+            for (const float share : {1.f, 0.5f, -0.5f, 0.3f, 0.f}) {
+                CAPTURE(int(view.mode));
+                CAPTURE(view.turn);
+                CAPTURE(rise.height);
+                CAPTURE(share);
+                stage.scene_frame(
+                    view,
+                    [&] {
+                        stage.runtime.solids().ring(center, radius, width, {start, share}, rise, half_red);
+                    },
+                    ground);
+                const auto drawn = [&](float angle, float distance) {
+                    const Vec2 point = center + unit_vector(angle) * distance;
+                    return stage.at(*stage.eye(view).screen(at_height(point, rise.top())));
+                };
+                int wrong = 0;
+                for (int step = 0; step < steps; ++step) {
+                    const float turn = 2 * std::numbers::pi_v<float> * float(step) / steps;
+                    const float angle = start + (share < 0 ? -turn : turn);
+                    const float covered = std::abs(share) * steps;
+                    const bool near_an_end =
+                        std::abs(share) < 1 && (step < end_steps || step > steps - end_steps ||
+                                                std::abs(float(step) - covered) < end_steps);
+                    if (near_an_end && share != 0)
+                        continue;
+                    const bool inside = float(step) < covered;
+                    for (const float aside : {-0.3f, 0.f, 0.3f}) {
+                        const Rgba pixel = drawn(angle, radius + aside * width);
+                        if (inside ? !near(pixel, mixed) : rise.height == 0 && !near(pixel, ground))
+                            ++wrong;
+                    }
+                    if (rise.height == 0)
+                        for (const float distance : {1.6f, 3.4f})
+                            if (!near(drawn(angle, distance), ground))
+                                ++wrong;
+                }
+                CHECK(wrong == 0);
+                CHECK(near(drawn(0, 0), ground));
+            }
+}
+
+TEST_CASE("a ring in 2D has the rim of the circle and is never thinner than a pixel") {
+    Stage stage;
+    const auto inked_by = [&](const std::function<void(const Solids &)> &draw) {
+        stage.scene_frame({}, [&] { draw(stage.runtime.solids()); });
+        return stage.inked();
+    };
+    const auto disc = inked_by([](const Solids &solids) { solids.circle({0, 0}, 3, {0, 0}, white); });
+    const auto rim = inked_by([](const Solids &solids) { solids.ring({0, 0}, 2.5f, 1, {}, {0, 0}, white); });
+    REQUIRE(disc);
+    REQUIRE(rim);
+    CHECK(*disc == *rim);
+    const float pixel = stage.runtime.camera.world_length(1);
+    REQUIRE(inked_by([&](const Solids &solids) { solids.ring({0, 0}, 2.5f, pixel, {}, {0, 0}, white); }));
+    const auto one_pixel_wide = stage.pixels();
+    CHECK(inked_by([](const Solids &solids) { solids.ring({0, 0}, 2.5f, 1e-4f, {}, {0, 0}, white); }));
+    CHECK(stage.pixels() == one_pixel_wide);
+    CHECK_FALSE(inked_by([](const Solids &solids) { solids.ring({0, 0}, 2.5f, 0, {}, {0, 0}, white); }));
+    CHECK_FALSE(inked_by([](const Solids &solids) { solids.ring({0, 0}, 2.5f, 1, {0, 0}, {0, 0}, white); }));
+    const Vec2 middle = stage.runtime.camera.viewport / 2 + pixel_center;
+    const Vec2 center = stage.runtime.camera.screen_to_world(middle);
+    for (const float width : {1.f, 5.f}) {
+        CAPTURE(width);
+        const float outer = 0.5f + width / 2;
+        stage.scene_frame({}, [&] { stage.runtime.solids().ring(center, 0.5f, width, {}, {0, 0}, white); });
+        CHECK(near(stage.at(middle), white));
+        for (const float share : {0.1f, 0.5f, 0.8f, 1.3f}) {
+            const Vec2 point = stage.runtime.camera.world_to_screen(center + Vec2{outer * share, 0});
+            CHECK(near(stage.at(point), share < 1 ? white : black));
+        }
+    }
+    const Vec2 beside = stage.runtime.camera.screen_to_world(middle + Vec2{0.4f, 0});
+    stage.scene_frame({}, [&] {
+        stage.runtime.solids().ring(beside, pixel / 4, pixel / 100, {}, {0, 0}, {1, 1, 1, 0.5f});
+    });
+    CHECK(stage.at(middle)[0] > 64);
+    CHECK(stage.at(middle)[0] <= 128);
 }
 
 TEST_CASE("labels and tags stand at the height of their object") {

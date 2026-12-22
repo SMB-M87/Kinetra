@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <numbers>
@@ -17,6 +18,7 @@
 #include <vector>
 
 using kinetra::Mesh;
+using kinetra::ring_mesh;
 using kinetra::SolidMesh;
 using kinetra::Vec2;
 using kinetra::Vec3;
@@ -185,6 +187,78 @@ TEST_CASE("a sphere mesh is closed, stands on the floor and has the normals of a
           doctest::Approx(2 * std::numbers::pi_v<float> / 3).epsilon(0.001));
     CHECK_THROWS_AS(kinetra::sphere_mesh(2), std::invalid_argument);
     CHECK_THROWS_AS(kinetra::sphere_mesh(257), std::invalid_argument);
+}
+
+TEST_CASE("a ring mesh is a closed solid of its part of the turn, in either direction") {
+    constexpr float radius = 2, width = 0.5f, start = 0.7f;
+    const float whole = 32 * std::sin(std::numbers::pi_v<float> / 32) * 2 * radius * width;
+    for (const Vec2 center : {Vec2{0, 0}, Vec2{-30, 20}})
+        for (const float share : {1.f, 0.75f, 0.5f, 0.125f, -0.125f, -0.5f, -1.f}) {
+            CAPTURE(center.x);
+            CAPTURE(share);
+            Mesh ring = ring_mesh(center, radius, width, {start, share});
+            CHECK(is_solid(ring));
+            for (auto &vertex : ring.vertices)
+                vertex.position = vertex.position - kinetra::at_height(center, 0);
+            CHECK(volume(ring) == doctest::Approx(whole * std::abs(share)).epsilon(0.001));
+            float farthest = 0;
+            for (const auto &[position, normal] : ring.vertices) {
+                const Vec2 point{position.x, position.y};
+                const float from_middle = kinetra::length(point);
+                CHECK(std::abs(std::abs(from_middle - radius) - width / 2) < 1e-4f);
+                CHECK((position.z == 0 || position.z == 1));
+                const Vec2 turned = kinetra::rotated(point, -start);
+                float angle = std::atan2(share < 0 ? -turned.y : turned.y, turned.x);
+                if (angle < -1e-4f)
+                    angle += 2 * std::numbers::pi_v<float>;
+                farthest = std::max(farthest, angle);
+            }
+            if (std::abs(share) < 1)
+                CHECK(farthest == doctest::Approx(std::abs(share) * 2 * std::numbers::pi_v<float>));
+        }
+}
+
+TEST_CASE("a ring that shrinks keeps its other corners in place, down to nothing") {
+    const auto places = [](float share) {
+        std::vector<Place> result;
+        for (const auto &vertex : ring_mesh({3, 1}, 2, 0.5f, {1, share}).vertices)
+            result.push_back(place(vertex.position));
+        std::ranges::sort(result);
+        const auto repeated = std::ranges::unique(result);
+        result.erase(repeated.begin(), repeated.end());
+        return result;
+    };
+    const auto whole = places(1), whole_backward = places(-1);
+    CHECK(whole.size() == 4 * 64);
+    for (const float share : {0.9f, 0.51f, 0.2f, 0.001f, -0.2f, -0.9f}) {
+        CAPTURE(share);
+        const auto part = places(share);
+        const auto &all = share < 0 ? whole_backward : whole;
+        std::vector<Place> moved;
+        std::ranges::set_difference(part, all, std::back_inserter(moved));
+        CHECK(moved.size() == 4);
+    }
+    CHECK(ring_mesh({3, 1}, 2, 0.5f, {1, 0}).indices.empty());
+    CHECK(places(1.5f) == whole);
+}
+
+TEST_CASE("a ring as wide as it is large has no hole, and a bad ring is refused") {
+    for (const float share : {1.f, 0.25f}) {
+        CAPTURE(share);
+        const Mesh ring = ring_mesh({0, 0}, 1, 4, {0, share});
+        CHECK(is_solid(ring));
+        CHECK(volume(ring) == doctest::Approx(32 * std::sin(std::numbers::pi_v<float> / 32) * 9 * share));
+    }
+    for (const float bad :
+         {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()}) {
+        CHECK_THROWS_AS(ring_mesh({bad, 0}, 1, 1), std::invalid_argument);
+        CHECK_THROWS_AS(ring_mesh({0, 0}, bad, 1), std::invalid_argument);
+        CHECK_THROWS_AS(ring_mesh({0, 0}, 1, bad), std::invalid_argument);
+        CHECK_THROWS_AS(ring_mesh({0, 0}, 1, 1, {bad, 1}), std::invalid_argument);
+        CHECK_THROWS_AS(ring_mesh({0, 0}, 1, 1, {0, bad}), std::invalid_argument);
+    }
+    CHECK_THROWS_AS(ring_mesh({0, 0}, -1, 1), std::invalid_argument);
+    CHECK_THROWS_AS(ring_mesh({0, 0}, 1, -1), std::invalid_argument);
 }
 
 TEST_CASE("a solid mesh takes every built-in shape, wherever it stands and however large it is") {
