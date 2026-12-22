@@ -99,6 +99,7 @@ if(KINETRA_BUILD_RUNTIME)
         src/runtime/batch_renderer.cpp
         src/runtime/effects.cpp
         src/runtime/error_view.cpp
+        src/runtime/file_dialog.cpp
         src/runtime/frame_loop.cpp
         src/runtime/frame_pacer.cpp
         src/runtime/frame_reader.cpp
@@ -124,6 +125,9 @@ if(KINETRA_BUILD_RUNTIME)
     target_include_directories(kinetra_runtime PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/include)
     target_link_libraries(kinetra_runtime PRIVATE SDL2::SDL2 OpenGL::GL ${CMAKE_DL_LIBS})
+    if(WIN32)
+        target_link_libraries(kinetra_runtime PRIVATE Threads::Threads ole32 uuid)
+    endif()
     if(EMSCRIPTEN)
         target_link_libraries(kinetra_runtime INTERFACE SDL2::SDL2 OpenGL::GL)
     endif()
@@ -139,6 +143,8 @@ if(KINETRA_BUILD_RUNTIME)
             SOURCES tests/launcher_tests.cpp LIBRARIES Kinetra::Launcher)
         kinetra_add_doctest(kinetra_sound_tests PREFIX kinetra_sound
             SOURCES tests/sound_tests.cpp LIBRARIES Kinetra::Runtime)
+        kinetra_add_doctest(kinetra_file_dialog_tests PREFIX kinetra_file_dialog
+            SOURCES tests/file_dialog_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_settings_view_tests PREFIX kinetra_settings_view
             SOURCES tests/settings_view_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_ui_widgets_tests PREFIX kinetra_ui_widgets

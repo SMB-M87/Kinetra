@@ -21,6 +21,7 @@
 #include <kinetra/runtime/ui/status_strip.h>
 #include <kinetra/runtime/ui/touch_controls.h>
 #include <kinetra/runtime/ui/widgets.h>
+#include <kinetra/simulation/log.h>
 #include <kinetra/view/frame_rate.h>
 #include <kinetra/view/synthetic_input.h>
 
@@ -31,6 +32,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -39,6 +43,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -257,6 +262,142 @@ TEST_CASE("a SyntheticInput gives the Input the window fills for the same events
         CHECK(scripted.focus_lost == window.focus_lost);
     }
 }
+
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+namespace {
+struct DialogDesktop {
+    std::filesystem::path folder =
+        std::filesystem::temp_directory_path() /
+        ("kinetra_runtime_dialog_" +
+         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::vector<std::pair<const char *, std::optional<std::string>>> before;
+    explicit DialogDesktop(const std::string &script) {
+        std::filesystem::create_directory(folder);
+        std::ofstream(folder / "zenity") << "#!/bin/sh\nhere='" << folder.string() << "'\n" << script;
+        std::filesystem::permissions(folder / "zenity", std::filesystem::perms::owner_all);
+        set("PATH", folder.string());
+        set("XDG_CURRENT_DESKTOP", "");
+        set("DISPLAY", ":0");
+    }
+    DialogDesktop(const DialogDesktop &) = delete;
+    DialogDesktop &operator=(const DialogDesktop &) = delete;
+    ~DialogDesktop() {
+        while (!before.empty()) {
+            const auto &[name, value] = before.back();
+            value ? ::setenv(name, value->c_str(), 1) : ::unsetenv(name);
+            before.pop_back();
+        }
+        std::filesystem::remove_all(folder);
+    }
+    void set(const char *name, const std::string &value) {
+        const char *old = std::getenv(name);
+        before.emplace_back(name, old ? std::optional<std::string>(old) : std::nullopt);
+        ::setenv(name, value.c_str(), 1);
+    }
+};
+}
+
+namespace {
+int frames_until_answer(Runtime &runtime) {
+    for (int frame = 1; frame <= 3000; ++frame) {
+        CHECK(runtime.poll());
+        runtime.begin();
+        runtime.end();
+        if (runtime.input().file)
+            return frame;
+        std::this_thread::sleep_for(std::chrono::milliseconds{5});
+    }
+    return 0;
+}
+}
+
+TEST_CASE("open_file() keeps the frames going and answers in one frame's input") {
+    const DialogDesktop desktop(
+        "while [ ! -e \"$here/go\" ]; do /bin/sleep 0.01; done\necho '/tmp/my run.txt'\n");
+    Log log(LogLevel::warn);
+    auto &records = log.add_sink<RingLogSink>(8);
+    Runtime runtime("Kinetra file dialog test", 320, 240, &log);
+    REQUIRE(runtime.can_open_file());
+    REQUIRE(runtime.open_file({"OPEN A FILE", {{"Replays", {"txt"}}}}));
+    for (int frame = 0; frame < 5; ++frame) {
+        CHECK(runtime.poll());
+        CHECK_FALSE(runtime.input().file);
+        CHECK_FALSE(runtime.open_file({}));
+    }
+    std::ofstream(desktop.folder / "go") << "go";
+    REQUIRE(frames_until_answer(runtime) > 0);
+    CHECK(runtime.input().file->outcome == FileOutcome::chosen);
+    CHECK(runtime.input().file->path == "/tmp/my run.txt");
+    CHECK(runtime.input().dropped.empty());
+    runtime.poll();
+    CHECK_FALSE(runtime.input().file);
+    CHECK(records.records().empty());
+}
+
+TEST_CASE("a file dialog that breaks answers failed and is logged") {
+    const DialogDesktop desktop("exit 7\n");
+    Log log(LogLevel::warn);
+    auto &records = log.add_sink<RingLogSink>(8);
+    Runtime runtime("Kinetra file dialog test", 320, 240, &log);
+    REQUIRE(runtime.open_file({}));
+    REQUIRE(frames_until_answer(runtime) > 0);
+    CHECK(runtime.input().file->outcome == FileOutcome::failed);
+    REQUIRE(records.records().size() == 1);
+    CHECK(records.records().front().category == "runtime.file_dialog");
+}
+
+TEST_CASE("a cancelled file dialog answers one frame, beside its other events, and is no failure") {
+    const DialogDesktop desktop("exit 1\n");
+    Log log(LogLevel::warn);
+    auto &records = log.add_sink<RingLogSink>(8);
+    Runtime runtime("Kinetra file dialog test", 320, 240, &log);
+    REQUIRE(runtime.open_file({}));
+    int answers = 0;
+    for (int frame = 0; frame < 3000 && answers == 0; ++frame) {
+        SDL_Event wheel{};
+        wheel.type = SDL_MOUSEWHEEL;
+        wheel.wheel.y = 1;
+        wheel.wheel.preciseY = 1;
+        REQUIRE(SDL_PushEvent(&wheel) == 1);
+        CHECK(runtime.poll());
+        CHECK(runtime.input().wheel == 1);
+        answers += runtime.input().file.has_value();
+        std::this_thread::sleep_for(std::chrono::milliseconds{5});
+    }
+    REQUIRE(answers == 1);
+    CHECK(runtime.input().file->outcome == FileOutcome::cancelled);
+    CHECK(records.records().empty());
+    runtime.poll();
+    CHECK_FALSE(runtime.input().file);
+    CHECK_MESSAGE(runtime.open_file({}), "after its answer the next dialog may open");
+}
+
+TEST_CASE("closing the Runtime while its file dialog is open ends the dialog's program") {
+    const DialogDesktop desktop("trap '' TERM HUP\necho $$ > \"$here/started\"\nexec /bin/sleep 60\n");
+    long program = 0;
+    {
+        Runtime runtime("Kinetra file dialog test", 320, 240);
+        REQUIRE(runtime.open_file({}));
+        for (int frame = 0; frame < 3000 && program == 0; ++frame) {
+            CHECK(runtime.poll());
+            std::ifstream(desktop.folder / "started") >> program;
+            std::this_thread::sleep_for(std::chrono::milliseconds{5});
+        }
+        REQUIRE(program > 0);
+        CHECK(std::filesystem::exists("/proc/" + std::to_string(program)));
+    }
+    CHECK_FALSE(std::filesystem::exists("/proc/" + std::to_string(program)));
+}
+
+TEST_CASE("without a dialog open_file() refuses, and still names a wrong filter") {
+    DialogDesktop desktop("exit 1\n");
+    desktop.set("PATH", "");
+    Runtime runtime("Kinetra file dialog test", 320, 240);
+    CHECK_FALSE(runtime.can_open_file());
+    CHECK_FALSE(runtime.open_file({}));
+    CHECK_THROWS_AS(runtime.open_file({"", {{"", {}}}}), std::invalid_argument);
+}
+#endif
 
 namespace {
 void finger(Uint32 type, SDL_FingerID id, Vec2 position, Vec2 size) {
