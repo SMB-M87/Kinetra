@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -1462,16 +1463,40 @@ THEMED = {
     "engine/Engine.md": "# Engine\n",
     "engine/Engine-runtime.md": "# Runtime\n",
     "labs/evo/Evo.md": "# Evo\n",
-    "labs/evo/Evo-decisions.md": "# Decisions\n",
+    "labs/evo/Evo-decisions.md": "# Evo's decisions\n",
     "moved/Runtime.md": "# Runtime\n\nMoved to [Engine-runtime](Engine-runtime).\n",
 }
 
 
+def sidebar_for(pages: dict[str, str]) -> str:
+    sections: dict[str, dict[str, list[str]]] = {}
+    for name, text in pages.items():
+        path = Path(name)
+        title = re.search(r"^# (.+)$", text, re.MULTILINE)
+        if path.suffix != ".md" or path.parts[0] in ("Home.md", "_Sidebar.md", "moved") or title is None:
+            continue
+        theme = "labs/evo" if name.startswith("labs/evo/") else path.parts[0]
+        inner = path.parent.as_posix().removeprefix(theme).strip("/")
+        sections.setdefault(theme, {}).setdefault(inner, []).append(f"- [{title.group(1)}]({path.stem})")
+    lines = ["**[Home](Home)**", ""]
+    for theme, folders in sections.items():
+        lines += ["<details>", f"<summary><b>{theme}</b> (99)</summary>", "", *folders.pop("", []), ""]
+        for inner, entries in folders.items():
+            lines += ["<details>", f"<summary>{inner}</summary>", "", *entries, "", "</details>", ""]
+        lines += ["</details>", ""]
+    return "\n".join(lines)
+
+
+def themed_wiki(changes: dict[str, str], drop: tuple[str, ...] = ()) -> dict[str, str]:
+    pages = {"Home.md": "# Home\n", **THEMED, **changes}
+    pages = {name: text for name, text in pages.items() if name not in drop}
+    return {"_Sidebar.md": sidebar_for(pages), **pages}
+
+
 class WikiThemesTest(unittest.TestCase):
     def check(self, changes: dict[str, str], drop: tuple[str, ...] = ()) -> list[str]:
-        pages = {name: text for name, text in {**GOOD_WIKI, **THEMED, **changes}.items() if name not in drop}
         with tempfile.TemporaryDirectory() as directory:
-            return cd.wiki_problems(write_pages(Path(directory), pages))
+            return cd.wiki_problems(write_pages(Path(directory), themed_wiki(changes, drop)))
 
     def test_pages_with_their_prefix_or_the_index_name_pass(self) -> None:
         self.assertEqual(self.check({}), [])
@@ -1487,7 +1512,7 @@ class WikiThemesTest(unittest.TestCase):
 
     def test_a_page_in_an_unlisted_folder_fails(self) -> None:
         self.assertEqual(
-            self.check({"tools/Tools-tests.md": "# Tests\n"}),
+            self.check({"tools/Tools-tests.md": "# Core tests\n"}),
             ["tools/Tools-tests.md: folder tools is no theme; add the folder to .docs-themes"],
         )
 
@@ -1498,7 +1523,7 @@ class WikiThemesTest(unittest.TestCase):
         )
 
     def test_an_index_page_in_a_subfolder_does_not_count(self) -> None:
-        problems = self.check({"engine/deep/Engine.md": "# Engine\n"}, drop=("engine/Engine.md",))
+        problems = self.check({"engine/deep/Engine.md": "# Engine\n", "engine/deep/Engine-x.md": "# X\n"}, drop=("engine/Engine.md",))
         self.assertEqual(problems, [".docs-themes: folder engine has no index page engine/Engine.md"])
 
     def test_a_malformed_line_fails_with_its_number(self) -> None:
@@ -1514,7 +1539,7 @@ class WikiThemesTest(unittest.TestCase):
 
     def test_the_deepest_listed_folder_decides(self) -> None:
         problems = self.check(
-            {"labs/evo/Engine-x.md": "# X\n", "labs/evo/runs/Evo-run.md": "# Run\n", "labs/Lab.md": "# Lab\n"}
+            {"labs/evo/Engine-x.md": "# X\n", "labs/evo/runs/Evo-run.md": "# Run\n", "labs/evo/runs/Evo-log.md": "# Log\n", "labs/Lab.md": "# Lab\n"}
         )
         self.assertEqual(
             problems,
@@ -1524,8 +1549,8 @@ class WikiThemesTest(unittest.TestCase):
             ],
         )
 
-    def test_moved_stubs_and_root_pages_are_exempt_and_their_links_checked(self) -> None:
-        self.assertEqual(self.check({"moved/deep/Old.md": "# Old\n", "Loose.md": "# Loose\n"}), [])
+    def test_moved_stubs_are_exempt_and_their_links_checked(self) -> None:
+        self.assertEqual(self.check({"moved/deep/Old.md": "# Overview\n"}), [])
         self.assertEqual(
             self.check({"moved/Old.md": "# Old\n\n[new](Engine-runtime#gone)\n"}),
             ["moved/Old.md:3: no heading #gone in Engine-runtime"],
@@ -1544,6 +1569,204 @@ class WikiThemesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = write_pages(Path(directory), {**GOOD_WIKI, **THEMED, "tools/X.md": "# X\n"})
             self.assertEqual(cd.wiki_problems(root, content=False), [])
+
+
+GROUPED = """**[Home](Home)** · [Issues](https://github.com/SMB-M87/Kinetra/issues)
+
+<details>
+<summary><b>Engine</b></summary>
+
+- [Engine](Engine)
+- [Runtime](Engine-runtime)
+
+<details>
+<summary>Routes</summary>
+
+- [How routes work](Engine-routes)
+- [Smoothing a route](Engine-routes-smoothing)
+
+</details>
+
+</details>
+
+<details>
+<summary><b>Evo</b></summary>
+
+- [Evo](Evo)
+- [Evo's decisions](Evo-decisions)
+
+</details>
+"""
+ROUTES = {
+    "engine/routes/Engine-routes.md": "# How routes work\n",
+    "engine/routes/Engine-routes-smoothing.md": "# Smoothing a route\n",
+}
+
+
+class WikiShelvesTest(unittest.TestCase):
+    def check(self, changes: dict[str, str], *swaps: tuple[str, str], drop: tuple[str, ...] = ()) -> list[str]:
+        sidebar = GROUPED
+        for old, new in swaps:
+            self.assertEqual(sidebar.count(old), 1, old)
+            sidebar = sidebar.replace(old, new)
+        pages = themed_wiki({**ROUTES, "_Sidebar.md": sidebar, **changes}, drop)
+        with tempfile.TemporaryDirectory() as directory:
+            return cd.wiki_problems(write_pages(Path(directory), pages))
+
+    def test_a_grouped_wiki_passes(self) -> None:
+        self.assertEqual(self.check({}), [])
+
+    def test_counts_and_indented_entries_pass(self) -> None:
+        swaps = (("Routes</summary>", "Routes (7)</summary>"), ("- [Smoothing", "  - [Smoothing"))
+        self.assertEqual(self.check({}, *swaps), [])
+
+    def test_a_generic_title_fails_in_any_case_and_with_an_article(self) -> None:
+        for title in ("Overview", "way of Working", "The rules", "`Tests`"):
+            problems = self.check({"engine/Engine-runtime.md": f"# {title}\n"}, ("[Runtime]", f"[{title}]"))
+            self.assertEqual(len(problems), 1, problems)
+            self.assertIn("engine/Engine-runtime.md: title", problems[0])
+            self.assertIn("is generic; name the page's subject", problems[0])
+
+    def test_a_title_that_names_its_subject_passes(self) -> None:
+        title = "Tests of the runtime"
+        self.assertEqual(self.check({"engine/Engine-runtime.md": f"# {title}\n"}, ("[Runtime]", f"[{title}]")), [])
+
+    def test_a_label_that_differs_from_the_title_fails(self) -> None:
+        self.assertEqual(
+            self.check({}, ("[How routes work]", "[Overview]")),
+            [
+                "_Sidebar.md:12: label 'Overview' differs from the title 'How routes work' of "
+                "engine/routes/Engine-routes.md; make them equal"
+            ],
+        )
+
+    def test_a_title_with_code_and_brackets_equals_its_label(self) -> None:
+        title = "The `Grid` [draft]"
+        self.assertEqual(self.check({"engine/Engine-runtime.md": f"# {title}\n"}, ("[Runtime]", f"[{title}]")), [])
+
+    def test_two_pages_with_one_title_fail(self) -> None:
+        problems = self.check({"labs/evo/Evo-decisions.md": "# runtime\n"}, ("[Evo's decisions]", "[runtime]"))
+        self.assertEqual(
+            problems,
+            [
+                "labs/evo/Evo-decisions.md: title 'runtime' is also engine/Engine-runtime.md's; "
+                "say in each what sets it apart"
+            ],
+        )
+
+    def test_a_page_at_the_root_fails(self) -> None:
+        problems = self.check({"Loose.md": "# Loose\n"}, ("- [Runtime]", "- [Loose](Loose)\n- [Runtime]"))
+        self.assertEqual(problems, ["Loose.md: a page at the root; move it into its theme's folder (.docs-themes)"])
+
+    def test_a_page_missing_from_the_sidebar_fails(self) -> None:
+        problems = self.check({}, ("- [Runtime](Engine-runtime)\n", ""))
+        self.assertEqual(problems, ["engine/Engine-runtime.md: not in _Sidebar.md; add it to the group of its folder"])
+
+    def test_a_missing_sidebar_is_one_problem(self) -> None:
+        pages = {name: text for name, text in themed_wiki(ROUTES).items() if name != "_Sidebar.md"}
+        with tempfile.TemporaryDirectory() as directory:
+            problems = cd.wiki_problems(write_pages(Path(directory), pages))
+        self.assertEqual(problems, ["_Sidebar.md: missing; list every page in it, by section and group"])
+
+    def test_an_entry_without_a_page_fails(self) -> None:
+        problems = self.check({}, ("- [Runtime]", "- [Gone](Gone)\n- [Usage](Usage)\n- [Old](Runtime)\n- [Runtime]"))
+        self.assertEqual(
+            problems,
+            [
+                "_Sidebar.md:7: no page Gone",
+                "_Sidebar.md:7: Gone is no page of this branch; remove the entry",
+                "_Sidebar.md:8: Usage is no page of this branch; remove the entry",
+                "_Sidebar.md:9: Runtime is a stub in moved/; list the page it names",
+            ],
+        )
+
+    def test_an_entry_listed_twice_fails(self) -> None:
+        problems = self.check({}, ("- [Evo](Evo)\n", "- [Evo](Evo)\n- [Runtime](Engine-runtime)\n"))
+        self.assertEqual(problems, ["_Sidebar.md:23: Engine-runtime is already on line 7; keep one entry"])
+
+    def test_a_page_of_the_theme_folder_in_a_group_fails(self) -> None:
+        problems = self.check({}, ("- [Runtime](Engine-runtime)\n", ""), ("- [How", "- [Runtime](Engine-runtime)\n- [How"))
+        self.assertEqual(
+            problems,
+            [
+                "_Sidebar.md:11: Engine-runtime is in group 'Routes' but directly in engine/; "
+                "move the page into the group's subfolder, or the entry out of the group"
+            ],
+        )
+
+    def test_a_page_of_a_subfolder_outside_a_group_fails(self) -> None:
+        problems = self.check(
+            {"engine/routes/Engine-routes-grid.md": "# The grid\n"}, ("- [Runtime]", "- [The grid](Engine-routes-grid)\n- [Runtime]")
+        )
+        self.assertEqual(
+            problems,
+            ["_Sidebar.md:7: Engine-routes-grid is in folder engine/routes but in no group; move it into that folder's group"],
+        )
+
+    def test_a_group_with_pages_of_two_folders_fails(self) -> None:
+        problems = self.check(
+            {"engine/sound/Engine-sound.md": "# Playing sound\n"},
+            ("- [Smoothing", "- [Playing sound](Engine-sound)\n- [Smoothing"),
+        )
+        self.assertEqual(
+            problems,
+            [
+                "_Sidebar.md:13: Engine-sound of engine/sound/ is in group 'Routes', which holds engine/routes/; "
+                "give each folder its own group"
+            ],
+        )
+
+    def test_a_folder_in_two_groups_and_a_group_of_one_fail(self) -> None:
+        split = "\n</details>\n\n<details>\n<summary>More routes</summary>\n\n- [Smoothing"
+        self.assertEqual(
+            self.check({}, ("- [Smoothing", split)),
+            [
+                "_Sidebar.md:19: Engine-routes-smoothing of engine/routes/ is in group 'More routes', but engine/routes/ "
+                "has group 'Routes' on line 9; keep a folder in one group",
+                "_Sidebar.md:9: group 'Routes' holds one page; a group has at least two",
+                "_Sidebar.md:16: group 'More routes' holds one page; a group has at least two",
+            ],
+        )
+
+    def test_a_page_in_another_themes_section_fails(self) -> None:
+        problems = self.check({}, ("- [Evo's decisions](Evo-decisions)\n", ""), ("- [Runtime]", "- [Evo's decisions](Evo-decisions)\n- [Runtime]"))
+        self.assertEqual(
+            problems,
+            [
+                "_Sidebar.md:7: Evo-decisions of labs/evo/ is in section 'Engine', which holds engine/; "
+                "give each folder its own section"
+            ],
+        )
+
+    def test_an_entry_outside_every_section_fails(self) -> None:
+        problems = self.check({}, ("- [Runtime](Engine-runtime)\n", ""), ("issues)\n", "issues)\n\n- [Runtime](Engine-runtime)\n"))
+        self.assertEqual(
+            problems, ["_Sidebar.md:3: Engine-runtime stands outside every section; move it into the section of engine/"]
+        )
+
+    def test_a_second_level_of_folders_or_groups_fails(self) -> None:
+        deep = {"engine/routes/smooth/Engine-routes-smoothing.md": "# Smoothing a route\n"}
+        self.assertEqual(
+            self.check(deep, drop=("engine/routes/Engine-routes-smoothing.md",)),
+            [
+                "engine/routes/smooth/Engine-routes-smoothing.md: folder engine/routes/smooth is too deep; "
+                "a theme has one level of subfolders"
+            ],
+        )
+        inner = "\n<details>\n<summary>Deeper</summary>\n\n- [Smoothing a route](Engine-routes-smoothing)\n\n</details>\n"
+        self.assertEqual(
+            self.check({}, ("- [Smoothing a route](Engine-routes-smoothing)\n", inner)),
+            [
+                "_Sidebar.md:17: Engine-routes-smoothing is in a group inside a group; a section has one level of groups"
+            ],
+        )
+
+    def test_without_the_themes_file_the_rules_are_off(self) -> None:
+        self.assertEqual(self.check({"Loose.md": "# Overview\n"}, drop=(".docs-themes",)), [])
+
+    def test_the_rules_cannot_be_baselined(self) -> None:
+        problems = self.check({"Loose.md": "# Loose\n", ".docs-baseline": "Loose: root\n"})
+        self.assertIn("Loose.md: a page at the root; move it into its theme's folder (.docs-themes)", problems)
 
 
 class WikiContentEdgeTest(unittest.TestCase):
