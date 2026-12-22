@@ -16,7 +16,7 @@ Kinetra also runs in a browser. That something compiles for the web does not mea
 
 [web_smoke.mjs](https://github.com/SMB-M87/Kinetra/blob/main/tools/web_smoke.mjs) serves the folder of a [web build](Engine-runtime-web), opens a small [test page](https://github.com/SMB-M87/Kinetra/blob/main/tests/web_smoke.cpp) in Chromium and waits. The page runs once as a single game and once with the launcher around it. Each must print its `ok` line, and the launcher must show that it cleaned up the game it started. An error in the browser's console fails the test.
 
-The game draws two solids in a [tilted view](Engine-ui-camera-views-drawing), and the near one must hide the far one. In a [lit scene](Engine-ui-camera-views-lit) no face may be black, and the ground must run into the sky without a line. The game also keeps its [last frames](Engine-runtime-history), and a kept one must have the color that was drawn.
+The game draws two solids in a [tilted view](Engine-ui-camera-views-drawing), and the near one must hide the far one. In a [lit scene](Engine-ui-camera-views-lit) no face may be black, a block must cast a shadow, and the ground must run into the sky without a line. The game also keeps its [last frames](Engine-runtime-history), and a kept one must have the color that was drawn.
 
 The drawing runs on a software version of WebGL 2, so the test needs no graphics card. It prints which WebGL version it got.
 

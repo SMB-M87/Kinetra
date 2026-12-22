@@ -59,7 +59,7 @@ Next to its message a record has *fields*, values with a name: `{"seed", 42}`. T
 | Category | Written by | What |
 | --- | --- | --- |
 | `runtime.window` | `Runtime` | What the window has to do without, such as its icon (`warn`) |
-| `runtime.scene` | `Runtime` | That a tilted view keeps [hard edges](Engine-ui-camera-views-drawing#smooth-edges), and why (`warn`) |
+| `runtime.scene` | `Runtime` | That a tilted view keeps [hard edges](Engine-ui-camera-views-drawing#smooth-edges), or a lit scene goes without [shadows](Engine-ui-camera-views-lit-shadows#invariants-and-contracts), and why (`warn`) |
 | `runtime.history` | `Runtime` | Why the [last seconds of frames](Engine-runtime-history) are not kept (`warn`) |
 | `runtime.file_dialog` | `Runtime` | Why the [file dialog](Engine-runtime-file-dialog) failed (`warn`) |
 | `runtime.pacer` | `Runtime` | That VSync is not available, and at which rate frames are drawn instead (`warn`) |
