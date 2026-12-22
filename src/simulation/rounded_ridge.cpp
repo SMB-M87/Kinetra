@@ -67,7 +67,8 @@ std::vector<Solid> rounded_ridge(const RidgeSize &size) {
         std::min(size.crest_radius, steep ? half : (half * half + height * height) / (2 * height));
     const Vec2 crown{0, height - crest};
     const float touching_radius = (dot(crown, crown) + (half - crest) * (half + crest)) / (2 * height);
-    const float widest_foot = std::max(steep ? half - crest : touching_radius, 0.f);
+    const float narrowest_column = std::max(crest, 4 * thin);
+    const float widest_foot = std::max(steep ? half - narrowest_column : touching_radius, 0.f);
     const float foot_radius = std::min(size.foot_radius, widest_foot);
 
     const Vec2 apart = Vec2{half, foot_radius} - crown;
