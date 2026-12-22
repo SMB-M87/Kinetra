@@ -76,13 +76,7 @@ MinimapFit minimap_fit(const Frame &frame, Rect rect, Aabb world) {
     MinimapFit fit{inset(rect, edge), world, 1};
     if (!valid_world(world))
         return fit;
-    const Vec2 span = world.max - world.min;
-    std::optional<float> scale;
-    if (span.x > 0)
-        scale = fit.inner.size.x / span.x;
-    if (span.y > 0)
-        scale = std::min(scale.value_or(fit.inner.size.y / span.y), fit.inner.size.y / span.y);
-    if (scale)
+    if (const auto scale = fitting_zoom(fit.inner.size, world.max - world.min))
         fit.pixels_per_unit = std::max(*scale, std::numeric_limits<float>::min());
     return fit;
 }

@@ -442,6 +442,7 @@ TEST_CASE("the overlay actions are today's keys, one for one") {
         {UiAction::help, {Key::h}},
         {UiAction::settings, {Key::control}},
         {UiAction::erase, {Key::backspace}},
+        {UiAction::next_view, {Key::tab}},
     };
     REQUIRE(keys.size() + 1 == kinetra::action_count<UiAction>);
     for (std::size_t k = 0; k < static_cast<std::size_t>(Key::count); ++k) {
