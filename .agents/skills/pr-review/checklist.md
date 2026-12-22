@@ -88,6 +88,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **Record a characterization constant only from results that round alike on every toolchain** (no C library `sinf`, `cosf`, `expf`), or name the toolchains it holds on.
 - **State the floating-point flags a determinism helper needs, and check the generated code under them.**
 - **Pass every input of a C-library test through a run-time value**: constant arguments test the compiler's folding.
+- **Test a nearest-point query at each shape's own center, axis and middle line, and just beside them, at offsets below the code's tolerance and below 1e-22**: a skipped candidate or an underflowed length gives infinity or NaN there, and random points never land on it.
 - **Test extracted geometry under translation and another scale of world units.**
 - **Keep assertion operands printable** when replacing scalar checks with value types, so failures show values.
 - **Compare a text file a test reads by its content, never its bytes**: Windows writes `\r\n`.
