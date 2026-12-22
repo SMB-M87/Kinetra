@@ -434,6 +434,83 @@ ConvexShape shape_at(const Body &body, Vec2 position, float angle) {
     return shape;
 }
 
+struct Line {
+    D2 normal;
+    double offset;
+    double beyond(D2 point) const { return dot(normal, point) - offset; }
+};
+
+using Outline = std::vector<D2>;
+using Lines = std::vector<Line>;
+
+Outline outline(const ConvexShape &shape) {
+    Outline points;
+    points.reserve(shape.count);
+    for (const auto p : shape.core())
+        points.push_back(wide(p));
+    return points;
+}
+
+Lines grown_edges(const Outline &points, double growth) {
+    double twice_area = 0;
+    for (std::size_t i = 0; i < points.size(); ++i)
+        twice_area += cross(points[i] - points[0], points[(i + 1) % points.size()] - points[0]);
+    if (twice_area == 0)
+        return {};
+    const double side = twice_area > 0 ? 1 : -1;
+    Lines lines;
+    lines.reserve(points.size());
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const D2 edge = points[(i + 1) % points.size()] - points[i];
+        const double length = std::sqrt(dot(edge, edge));
+        if (length == 0)
+            continue;
+        const D2 normal = D2{edge.y, -edge.x} * (side / length);
+        lines.push_back({normal, dot(normal, points[i]) + growth});
+    }
+    return lines;
+}
+
+double farthest_beyond(const Outline &points, const Line &line) {
+    double farthest = -std::numeric_limits<double>::infinity();
+    for (const auto p : points)
+        farthest = std::max(farthest, line.beyond(p));
+    return farthest;
+}
+
+Outline cut(const Outline &points, const Line &line, double side) {
+    Outline kept;
+    kept.reserve(points.size() + 1);
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const D2 from = points[i], to = points[(i + 1) % points.size()];
+        const double start = side * line.beyond(from), end = side * line.beyond(to);
+        if (start >= 0)
+            kept.push_back(from);
+        if ((start > 0 && end < 0) || (start < 0 && end > 0))
+            kept.push_back(from + (to - from) * (start / (start - end)));
+    }
+    return kept;
+}
+
+bool rest_covered(Outline rest, std::span<const Lines> covers, double rounding) {
+    for (std::size_t next = 0; next < covers.size(); ++next) {
+        const auto &cover = covers[next];
+        if (std::ranges::any_of(cover, [&](const Line &edge) {
+                return farthest_beyond(rest, {edge.normal * -1, -edge.offset}) < -rounding;
+            }))
+            continue;
+        for (const auto &edge : cover) {
+            if (farthest_beyond(rest, edge) <= rounding)
+                continue;
+            if (!rest_covered(cut(rest, edge, 1), covers.subspan(next + 1), rounding))
+                return false;
+            rest = cut(rest, edge, -1);
+        }
+        return true;
+    }
+    return false;
+}
+
 }
 
 void validate(const ConvexShape &shape) {
@@ -618,6 +695,27 @@ Moving moving(const Body &body) {
             body.shape == Shape::circle ? 0.f : bounding_radius(body)};
 }
 
+}
+
+bool covered(const ConvexShape &shape, std::span<const ConvexShape> covers, float tolerance) {
+    validate(shape);
+    if (!std::isfinite(tolerance) || tolerance < 0)
+        throw std::invalid_argument("A cover test needs a finite tolerance of at least 0");
+    if (shape.radius != 0)
+        throw std::invalid_argument("A cover test needs shapes without a radius");
+    double magnitude = magnitude_of({shape.core()}, {shape.core()});
+    std::vector<Lines> edges;
+    edges.reserve(covers.size());
+    for (const auto &cover : covers) {
+        validate(cover);
+        if (cover.radius != 0)
+            throw std::invalid_argument("A cover test needs shapes without a radius");
+        if (auto lines = grown_edges(outline(cover), tolerance); !lines.empty()) {
+            edges.push_back(std::move(lines));
+            magnitude = std::max(magnitude, magnitude_of({cover.core()}, {cover.core()}));
+        }
+    }
+    return rest_covered(outline(shape), edges, expansion_epsilons * double_epsilon * (magnitude + tolerance));
 }
 
 std::optional<TimeOfImpact> time_of_impact(const Body &a, const Body &b, float seconds,

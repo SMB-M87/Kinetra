@@ -4,7 +4,9 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <random>
 #include <stdexcept>
@@ -375,4 +377,192 @@ TEST_CASE("World rejects an unknown RotationalSweep") {
     world.add(circle_body({0, 0}, 1, Motion::dynamic));
     world.rotational_sweep = static_cast<RotationalSweep>(7);
     CHECK_THROWS_AS(world.step(0.01f), std::invalid_argument);
+}
+
+namespace {
+
+constexpr int eighths = 8;
+
+ConvexShape turned_box(Vec2 low, Vec2 high, int eighth = 0) {
+    constexpr float diagonal = 0.70710678f;
+    constexpr std::array<Vec2, eighths> directions{
+        Vec2{1, 0},  {diagonal, diagonal},   {0, 1},  {-diagonal, diagonal},
+        Vec2{-1, 0}, {-diagonal, -diagonal}, {0, -1}, {diagonal, -diagonal}};
+    const Vec2 forward = directions.at(std::size_t(eighth));
+    const auto at = [&](float x, float y) { return forward * x + perpendicular(forward) * y; };
+    const std::array corners{at(low.x, low.y), at(high.x, low.y), at(high.x, high.y), at(low.x, high.y)};
+    return convex_hull(corners);
+}
+
+std::vector<ConvexShape> tiles(int along, float size, int eighth = 0) {
+    std::vector<ConvexShape> found;
+    for (int column = 0; column < along; ++column)
+        for (int row = 0; row < along; ++row) {
+            const Vec2 low{float(column) * size, float(row) * size};
+            found.push_back(turned_box(low, low + Vec2{size, size}, eighth));
+        }
+    return found;
+}
+
+}
+
+TEST_CASE("A shape is covered by one shape around it, and hangs out only beyond the tolerance") {
+    for (int eighth = 0; eighth < eighths; ++eighth) {
+        CAPTURE(eighth);
+        const std::vector floor{turned_box({0, 0}, {4, 3}, eighth)};
+        CHECK(covered(turned_box({1, 1}, {2, 2}, eighth), floor));
+        CHECK(covered(floor.front(), floor));
+        for (const Vec2 out : {Vec2{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            const auto shifted = [&](float by) {
+                return turned_box(out * by, Vec2{4, 3} + out * by, eighth);
+            };
+            CHECK(covered(shifted(0.0099f), floor, 0.01f));
+            CHECK_FALSE(covered(shifted(0.0101f), floor, 0.01f));
+            CHECK_FALSE(covered(shifted(0.001f), floor));
+        }
+        CHECK_FALSE(covered(turned_box({5, 0}, {6, 1}, eighth), floor, 0.01f));
+        CHECK_FALSE(covered(turned_box({-1, -1}, {5, 4}, eighth), floor, 0.01f));
+    }
+}
+
+TEST_CASE("Nothing covers no shape, and a cover without an area covers nothing") {
+    const auto shape = turned_box({0, 0}, {1, 1});
+    CHECK_FALSE(covered(shape, {}));
+    const std::array ends{Vec2{0, 0}, Vec2{1, 1}};
+    const std::array point{Vec2{0, 0}};
+    const std::vector flat{convex_hull(ends), convex_hull(point)};
+    CHECK_FALSE(covered(shape, flat, 0.5f));
+    const std::vector floor{shape};
+    CHECK(covered(flat[0], floor));
+    CHECK(covered(flat[1], floor));
+    const std::array outside{Vec2{0.5f, 0.5f}, Vec2{1.5f, 0.5f}};
+    CHECK_FALSE(covered(convex_hull(outside), floor, 0.01f));
+}
+
+TEST_CASE("Shapes that touch or overlap cover together, and a gap counts from twice the tolerance") {
+    for (int eighth = 0; eighth < eighths; ++eighth)
+        for (int other = 0; other < eighths; ++other) {
+            CAPTURE(eighth);
+            CAPTURE(other);
+            const auto with_gap = [&](float gap) {
+                return std::vector{turned_box({-4, -4}, {-gap / 2, 4}, eighth),
+                                   turned_box({gap / 2, -4}, {4, 4}, eighth)};
+            };
+            const auto across = turned_box({-2, -1}, {2, 1}, other);
+            CHECK(covered(across, with_gap(0), 0.001f));
+            CHECK(covered(across, with_gap(-0.5f)));
+            CHECK(covered(across, with_gap(0.0199f), 0.01f));
+            CHECK_FALSE(covered(across, with_gap(0.0201f), 0.01f));
+        }
+    CHECK(covered(turned_box({-2, -1}, {2, 1}),
+                  std::vector{turned_box({-4, -4}, {0, 4}), turned_box({0, -4}, {4, 4})}));
+}
+
+TEST_CASE("A hole or a missing corner between many covers is found, in any order of the covers") {
+    std::mt19937 random{691};
+    for (int eighth = 0; eighth < eighths; ++eighth) {
+        CAPTURE(eighth);
+        auto floors = tiles(5, 1, eighth);
+        const auto whole = turned_box({0, 0}, {5, 5}, eighth);
+        const auto across = turned_box({1, 1}, {4, 4}, eighth);
+        CHECK(covered(whole, floors, 0.001f));
+        for (const std::size_t missing : {0u, 4u, 12u, 24u}) {
+            auto open = floors;
+            open.erase(open.begin() + std::ptrdiff_t(missing));
+            std::shuffle(open.begin(), open.end(), random);
+            CHECK_FALSE(covered(whole, open, 0.001f));
+            CHECK(covered(across, open, 0.001f) == (missing != 12));
+            open.push_back(floors[missing]);
+            CHECK(covered(whole, open, 0.001f));
+        }
+    }
+}
+
+TEST_CASE("The pieces of a random shape cover it, and without one of them they do not") {
+    std::mt19937 random{262};
+    int refused = 0;
+    for (int trial = 0; trial < 300; ++trial) {
+        CAPTURE(trial);
+        std::vector<Vec2> around;
+        for (int i = 0; i < 9; ++i) {
+            const float x = uniform_between(random, -5, 5), y = uniform_between(random, -5, 5);
+            around.push_back({x, y});
+        }
+        const auto whole = convex_hull(around);
+        const Vec2 middle = (whole.points[0] + whole.points[2]) * 0.5f;
+        std::vector<ConvexShape> fan;
+        for (std::size_t i = 0; i < whole.count; ++i) {
+            const std::array triangle{middle, whole.points[i], whole.points[(i + 1) % whole.count]};
+            fan.push_back(convex_hull(triangle));
+        }
+        CHECK(covered(whole, fan, 0.0001f));
+        for (std::size_t missing = 0; missing < fan.size(); ++missing) {
+            const auto center =
+                (fan[missing].points[0] + fan[missing].points[1] + fan[missing].points[2]) / 3.f;
+            auto open = fan;
+            open.erase(open.begin() + std::ptrdiff_t(missing));
+            const std::array spot{center};
+            if (covered(convex_hull(spot), open, 0.0001f))
+                continue;
+            ++refused;
+            CHECK_FALSE(covered(whole, open, 0.0001f));
+        }
+    }
+    CHECK(refused > 1000);
+}
+
+TEST_CASE("A cover test agrees with counting the cells of a grid") {
+    std::mt19937 random{777};
+    constexpr int side = 8;
+    int yes = 0, no = 0;
+    for (int trial = 0; trial < 2000; ++trial) {
+        std::array<bool, side * side> cells{};
+        std::vector<ConvexShape> covers;
+        for (int i = 0; i < 8; ++i) {
+            const int x = uniform_index(random, side - 1), y = uniform_index(random, side - 1);
+            const int width = 1 + uniform_index(random, side - x),
+                      height = 1 + uniform_index(random, side - y);
+            covers.push_back(turned_box({float(x), float(y)}, {float(x + width), float(y + height)}));
+            for (int column = x; column < x + width; ++column)
+                for (int row = y; row < y + height; ++row)
+                    cells.at(std::size_t(row * side + column)) = true;
+        }
+        bool expected = true;
+        for (int column = 2; column < 6; ++column)
+            for (int row = 1; row < 5; ++row)
+                expected = expected && cells.at(std::size_t(row * side + column));
+        REQUIRE(covered(turned_box({2, 1}, {6, 5}), covers) == expected);
+        ++(expected ? yes : no);
+    }
+    CHECK(yes > 100);
+    CHECK(no > 100);
+}
+
+TEST_CASE("A cover test does not depend on the direction in which the points of a shape run") {
+    auto floor = turned_box({0, 0}, {4, 3});
+    std::reverse(floor.points.begin(), floor.points.begin() + std::ptrdiff_t(floor.count));
+    const std::vector floors{floor};
+    CHECK(covered(turned_box({1, 1}, {2, 2}), floors));
+    CHECK_FALSE(covered(turned_box({3, 1}, {5, 2}), floors));
+}
+
+TEST_CASE("A cover test rejects a rounded shape and a tolerance that is negative or not finite") {
+    const auto shape = turned_box({0, 0}, {1, 1});
+    const std::vector floor{shape}, round{rounded(shape, 0.1f)};
+    CHECK_THROWS_AS(static_cast<void>(covered(shape, round)), std::invalid_argument);
+    CHECK_THROWS_AS(static_cast<void>(covered(round.front(), floor)), std::invalid_argument);
+    CHECK_THROWS_AS(static_cast<void>(covered(shape, floor, -0.1f)), std::invalid_argument);
+    CHECK_THROWS_AS(static_cast<void>(covered(shape, floor, std::numeric_limits<float>::infinity())),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(static_cast<void>(covered(ConvexShape{}, floor)), std::invalid_argument);
+}
+
+TEST_CASE("One shape over 196 others is covered, straight and at 45 degrees") {
+    const auto floors = tiles(14, 3);
+    CHECK(covered(turned_box({0, 0}, {42, 42}), floors, 0.01f));
+    const float middle = 21 * 1.41421356f;
+    CHECK(covered(turned_box({middle - 14, -14}, {middle + 14, 14}, 1), floors, 0.01f));
+    auto open = floors;
+    open.erase(open.begin() + 97);
+    CHECK_FALSE(covered(turned_box({0, 0}, {42, 42}), open, 0.01f));
 }
