@@ -291,3 +291,124 @@ TEST_CASE("the attract picture and its bar share the window, down to the smalles
     }
     CHECK_THROWS_AS(AttractLayout(Vec2{0, 10}), std::invalid_argument);
 }
+
+TEST_CASE("a scene whose first step throws cannot start either, and is passed over") {
+    struct Stillborn final : Session {
+        void advance(double, const Input &, Camera2D &) override {
+            throw std::runtime_error("no first step");
+        }
+        void render(Runtime &) override {}
+        std::string title() override { return "STILLBORN"; }
+    };
+    const AttractScene stillborn{"STILLBORN", [](Camera2D &) { return std::make_unique<Stillborn>(); }};
+    Trace trace;
+    AttractMode attract({.scenes = {stillborn, scene(trace, "A")}, .idle_seconds = 1});
+    SyntheticInput device;
+    attract.step(0, device.next_frame(), window);
+    auto step = AttractStep::waiting;
+    CHECK_NOTHROW(step = attract.step(1, device.next_frame(), window));
+    CHECK(step == AttractStep::started);
+    CHECK(attract.scene() == std::optional<std::size_t>(1));
+
+    AttractMode only({.scenes = {stillborn}, .idle_seconds = 1});
+    only.step(0, device.next_frame(), window);
+    CHECK_NOTHROW(step = only.step(1, device.next_frame(), window));
+    CHECK(step == AttractStep::waiting);
+    CHECK_FALSE(only.session());
+}
+
+TEST_CASE("when no scene can follow the one that ends, the menu returns and waits its full time again") {
+    Trace trace;
+    int left = 1;
+    const AttractScene once{"ONCE", [&](Camera2D &) -> std::unique_ptr<Session> {
+                                if (left-- <= 0)
+                                    throw std::runtime_error("gone");
+                                return std::make_unique<Scene>(trace);
+                            }};
+    AttractMode attract({.scenes = {once}, .idle_seconds = 3, .scene_seconds = 2});
+    SyntheticInput device;
+    attract.step(0, device.next_frame(), window);
+    REQUIRE(wait(attract, device, 3) == AttractStep::started);
+    CHECK(wait(attract, device, 2) == AttractStep::stopped);
+    CHECK_FALSE(attract.session());
+    CHECK(trace.destroyed == 1);
+    left = 1;
+    CHECK(wait(attract, device, 2) == AttractStep::waiting);
+    CHECK(wait(attract, device, 1) == AttractStep::started);
+}
+
+TEST_CASE("a long frame during a scene counts as at most a second of it") {
+    Trace trace;
+    AttractMode attract(
+        {.scenes = {scene(trace, "A"), scene(trace, "B")}, .idle_seconds = 1, .scene_seconds = 3});
+    SyntheticInput device;
+    attract.step(0, device.next_frame(), window);
+    REQUIRE(wait(attract, device, 1) == AttractStep::started);
+    trace.advances.clear();
+    CHECK(attract.step(3600, device.next_frame(), window) == AttractStep::playing);
+    CHECK(trace.advances == std::vector<double>{1});
+    CHECK(attract.step(3600, device.next_frame(), window) == AttractStep::playing);
+    CHECK(attract.step(3600, device.next_frame(), window) == AttractStep::changed);
+}
+
+TEST_CASE("a press in the frame a scene's time runs out stops it and starts no other") {
+    Trace trace;
+    AttractMode attract(
+        {.scenes = {scene(trace, "A"), scene(trace, "B")}, .idle_seconds = 1, .scene_seconds = 2});
+    SyntheticInput device;
+    attract.step(0, device.next_frame(), window);
+    REQUIRE(wait(attract, device, 1) == AttractStep::started);
+    REQUIRE(wait(attract, device, 1) == AttractStep::playing);
+    device.tap(Key::space);
+    CHECK(wait(attract, device, 1) == AttractStep::stopped);
+    CHECK_FALSE(attract.session());
+    CHECK(trace.played == std::vector<std::string>{"A"});
+}
+
+TEST_CASE("the menu waits for every finger and button of the press that stopped a scene") {
+    Trace trace;
+    AttractMode attract({.scenes = {scene(trace, "A")}, .idle_seconds = 1});
+    SyntheticInput device;
+    attract.step(0, device.next_frame(), window);
+    REQUIRE(wait(attract, device, 1) == AttractStep::started);
+    device.touch_down(1, {5, 5}).touch_down(2, {90, 90});
+    CHECK(wait(attract, device, 1) == AttractStep::stopped);
+    device.touch_up(1);
+    CHECK(wait(attract, device, 2) == AttractStep::settling);
+    device.press_button(MouseButton::right).touch_up(2);
+    CHECK(wait(attract, device, 2) == AttractStep::settling);
+    device.release_button(MouseButton::right);
+    CHECK(attract.step(0, device.next_frame(), window) == AttractStep::waiting);
+}
+
+TEST_CASE("a scene's camera follows the window, and the next scene gets a camera of its own") {
+    struct Looking final : Session {
+        std::vector<Vec2> &seen;
+        explicit Looking(std::vector<Vec2> &viewports) : seen(viewports) {}
+        void advance(double, const Input &, Camera2D &camera) override {
+            seen.push_back(camera.viewport);
+            camera.position = {500, 700};
+            camera.pixels_per_unit = 9;
+        }
+        void render(Runtime &) override {}
+        std::string title() override { return "LOOKING"; }
+    };
+    std::vector<Vec2> seen;
+    std::vector<Camera2D> given;
+    const AttractScene looking{"LOOKING", [&](Camera2D &camera) {
+                                   given.push_back(camera);
+                                   return std::make_unique<Looking>(seen);
+                               }};
+    AttractMode attract({.scenes = {looking}, .idle_seconds = 1, .scene_seconds = 2});
+    SyntheticInput device;
+    constexpr Vec2 turned{390, 844};
+    attract.step(0, device.next_frame(), window);
+    REQUIRE(attract.step(1, device.next_frame(), window) == AttractStep::started);
+    REQUIRE(attract.step(1, device.next_frame(), turned) == AttractStep::playing);
+    CHECK(seen == std::vector<Vec2>{AttractLayout(window).picture.size, AttractLayout(turned).picture.size});
+    REQUIRE(attract.step(1, device.next_frame(), turned) == AttractStep::changed);
+    REQUIRE(given.size() == 2);
+    CHECK(given[1].viewport == AttractLayout(turned).picture.size);
+    CHECK(given[1].position == Camera2D{}.position);
+    CHECK(given[1].pixels_per_unit == Camera2D{}.pixels_per_unit);
+}
