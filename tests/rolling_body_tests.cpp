@@ -13,9 +13,11 @@
 #include <cstdint>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <random>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 using namespace kinetra;
@@ -309,10 +311,278 @@ TEST_CASE("riding askew onto a slope of one field adds no energy to a strict bod
     }
 }
 
-TEST_CASE("at the default lean rate, leaning and coming upright add less than 30 centimetres of height") {
+TEST_CASE("at the default lean rate, leaning and coming upright add less than 10 centimetres of height") {
     for (const float lean : {-0.3f, 0.f, 0.3f}) {
         CAPTURE(lean);
-        CHECK(most_gained(RollingSettings{}.lean_rate, lean) < 0.3f);
+        CHECK(most_gained(RollingSettings{}.lean_rate, lean) < 0.1f);
+    }
+}
+
+struct SlopeRide {
+    std::vector<float> lines{-8, 0}, heights{0, 0};
+    float start{}, heading{}, speed{}, lean{};
+    bool backward{};
+
+    static SlopeRide drawn(std::mt19937 &random) {
+        SlopeRide ride;
+        const float kind = uniform_between(random, 0, 1);
+        const int slopes = kind < 0.4f ? 1 : 5;
+        const float steepest = slopes == 1 ? 40.f : 35.f;
+        for (int i = 0; i < slopes; ++i) {
+            const float angle = uniform_between(random, slopes == 1 ? 8 : -steepest, steepest) * pi / 180;
+            const float length = slopes == 1 ? 6 : uniform_between(random, 0.4f, 1.5f);
+            const float rise = kinetra::sin(angle) / kinetra::cos(angle);
+            ride.lines.push_back(ride.lines.back() + length);
+            ride.heights.push_back(ride.heights.back() + length * rise);
+        }
+        ride.start = uniform_between(random, -1.6f, -0.6f);
+        ride.heading = uniform_between(random, -1, 1);
+        ride.speed = uniform_between(random, 7.5f, 11);
+        ride.lean = uniform_between(random, -0.4f, 0.4f);
+        ride.backward = uniform_between(random, 0, 1) < 0.5f;
+        return ride;
+    }
+
+    SolidScene field() const {
+        std::vector<float> both = heights;
+        both.insert(both.end(), heights.begin(), heights.end());
+        SolidScene scene;
+        scene.insert(Solid{Field{{.x = lines, .y = {-20, 20}, .bottom = -10}, both}, Pose{}});
+        return scene;
+    }
+
+    SolidScene blocks() const {
+        SolidScene scene;
+        for (std::size_t i = 0; i + 1 < lines.size(); ++i) {
+            const float x = lines[i], next = lines[i + 1], z = heights[i], top = heights[i + 1];
+            scene.insert(Solid{Block{std::array{Vec3{x, -20, -10}, Vec3{next, -20, -10}, Vec3{x, 20, -10},
+                                                Vec3{next, 20, -10}, Vec3{x, -20, z}, Vec3{next, -20, top},
+                                                Vec3{x, 20, z}, Vec3{next, 20, top}}},
+                               Pose{}});
+        }
+        return scene;
+    }
+
+    RollingBody rider(const RollingSettings &settings) const {
+        return rider_at(settings, {start, 0, wheel_radius}, yawed(backward ? heading + pi : heading), 0.6f,
+                        rotated({speed, 0, 0}, yawed(heading)));
+    }
+};
+
+struct Crossing {
+    float gained{};
+    bool on_crease{}, leaning{};
+};
+
+Crossing cross_slopes(const SlopeRide &ride, const SolidScene &scene, float lean_rate, float seconds) {
+    RollingSettings settings;
+    settings.lean_rate = lean_rate;
+    RollingBody body = ride.rider(settings);
+    RollingControls controls = holding(0.6f);
+    controls.lean = ride.lean;
+    Crossing seen;
+    float least = energy(body);
+    for (float time = 0; time < 1 && !body.state().weight_contact; time += seconds) {
+        body.step(scene, controls, seconds);
+        const float now = energy(body);
+        seen.gained = std::max(seen.gained, (now - least) / gravity);
+        least = std::min(least, now);
+        const auto &state = body.state();
+        const float speed = length(state.velocity);
+        if (speed < 7 || speed > 11)
+            continue;
+        for (std::size_t axle = 0; axle < RollingState::axle_count; ++axle) {
+            const auto &left = state.wheels[2 * axle], &right = state.wheels[2 * axle + 1];
+            if (!left || !right || dot(left->normal, right->normal) > 0.999f)
+                continue;
+            seen.on_crease = true;
+            seen.leaning = seen.leaning || std::abs(state.axle_lean[axle]) > 0.05f;
+        }
+    }
+    return seen;
+}
+
+TEST_CASE("leaning over the creases of a field at 7 to 11 metres per second adds no height, as on blocks") {
+    std::mt19937 random{2760};
+    constexpr int rides = 200;
+    int leaning = 0;
+    float on_field = 0, on_blocks = 0;
+    for (int i = 0; i < rides; ++i) {
+        const SlopeRide ride = SlopeRide::drawn(random);
+        const Crossing field = cross_slopes(ride, ride.field(), RollingSettings{}.lean_rate, step);
+        const Crossing blocks = cross_slopes(ride, ride.blocks(), RollingSettings{}.lean_rate, step);
+        leaning += field.on_crease && field.leaning;
+        on_field = std::max(on_field, field.gained);
+        on_blocks = std::max(on_blocks, blocks.gained);
+    }
+    REQUIRE(leaning > rides / 4);
+    CHECK(on_field < 0.02f);
+    CHECK(on_blocks < 0.02f);
+}
+
+TEST_CASE("a strict body gains nothing at the creases of a field, also at 60 steps per second") {
+    std::mt19937 random{3761};
+    constexpr int rides = 200;
+    for (const float seconds : {1.f / 60, 1.f / 120}) {
+        CAPTURE(seconds);
+        int crossed = 0;
+        float most = 0;
+        for (int i = 0; i < rides; ++i) {
+            const SlopeRide ride = SlopeRide::drawn(random);
+            const Crossing field = cross_slopes(ride, ride.field(), 0, seconds);
+            crossed += field.on_crease;
+            most = std::max(most, field.gained);
+        }
+        REQUIRE(crossed > rides / 4);
+        CHECK(most < 0.01f);
+    }
+}
+
+struct Leaning {
+    float gained{};
+    int crossings{};
+};
+
+Leaning lean_both_ways(RollingBody body, const SolidScene &scene, float lean) {
+    RollingControls controls = holding(body.state().weight.z);
+    Leaning seen;
+    float least = energy(body);
+    for (int i = 0; i < 144 && !body.state().weight_contact; ++i) {
+        controls.lean = i / 24 % 2 == 0 ? lean : -lean;
+        body.step(scene, controls, step);
+        const float now = energy(body);
+        seen.gained = std::max(seen.gained, (now - least) / gravity);
+        least = std::min(least, now);
+        const auto &wheels = body.state().wheels;
+        for (std::size_t axle = 0; axle < RollingState::axle_count; ++axle) {
+            const auto &left = wheels[2 * axle], &right = wheels[2 * axle + 1];
+            seen.crossings += left && right && dot(left->normal, right->normal) < 0.999f &&
+                              std::abs(body.state().axle_lean[axle]) > 0.05f;
+        }
+    }
+    return seen;
+}
+
+SolidScene bumps(std::mt19937 &random) {
+    constexpr std::size_t columns = 24, rows = 40;
+    const float spacing = uniform_between(random, 0.5f, 1.5f);
+    const float highest = 0.35f * spacing;
+    FieldGrid grid{.x = {-8}, .y = {}, .bottom = -2};
+    for (std::size_t column = 1; column < columns; ++column)
+        grid.x.push_back(static_cast<float>(column - 1) * spacing);
+    for (std::size_t row = 0; row < rows; ++row)
+        grid.y.push_back((static_cast<float>(row) - static_cast<float>(rows) / 2) * spacing);
+    std::vector<float> heights;
+    for (std::size_t row = 0; row < rows; ++row)
+        for (std::size_t column = 0; column < columns; ++column)
+            heights.push_back(column < 2 ? 0 : uniform_between(random, -highest, highest));
+    SolidScene scene;
+    scene.insert(Solid{Field{std::move(grid), std::move(heights)}, Pose{}});
+    return scene;
+}
+
+TEST_CASE("leaning to and fro over a field with creases in every direction adds no height at any speed") {
+    std::mt19937 random{4790};
+    constexpr int rides = 80;
+    int crossed = 0;
+    float most = 0;
+    for (int i = 0; i < rides; ++i) {
+        const SolidScene scene = bumps(random);
+        const float heading = uniform_between(random, -1, 1);
+        const float speed = uniform_between(random, 1, 11);
+        const float lean = uniform_between(random, 0.1f, 0.5f);
+        const float turned = i % 2 == 0 ? heading : heading + pi;
+        const RollingBody body = rider_at({}, {-0.6f, 0, wheel_radius}, yawed(turned), 0.6f,
+                                          rotated({speed, 0, 0}, yawed(heading)));
+        const Leaning seen = lean_both_ways(body, scene, lean);
+        crossed += seen.crossings > 0;
+        most = std::max(most, seen.gained);
+    }
+    REQUIRE(crossed > rides / 4);
+    CHECK(most < 0.04f);
+}
+
+TEST_CASE("a body of another build gains no height either when it leans over the creases of a field") {
+    RollingSettings wide, longer, slim, stout;
+    wide.track = 0.4f;
+    longer.wheelbase = 0.9f;
+    slim.inertia = {1.5f, 1.5f, 0.6f};
+    stout.inertia = {12, 12, 5};
+    for (const RollingSettings &build : {wide, longer, slim, stout})
+        for (const float weight_height : {0.6f, 0.95f}) {
+            CAPTURE(build.track);
+            CAPTURE(build.wheelbase);
+            CAPTURE(build.inertia.x);
+            CAPTURE(weight_height);
+            std::mt19937 random{5790};
+            constexpr int rides = 24;
+            int crossed = 0;
+            float most = 0;
+            for (int i = 0; i < rides; ++i) {
+                const SlopeRide ride = SlopeRide::drawn(random);
+                const RollingState start = ride.rider(build).state();
+                const RollingBody body =
+                    rider_at(build, start.pose().position, start.rotation, weight_height, start.velocity);
+                const Leaning seen = lean_both_ways(body, ride.field(), ride.lean);
+                crossed += seen.crossings > 0;
+                most = std::max(most, seen.gained);
+            }
+            REQUIRE(crossed > rides / 4);
+            CHECK(most < 0.04f);
+        }
+}
+
+TEST_CASE("a leaning body that lands askew on slopes keeps none of the hit as height") {
+    std::mt19937 random{6790};
+    constexpr int rides = 100;
+    int crossed = 0;
+    float most = 0;
+    for (int i = 0; i < rides; ++i) {
+        const SlopeRide ride = SlopeRide::drawn(random);
+        const float drop = uniform_between(random, 0.05f, 0.8f);
+        const float tilt = uniform_between(random, -0.3f, 0.3f);
+        const float facing = ride.backward ? ride.heading + pi : ride.heading;
+        const RollingBody body = rider_at({}, {ride.start, 0, wheel_radius + drop},
+                                          yawed(facing) * rotation_about({1, 0, 0}, tilt), 0.6f,
+                                          rotated({ride.speed, 0, 0}, yawed(ride.heading)));
+        const Leaning on_field = lean_both_ways(body, ride.field(), ride.lean);
+        const Leaning on_blocks = lean_both_ways(body, ride.blocks(), ride.lean);
+        crossed += on_field.crossings > 0;
+        most = std::max({most, on_field.gained, on_blocks.gained});
+    }
+    REQUIRE(crossed > rides / 8);
+    CHECK(most < 0.04f);
+}
+
+TEST_CASE("leaning through a bowl and up a curve adds no height") {
+    SolidScene bowl, curve;
+    bowl.insert(Bowl{}.solid);
+    curve.insert(floor_block());
+    curve.insert(Solid{Curve{{.radius = 1.5f, .height = 1.2f, .width = 8, .arc = arc_to_height(1.5f, 1.2f)}},
+                       Pose{{2, 0, 0}, {}}});
+    std::mt19937 random{7790};
+    for (const SolidScene *scene : {&bowl, &curve}) {
+        CAPTURE((scene == &bowl));
+        float most = 0, highest = 0;
+        for (int i = 0; i < 60; ++i) {
+            const float heading = uniform_between(random, -0.9f, 0.9f);
+            const float speed = uniform_between(random, 3, 8);
+            const float lean = uniform_between(random, -0.5f, 0.5f);
+            RollingBody body = rider_at({}, {0, 0, wheel_radius}, yawed(heading), 0.6f,
+                                        rotated({speed, 0, 0}, yawed(heading)));
+            RollingControls controls = holding(0.6f);
+            controls.lean = lean;
+            float least = energy(body);
+            for (int steps = 0; steps < 240 && !body.state().weight_contact; ++steps) {
+                body.step(*scene, controls, step);
+                const float now = energy(body);
+                most = std::max(most, (now - least) / gravity);
+                least = std::min(least, now);
+                highest = std::max(highest, body.state().pose().position.z);
+            }
+        }
+        REQUIRE(highest > 0.5f);
+        CHECK(most < 0.025f);
     }
 }
 
@@ -731,6 +1001,264 @@ TEST_CASE("help turns a body toward its landing, and at zero it does nothing at 
     CHECK(dot(strict.up(), normal) < 0.93f);
     CHECK(dot(helped.up(), normal) > 0.99f);
     CHECK(std::abs(dot(helped.forward(), course)) > 0.98f);
+}
+
+namespace {
+
+constexpr float same_path = 1e-3f;
+
+struct Flights {
+    int turned{};
+    float height{}, aside{};
+};
+
+float angle_between(Quaternion a, Quaternion b) {
+    return 2 * std::acos(std::min(1.f, std::abs(dot(a, b))));
+}
+
+struct FlightWatch {
+    Flights seen;
+    std::optional<RollingBody> strict;
+    bool turned{};
+
+    void step(RollingBody &body, const SolidScene &scene, const RollingControls &controls, float seconds) {
+        const bool flying = body.state().wheels_touching() == 0;
+        if (!flying)
+            strict.reset();
+        else if (!strict) {
+            RollingSettings settings = body.settings();
+            settings.landing_help = 0;
+            strict.emplace(settings, body.state());
+        }
+        const float before = energy(body);
+        body.step(scene, controls, seconds);
+        if (!strict)
+            return;
+        strict->step(scene, controls, seconds);
+        const auto free = [](const RollingState &state) {
+            return state.wheels_touching() == 0 && !state.weight_contact;
+        };
+        if (!free(body.state()) || !free(strict->state())) {
+            strict.reset();
+            return;
+        }
+        seen.height = std::max(seen.height, (energy(body) - before) / gravity);
+        const float aside = length(body.state().position - strict->state().position);
+        seen.aside = std::max(seen.aside, aside);
+        turned = turned ||
+                 (aside < same_path && angle_between(body.state().rotation, strict->state().rotation) > 0.3f);
+    }
+    void end() {
+        seen.turned += turned;
+        turned = false;
+        strict.reset();
+    }
+};
+
+}
+
+TEST_CASE("landing help turns a body on its way out of a quarter pipe and gives it no height") {
+    SolidScene scene;
+    scene.insert(floor_block());
+    scene.insert(Solid{Curve{{.radius = 2, .height = 1.6f, .width = 20, .arc = arc_to_height(2.f, 1.6f)}},
+                       Pose{{2, 0, 0}, {}}});
+    for (const bool all : {false, true})
+        for (const float seconds : {1.f / 60, 1.f / 120}) {
+            CAPTURE(all);
+            CAPTURE(seconds);
+            RollingSettings settings = without_friction();
+            settings.landing_help = 500;
+            if (all) {
+                settings.balance_help = 400;
+                settings.settle_help = 1000;
+            }
+            std::mt19937 random{763};
+            FlightWatch watch;
+            float most = 0;
+            for (int ride = 0; ride < 30; ++ride) {
+                const float speed = uniform_between(random, 6, 9), yaw = uniform_between(random, -0.6f, 0.6f);
+                RollingBody body = rider_at(settings, {0, 0, wheel_radius}, yawed(yaw), 0.6f,
+                                            rotated({speed, 0, 0}, yawed(yaw)));
+                const float first = energy(body);
+                for (float time = 0; time < 2 && !body.state().weight_contact; time += seconds) {
+                    watch.step(body, scene, holding(0.6f), seconds);
+                    most = std::max(most, energy(body) - first);
+                }
+                watch.end();
+            }
+            REQUIRE(watch.seen.turned >= 20);
+            CHECK(most / gravity < 0.01f);
+        }
+}
+
+TEST_CASE("a helped body out of a quarter pipe with a deck behind it comes down on its wheels") {
+    struct Pipe {
+        float radius, height, slowest;
+    };
+    constexpr int rides = 100;
+    for (const Pipe pipe : {Pipe{1.5f, 1.2f, 5}, Pipe{2, 1.6f, 6}, Pipe{2, 1.9f, 6.5f}}) {
+        const float arc = arc_to_height(pipe.radius, pipe.height);
+        const float lip = 2 + pipe.radius * kinetra::sin(arc);
+        SolidScene scene;
+        scene.insert(floor_block());
+        scene.insert(Solid{Curve{{.radius = pipe.radius, .height = pipe.height, .width = 20, .arc = arc}},
+                           Pose{{2, 0, 0}, {}}});
+        scene.insert(Solid{box_block({3, 10, pipe.height / 2}), Pose{{lip + 3, 0, pipe.height / 2}, {}}});
+        for (const int rate : {60, 120}) {
+            CAPTURE(pipe.height);
+            CAPTURE(rate);
+            RollingSettings settings;
+            settings.balance_help = 400;
+            settings.settle_help = 1000;
+            settings.landing_help = 500;
+            std::mt19937 random{786};
+            int landed = 0, fell = 0;
+            for (int ride = 0; ride < rides; ++ride) {
+                const float speed = uniform_between(random, pipe.slowest, 8.5f);
+                const float yaw = uniform_between(random, -0.6f, 0.6f);
+                RollingBody body = rider_at(settings, {0, 0, wheel_radius}, yawed(yaw), 0.6f,
+                                            rotated({speed, 0, 0}, yawed(yaw)));
+                const auto advance = [&] {
+                    body.step(scene, holding(0.6f), 1.f / static_cast<float>(rate));
+                    return body.state().wheels_touching() == 0 && !body.state().weight_contact;
+                };
+                int flown = 0;
+                for (int i = 0; i < 4 * rate; ++i) {
+                    if (advance())
+                        ++flown;
+                    else if (flown >= rate / 6)
+                        break;
+                    else
+                        flown = 0;
+                }
+                if (flown < rate / 6)
+                    continue;
+                ++landed;
+                for (int i = 0; i < rate && !body.state().weight_contact; ++i)
+                    advance();
+                fell += body.state().weight_contact.has_value();
+            }
+            REQUIRE(landed >= rides * 3 / 4);
+            CHECK(fell <= landed / 20);
+        }
+    }
+}
+
+TEST_CASE("landing help levels a body over an edge at the pace of its fall and not at once") {
+    SolidScene scene;
+    scene.insert(floor_block());
+    scene.insert(Solid{box_block({1.5f, 1.5f, 0.15f}), Pose{{0, 0, 0.15f}, {}}});
+    for (const float seconds : {1.f / 60, 1.f / 120})
+        for (const float gap : {0.003f, 0.01f})
+            for (const float tilt : {0.02f, 0.04f, 0.06f}) {
+                CAPTURE(seconds);
+                CAPTURE(gap);
+                CAPTURE(tilt);
+                const auto tilt_after = [&](float help) {
+                    RollingSettings settings;
+                    settings.landing_help = help;
+                    RollingState state = rolling_state_at(
+                        {{1.42f, 0, 0.3f + wheel_radius + gap}, rotation_about({0, 1, 0}, tilt)},
+                        {0, 0, 0.6f});
+                    state.velocity = {2.5f, 0, -0.05f};
+                    RollingBody body{settings, state};
+                    body.step(scene, holding(0.6f), seconds);
+                    const Vec3 up = body.state().up();
+                    return kinetra::atan2(up.x, up.z);
+                };
+                const float rate = (tilt_after(0) - tilt_after(500)) / (tilt * seconds);
+                CHECK(rate > 8);
+                CHECK(rate < 16);
+            }
+}
+
+TEST_CASE("a helped body that leans back when its nose drops rolls off a low ledge") {
+    constexpr int headings = 20;
+    const auto falls = [](float height) {
+        SolidScene scene;
+        scene.insert(floor_block());
+        scene.insert(Solid{box_block({1.5f, 0.3f, height / 2}), Pose{{0, 0, height / 2}, {}}});
+        RollingSettings settings;
+        settings.balance_help = 400;
+        settings.settle_help = 1000;
+        settings.landing_help = 500;
+        int rides = 0, dropped = 0, fell = 0;
+        for (const int rate : {60, 120})
+            for (int pace = 0; pace < 12; ++pace)
+                for (int heading = 0; heading < headings; ++heading) {
+                    const float speed = 1 + 0.2f * static_cast<float>(pace);
+                    const Quaternion ahead = yawed(2 * pi * (static_cast<float>(heading) + 0.5f) / headings);
+                    RollingBody body = rider_at(settings, {0, 0, height + wheel_radius}, ahead, 0.6f,
+                                                rotated({speed, 0, 0}, ahead));
+                    bool nose_down = false;
+                    for (int i = 0; i < 3 * rate && !body.state().weight_contact; ++i) {
+                        const auto &wheels = body.state().wheels;
+                        RollingControls controls = holding(0.6f);
+                        controls.weight_speed = 1.2f;
+                        controls.weight_acceleration = 8;
+                        if ((wheels[0] || wheels[1]) != (wheels[2] || wheels[3]) &&
+                            body.state().forward().z < -0.1f) {
+                            controls.weight = {-0.3f, 0, 0.42f};
+                            nose_down = true;
+                        }
+                        body.step(scene, controls, 1.f / static_cast<float>(rate));
+                    }
+                    ++rides;
+                    dropped += nose_down;
+                    fell += body.state().weight_contact.has_value();
+                }
+        REQUIRE(dropped > rides * 3 / 4);
+        return static_cast<float>(fell) / static_cast<float>(rides);
+    };
+    CHECK(falls(0.3f) < 0.02f);
+    CHECK(falls(0.35f) < 0.65f);
+}
+
+TEST_CASE("landing help brings a tumbling body to its wheels with no more energy, however large its limit") {
+    const Quaternion slope = rotation_about({0, 1, 0}, 0.4f);
+    const Vec3 normal = rotated({0, 0, 1}, slope);
+    SolidScene scene;
+    scene.insert(Solid{box_block({40, 40, 0.5f}), Pose{rotated({0, 0, -0.5f}, slope), slope}});
+    for (const float help : {150.f, 500.f, 1e4f, 1e6f}) {
+        CAPTURE(help);
+        RollingSettings settings = without_friction();
+        settings.landing_help = help;
+        std::mt19937 random{31};
+        FlightWatch watch;
+        int level = 0;
+        for (int fall = 0; fall < 40; ++fall) {
+            const Vec3 axis = random_vector(random, {-1, -1, -1}, {1, 1, 1});
+            const float tilt = uniform_between(random, -1, 1), yaw = uniform_between(random, -pi, pi);
+            RollingState state =
+                rolling_state_at({{0, 0, 2.5f}, rotation_about(axis, tilt) * yawed(yaw)}, {0, 0, 0.6f});
+            state.velocity = random_vector(random, {-3, -3, 0}, {3, 3, 3});
+            state.angular_velocity = random_vector(random, {-10, -10, -10}, {10, 10, 10});
+            RollingBody body{settings, state};
+            while (body.state().wheels_touching() == 0 && !body.state().weight_contact)
+                watch.step(body, scene, holding(0.6f), step);
+            level += dot(body.state().up(), normal) > 0.98f;
+            watch.end();
+        }
+        REQUIRE(watch.seen.turned >= 35);
+        CHECK(level >= 38);
+        CHECK(watch.seen.height < 0.001f);
+        CHECK(watch.seen.aside < same_path);
+    }
+}
+
+TEST_CASE("a turn asked for in the air keeps its rate while landing help levels the body") {
+    SolidScene scene;
+    scene.insert(floor_block());
+    RollingSettings settings = without_friction();
+    settings.landing_help = 500;
+    RollingBody body = rider_at(settings, {0, 0, 2}, rotation_about({1, 0, 0}, 0.8f), 0.6f, {3, 0, 2});
+    RollingControls controls = holding(0.6f);
+    controls.spin.z = 5;
+    run(body, scene, controls, 60);
+    const RollingState &state = body.state();
+    REQUIRE(state.wheels_touching() == 0);
+    CHECK(rotated(state.angular_velocity, conjugate(state.rotation)).z == doctest::Approx(5).epsilon(0.01));
+    CHECK(state.up().z > 0.99f);
 }
 
 TEST_CASE("balance help holds a standing body up, and without it the body falls over") {
@@ -1168,6 +1696,6 @@ std::uint64_t ride_fingerprint(float settle_help) {
 }
 
 TEST_CASE("one ride has one fingerprint on every platform") {
-    CHECK(ride_fingerprint(0) == 13087697192308416417u);
-    CHECK(ride_fingerprint(1000) == 11665094355764105372u);
+    CHECK(ride_fingerprint(0) == 10731054135614890031u);
+    CHECK(ride_fingerprint(1000) == 5461534619220555936u);
 }
