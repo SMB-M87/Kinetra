@@ -124,7 +124,6 @@ if(KINETRA_BUILD_RUNTIME)
         src/runtime/ui/explain_mode.cpp
         src/runtime/ui/grip.cpp
         src/runtime/ui/touch_controls.cpp
-        src/runtime/ui/time_controls.cpp
         src/runtime/ui/minimap.cpp
         src/runtime/ui/cards.cpp
         src/runtime/ui/end_screen.cpp
