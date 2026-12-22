@@ -968,3 +968,30 @@ TEST_CASE("in 2D a label with a height stands where the 2D label stands") {
     });
     CHECK(stage.pixels() == flat);
 }
+
+TEST_CASE("icons and buttons do not belong in a scene, in any view, and leave nothing of themselves behind") {
+    Stage stage;
+    Runtime &runtime = stage.runtime;
+    const ui::Theme &theme = runtime.theme();
+    const ui::Rect button{{100, 60}, {60, 30}};
+    const std::array<std::function<void()>, 8> calls{
+        [&] { draw_glyph(runtime, glyph('+'), {100, 60}, 2, white); },
+        [&] { draw_glyph(runtime, glyph(' '), {100, 60}, 2, white); },
+        [&] { ui::draw_icon(runtime, theme, ui::Icon::gear, {100, 60}, 2, white); },
+        [&] { ui::draw_sign_button(runtime, theme, button, glyph('X'), 2, true); },
+        [&] { ui::draw_icon_button(runtime, theme, button, ui::Icon::gear, 2, true); },
+        [&] { ui::draw_icon_text_button(runtime, theme, button, ui::Icon::gear, "NO", 2, true); },
+        [&] { ui::draw_text_button(runtime, theme, button, "NO", 2, true); },
+        [&] { draw_bitmap_text(runtime, "", {100, 60}, 2, white); },
+    };
+    stage.scene_frame({}, [] {});
+    const auto blank = stage.pixels();
+    for (const SceneView &view : {SceneView{}, angled(0), angled(20), perspective_view})
+        for (std::size_t i = 0; i < calls.size(); ++i) {
+            CAPTURE(int(view.mode));
+            CAPTURE(i);
+            stage.scene_frame(view, [&] { CHECK_THROWS_AS(calls[i](), std::logic_error); });
+            CHECK_MESSAGE(stage.pixels() == blank, "a refused call drew something");
+            stage.frame([&] { CHECK_NOTHROW(calls[i]()); });
+        }
+}

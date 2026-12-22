@@ -55,6 +55,7 @@ class Renderer {
     void glyphs(std::span<const GlyphQuad> quads, Color color, GlyphOutline outline = {});
     float opacity() const { return opacity_; }
     bool in_scene() const { return scene_ != nullptr; }
+    void require_screen(const char *drawn) const;
 
   private:
     friend class Runtime;
@@ -65,7 +66,6 @@ class Renderer {
 
     const Camera2D &camera() const;
     bool draws_on_floor() const;
-    void require_screen(const char *drawn) const;
     Vec2 clip_point(Vec2 world) const;
     void triangle(Vec2 a, Vec2 b, Vec2 c, Color color);
     void triangle(Vec2 a, Vec2 b, Vec2 c, Color ca, Color cb, Color cc);

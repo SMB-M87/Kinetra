@@ -112,6 +112,7 @@ void draw_titled_panel(Runtime &runtime, const Theme &theme, Rect rect, float ti
 
 void draw_sign_button(Runtime &runtime, const Theme &theme, Rect rect, const IconBitmap &sign, float scale,
                       bool lit) {
+    runtime.renderer().require_screen("A button");
     draw_frame(runtime, rect, {.fill = lit ? theme.colors.accent : theme.colors.button}, scale);
     draw_glyph(runtime, sign,
                {std::round(rect.left() + (rect.size.x - 5 * scale) / 2),
@@ -123,6 +124,7 @@ void draw_sign_button(Runtime &runtime, const Theme &theme, Rect rect, const Ico
 
 void draw_text_button(Runtime &runtime, const Theme &theme, Rect rect, std::string_view text, float scale,
                       bool lit) {
+    runtime.renderer().require_screen("A button");
     draw_frame(runtime, rect, control_frame(theme, lit), scale);
     draw_text(
         runtime, theme, TextRole::body, text,
@@ -132,6 +134,7 @@ void draw_text_button(Runtime &runtime, const Theme &theme, Rect rect, std::stri
 }
 
 void draw_icon_button(Runtime &runtime, const Theme &theme, Rect rect, Icon icon, float scale, bool lit) {
+    runtime.renderer().require_screen("A button");
     draw_frame(runtime, rect, control_frame(theme, lit), scale);
     draw_icon(runtime, theme, icon,
               {rect.left() + (rect.size.x - 5 * scale) / 2, rect.top() + (rect.size.y - 7 * scale) / 2},
@@ -140,6 +143,7 @@ void draw_icon_button(Runtime &runtime, const Theme &theme, Rect rect, Icon icon
 
 void draw_icon_text_button(Runtime &runtime, const Theme &theme, Rect rect, Icon icon, std::string_view text,
                            float scale, bool lit) {
+    runtime.renderer().require_screen("A button");
     draw_frame(runtime, rect, control_frame(theme, lit), scale);
     const float text_left = (5 + theme.metrics.gap) * scale;
     const float width = text_left + drawn_text_width(runtime, theme, TextRole::body, text) * scale;
