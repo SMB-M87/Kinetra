@@ -3,6 +3,7 @@
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/actions.h>
+#include <kinetra/view/scene_camera.h>
 #include <kinetra/view/ui/touch_target.h>
 
 #include <algorithm>
@@ -49,21 +50,58 @@ bool contains(std::span<const Vec2> core, float radius, Vec2 point) {
 
 }
 
-bool explains_point(const ExplainRegistry &registry, const ExplainEntry &entry, Vec2 pointer,
-                    const Camera2D &camera) {
+namespace {
+
+Vec2 viewport_of(const Camera2D &camera) {
+    return camera.viewport;
+}
+Vec2 viewport_of(const SceneCamera &eye) {
+    return eye.camera().viewport;
+}
+Vec2 floor_point(const Camera2D &camera, Vec2 pointer) {
+    return camera.screen_to_world(pointer);
+}
+Vec2 floor_point(const SceneCamera &eye, Vec2 pointer) {
+    return eye.ground(pointer);
+}
+
+template <typename Eye>
+bool explains(const ExplainRegistry &registry, const ExplainEntry &entry, Vec2 pointer, const Eye &eye) {
     if (!entry.world)
         return entry.rect.contains(pointer);
-    if (pointer.x < 0 || pointer.y < 0 || pointer.x >= camera.viewport.x || pointer.y >= camera.viewport.y)
+    const Vec2 viewport = viewport_of(eye);
+    if (pointer.x < 0 || pointer.y < 0 || pointer.x >= viewport.x || pointer.y >= viewport.y)
         return false;
-    return contains(registry.core(entry), entry.radius, camera.screen_to_world(pointer));
+    return contains(registry.core(entry), entry.radius, floor_point(eye, pointer));
+}
+
+template <typename Eye>
+const ExplainEntry *topmost_at(const ExplainRegistry &registry, Vec2 pointer, const Eye &eye) {
+    const auto &entries = registry.entries();
+    for (auto entry = entries.rbegin(); entry != entries.rend(); ++entry)
+        if (explains(registry, *entry, pointer, eye))
+            return &*entry;
+    return nullptr;
+}
+
+}
+
+bool explains_point(const ExplainRegistry &registry, const ExplainEntry &entry, Vec2 pointer,
+                    const Camera2D &camera) {
+    return explains(registry, entry, pointer, camera);
+}
+
+bool explains_point(const ExplainRegistry &registry, const ExplainEntry &entry, Vec2 pointer,
+                    const SceneCamera &eye) {
+    return explains(registry, entry, pointer, eye);
 }
 
 const ExplainEntry *explained_at(const ExplainRegistry &registry, Vec2 pointer, const Camera2D &camera) {
-    const auto &entries = registry.entries();
-    for (auto entry = entries.rbegin(); entry != entries.rend(); ++entry)
-        if (explains_point(registry, *entry, pointer, camera))
-            return &*entry;
-    return nullptr;
+    return topmost_at(registry, pointer, camera);
+}
+
+const ExplainEntry *explained_at(const ExplainRegistry &registry, Vec2 pointer, const SceneCamera &eye) {
+    return topmost_at(registry, pointer, eye);
 }
 
 std::vector<ExplainEntry> unexplained(const ExplainRegistry &registry, const CardCatalog &catalog) {
@@ -180,10 +218,11 @@ Vec2 card_corner(Vec2 pointer, Vec2 size, float offset, Vec2 viewport, std::span
     return *best;
 }
 
-ExplainShown show_card(Frame &frame, ExplainModeState &state, const CardCatalog &catalog,
-                       const Camera2D &camera, double elapsed, Vec2 pointer, float card_offset,
-                       std::span<const Rect> avoid) {
-    const ExplainEntry *under = explained_at(frame.explained(), pointer, camera);
+template <typename Eye>
+ExplainShown show_card(Frame &frame, ExplainModeState &state, const CardCatalog &catalog, const Eye &eye,
+                       double elapsed, Vec2 pointer, float card_offset, std::span<const Rect> avoid) {
+    const Vec2 viewport = viewport_of(eye);
+    const ExplainEntry *under = explained_at(frame.explained(), pointer, eye);
     const std::string card_id = under ? under->card : std::string();
     if (card_id != state.resting) {
         state.resting = card_id;
@@ -196,18 +235,17 @@ ExplainShown show_card(Frame &frame, ExplainModeState &state, const CardCatalog 
 
     const std::string body = card_body(*card);
     const float offset = card_offset * frame.scale();
-    const float width = std::min(explain_card_width * frame.scale(), camera.viewport.x);
-    const float height = std::min(card_height(frame, width, card->title, body), camera.viewport.y);
-    const Vec2 corner = card_corner(pointer, {width, height}, offset, camera.viewport, avoid);
+    const float width = std::min(explain_card_width * frame.scale(), viewport.x);
+    const float height = std::min(card_height(frame, width, card->title, body), viewport.y);
+    const Vec2 corner = card_corner(pointer, {width, height}, offset, viewport, avoid);
     const Rect rect = snapped(Rect{corner, {width, height}});
     ui::card(frame, rect, card->title, body, card->id);
     return {card, rect};
 }
 
-}
-
-ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatalog &catalog,
-                          const Camera2D &camera, double elapsed, std::span<const Rect> avoid) {
+template <typename Eye>
+ExplainShown explained_frame(Frame &frame, ExplainModeState &state, const CardCatalog &catalog,
+                             const Eye &eye, double elapsed, std::span<const Rect> avoid) {
     static const Bindings<> bindings{};
     state.actions = read_actions(frame.input(), bindings, state.actions);
     if (!state.on) {
@@ -217,11 +255,23 @@ ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatal
     }
     const Vec2 pointer = state.actions.point.position;
     const ExplainIndicator indicator =
-        explain_indicator(camera.viewport, pointer, frame.scale(), state.actions.device);
+        explain_indicator(viewport_of(eye), pointer, frame.scale(), state.actions.device);
     const float card_offset = explain_card_offset + (indicator.mark.size.x > 0 ? explain_mark_size : 0.f);
-    const ExplainShown shown = show_card(frame, state, catalog, camera, elapsed, pointer, card_offset, avoid);
+    const ExplainShown shown = show_card(frame, state, catalog, eye, elapsed, pointer, card_offset, avoid);
     draw_indicator(frame, indicator);
     return shown;
+}
+
+}
+
+ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatalog &catalog,
+                          const Camera2D &camera, double elapsed, std::span<const Rect> avoid) {
+    return explained_frame(frame, state, catalog, camera, elapsed, avoid);
+}
+
+ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatalog &catalog,
+                          const SceneCamera &eye, double elapsed, std::span<const Rect> avoid) {
+    return explained_frame(frame, state, catalog, eye, elapsed, avoid);
 }
 
 bool help_button(Frame &frame, Rect rect, ExplainModeState &explain, std::string_view card,

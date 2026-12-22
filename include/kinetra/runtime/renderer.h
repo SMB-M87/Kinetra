@@ -10,6 +10,7 @@
 #include <vector>
 
 namespace kinetra {
+class SceneCamera;
 namespace detail {
 class BatchRenderer;
 }
@@ -53,18 +54,25 @@ class Renderer {
     void force_text_fallback(bool forced);
     void glyphs(std::span<const GlyphQuad> quads, Color color, GlyphOutline outline = {});
     float opacity() const { return opacity_; }
+    bool in_scene() const { return scene_ != nullptr; }
+    void require_screen(const char *drawn) const;
 
   private:
     friend class Runtime;
     friend class ScopedOpacity;
+    friend class SceneScope;
+    friend class Solids;
     Renderer(detail::BatchRenderer &batch, const Camera2D &camera) : batch_(batch), camera_(camera) {}
 
+    const Camera2D &camera() const;
+    bool draws_on_floor() const;
     Vec2 clip_point(Vec2 world) const;
     void triangle(Vec2 a, Vec2 b, Vec2 c, Color color);
     void triangle(Vec2 a, Vec2 b, Vec2 c, Color ca, Color cb, Color cc);
 
     detail::BatchRenderer &batch_;
     const Camera2D &camera_;
+    const SceneCamera *scene_{};
     float drawable_scale_{1};
     float opacity_{1};
 };

@@ -2,14 +2,18 @@
 
 #include <kinetra/runtime/renderer.h>
 #include <kinetra/simulation/math.h>
+#include <kinetra/simulation/math3.h>
 #include <kinetra/view/input.h>
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
 namespace kinetra::detail {
+class SolidRenderer;
+
 class BatchRenderer {
   public:
     BatchRenderer();
@@ -21,6 +25,10 @@ class BatchRenderer {
     void begin_inset(int x, int y, int width, int height, Color background, float opacity = 1);
     void end_inset(int width, int height);
     void vertex(Vec2 point, Color color);
+    void begin_scene(const Mat4 &matrix);
+    void end_scene();
+    void floor_vertex(Vec2 world, Color color);
+    SolidRenderer &solids();
     void flush();
     void image(const std::shared_ptr<const RgbaImage> &image, std::span<const std::uint8_t> pixels,
                Vec2 first, Vec2 last, float opacity = 1);
@@ -39,12 +47,17 @@ class BatchRenderer {
     };
 
     void flush_shapes();
+    void flush_solids();
     void flush_glyphs();
 
     void bind_image_texture(const std::shared_ptr<const RgbaImage> &image,
                             std::span<const std::uint8_t> pixels);
 
     unsigned int program_{}, vao_{}, vbo_{};
+    unsigned int floor_program_{};
+    int floor_scene_{};
+    std::optional<Mat4> scene_;
+    std::unique_ptr<SolidRenderer> solids_;
     unsigned int image_program_{}, texture_{};
     int image_bounds_{};
     int image_opacity_{};

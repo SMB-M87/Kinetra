@@ -122,7 +122,7 @@
     { "name": "asan", "configurePreset": "asan" },
     { "name": "graphics", "configurePreset": "graphics" },
     { "name": "ci", "configurePreset": "ci" },
-    { "name": "gles3", "configurePreset": "gles3", "targets": ["kinetra_engine_runtime_tests"] },
+    { "name": "gles3", "configurePreset": "gles3", "targets": ["kinetra_engine_runtime_tests", "kinetra_scene_drawing_tests"] },
     { "name": "web", "configurePreset": "web" },
     { "name": "windows-native", "configurePreset": "windows-native" },
     { "name": "windows-headless", "configurePreset": "windows-headless" }

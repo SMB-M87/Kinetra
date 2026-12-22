@@ -2,7 +2,9 @@
 #include <kinetra/runtime/debug_menu.h>
 #include <kinetra/runtime/engine.h>
 #include <kinetra/runtime/launcher.h>
+#include <kinetra/runtime/scene.h>
 #include <kinetra/runtime/session.h>
+#include <kinetra/runtime/solids.h>
 #include <kinetra/runtime/sound.h>
 #include <kinetra/runtime/ui/touch_controls.h>
 
@@ -20,6 +22,8 @@ using namespace kinetra;
 
 constexpr int checked_frame = 3;
 constexpr Color background{0.2f, 0.6f, 0.9f, 1};
+constexpr Vec2 block_offset{-4, 1};
+constexpr float block_height = 1;
 
 class SmokeSession final : public Session {
   public:
@@ -41,9 +45,19 @@ class SmokeSession final : public Session {
             fail("drawn after asking to exit");
         runtime.reader().read_back(true);
         runtime.begin(background);
+        const SceneCamera eye{runtime.camera, angled_view};
+        const Vec2 block = runtime.camera.position + block_offset;
+        {
+            const auto scene = runtime.scene(angled_view);
+            runtime.renderer().box(block, {1.5f, 1.5f}, 0, {0, 0, 0});
+            runtime.solids().box(block, {0.5f, 0.5f}, 0, {0, block_height}, {1, 0, 0});
+            runtime.solids().circle(block + Vec2{0, 1}, 0.5f, {0, block_height}, {0, 1, 0});
+        }
         runtime.end();
         if (++frames_ != checked_frame)
             return;
+        check_scene(runtime, *eye.screen(at_height(block, block_height)),
+                    *eye.screen(at_height(block + Vec2{0, 0.5f}, 0.2f)));
         const FramePixels &frame = runtime.reader().frame();
         const auto pixel = frame.pixel(frame.width / 2, frame.height / 2);
         const auto near = [](int value, int expected) {
@@ -61,6 +75,17 @@ class SmokeSession final : public Session {
     SessionRequest request() const override { return done_ ? SessionRequest::exit : SessionRequest::none; }
 
   private:
+    void check_scene(const Runtime &runtime, Vec2 top, Vec2 hidden) {
+        const FramePixels &frame = runtime.reader().frame();
+        const auto at = [&](Vec2 point) {
+            return frame.pixel(int(point.x * float(frame.width) / runtime.camera.viewport.x),
+                               int(point.y * float(frame.height) / runtime.camera.viewport.y));
+        };
+        if (at(top)[0] != 255 || at(top)[1] != 0)
+            fail("the block's top face has another color");
+        if (at(hidden)[1] != 0)
+            fail("a far solid shines through the near block");
+    }
     void fail(const std::string &why) {
         std::printf("kinetra-web-smoke: FAIL %s %s\n", mode_.c_str(), why.c_str());
         done_ = true;

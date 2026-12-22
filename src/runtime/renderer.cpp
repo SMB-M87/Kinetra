@@ -2,6 +2,7 @@
 
 #include <kinetra/runtime/detail/batch_renderer.h>
 #include <kinetra/runtime/font.h>
+#include <kinetra/view/scene_camera.h>
 
 #include <algorithm>
 #include <cmath>
@@ -10,6 +11,7 @@
 #include <memory>
 #include <span>
 #include <stdexcept>
+#include <string>
 
 namespace kinetra {
 
@@ -58,17 +60,35 @@ ScopedOpacity::~ScopedOpacity() {
 void Renderer::triangle(Vec2 a, Vec2 b, Vec2 c, Color ca, Color cb, Color cc) {
     const Vec2 points[]{a, b, c};
     const Color colors[]{ca, cb, cc};
+    const bool on_floor = draws_on_floor();
     for (int i = 0; i < 3; ++i)
-        batch_.vertex(clip_point(points[i]), faded(colors[i], opacity_));
+        if (on_floor)
+            batch_.floor_vertex(points[i], faded(colors[i], opacity_));
+        else
+            batch_.vertex(clip_point(points[i]), faded(colors[i], opacity_));
+}
+
+const Camera2D &Renderer::camera() const {
+    return scene_ ? scene_->camera() : camera_;
+}
+
+bool Renderer::draws_on_floor() const {
+    return scene_ && scene_->view().mode != ViewMode::flat;
+}
+
+void Renderer::require_screen(const char *drawn) const {
+    if (scene_)
+        throw std::logic_error(std::string(drawn) + " belongs on the screen, after the scene");
 }
 
 Vec2 Renderer::clip_point(Vec2 world) const {
-    const auto screen = camera_.world_to_screen(world);
-    return {screen.x * 2 / camera_.viewport.x - 1, 1 - screen.y * 2 / camera_.viewport.y};
+    const Camera2D &view = camera();
+    const auto screen = view.world_to_screen(world);
+    return {screen.x * 2 / view.viewport.x - 1, 1 - screen.y * 2 / view.viewport.y};
 }
 
 void Renderer::circle(Vec2 center, float radius, Color color) {
-    const float scale = camera_.pixels_per_unit * drawable_scale_;
+    const float scale = camera().pixels_per_unit * drawable_scale_;
     const float pixel_radius = radius * scale;
     const int segments = int(
         std::clamp(std::ceil(3.14159265359f * std::sqrt(std::max(pixel_radius, 1.f) * 2.f)), 24.f, 256.f));
@@ -132,6 +152,7 @@ void Renderer::line(Vec2 from, Vec2 to, float width, Color color) {
 }
 
 void Renderer::image(const std::shared_ptr<const RgbaImage> &image, Vec2 top_left, Vec2 size) {
+    require_screen("An image");
     const Vec2 first = clip_point(top_left), last = clip_point(top_left + Vec2{size.x, -size.y});
     if (!image || !finite(first) || !finite(last) || size.x <= 0 || size.y <= 0)
         throw std::invalid_argument("Image drawing requires an image and valid bounds");
@@ -147,6 +168,7 @@ void Renderer::force_text_fallback(bool forced) {
 }
 
 void Renderer::glyphs(std::span<const GlyphQuad> quads, Color color, GlyphOutline outline) {
+    require_screen("Text");
     if (!batch_.glyphs_ready())
         throw std::logic_error("Text drawing is not available in this OpenGL context");
     if (!(outline.width >= 0 && outline.width <= static_cast<float>(detail::font_spread)))
