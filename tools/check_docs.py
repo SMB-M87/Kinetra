@@ -114,12 +114,15 @@ def prose_lines(text: str):
             yield number, INLINE_CODE.sub("", line)
 
 
+def without_emphasis(text: str) -> str:
+    text = re.sub(r"[*~]{1,3}(\S(?:.*?\S)?)[*~]{1,3}", r"\1", text)
+    return re.sub(r"(?<!\w)_{1,3}(\S(?:.*?\S)?)_{1,3}(?!\w)", r"\1", text)
+
+
 def slug(heading: str) -> str:
     text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", heading)
     text = text.replace("`", "")
-    text = re.sub(r"<[^>]+>", "", text)
-    text = re.sub(r"[*~]{1,3}(\S(?:.*?\S)?)[*~]{1,3}", r"\1", text)
-    text = re.sub(r"(?<!\w)_{1,3}(\S(?:.*?\S)?)_{1,3}(?!\w)", r"\1", text)
+    text = without_emphasis(re.sub(r"<[^>]+>", "", text))
     text = text.strip().lower()
     text = re.sub(r"[^\w\- ]", "", text)
     return text.replace(" ", "-")
@@ -516,7 +519,7 @@ def theme_problems(wiki: Path, pages: list[Path]) -> list[str]:
 
 
 def plain_title(text: str) -> str:
-    return " ".join(re.sub(r"[`*]", "", text).split())
+    return " ".join(without_emphasis(text.replace("`", "")).split())
 
 
 def title_key(title: str) -> str:

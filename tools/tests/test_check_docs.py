@@ -1783,6 +1783,9 @@ class WikiShelvesTest(unittest.TestCase):
                 self.assertIn("engine/Engine-runtime.md: title", problems[0])
                 self.assertIn("is generic", problems[0])
 
+    def test_a_title_keeps_the_underscores_inside_a_name(self) -> None:
+        self.assertEqual(cd.plain_title("**The** `wiki_publish.py` _tool_"), "The wiki_publish.py tool")
+
     def test_an_entry_may_name_its_page_by_its_wiki_address(self) -> None:
         wiki = "https://github.com/SMB-M87/Kinetra/wiki"
         self.assertEqual(self.check({}, ("(Engine-runtime)", f"({wiki}/Engine-runtime)")), [])
