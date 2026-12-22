@@ -35,6 +35,7 @@
 #include <kinetra/view/scene_camera.h>
 #include <kinetra/view/synthetic_input.h>
 #include <kinetra/view/timing.h>
+#include <kinetra/view/view_switch.h>
 #include <kinetra/view/zoom_control.h>
 
 #include <array>

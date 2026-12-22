@@ -5,6 +5,7 @@
 #include <kinetra/view/actions.h>
 #include <kinetra/view/ui/density.h>
 #include <kinetra/view/ui/touch_target.h>
+#include <kinetra/view/view_switch.h>
 
 #include <algorithm>
 #include <array>
@@ -126,16 +127,38 @@ float slider_at(float x, ui::SliderRange range) {
     return ui::slider_value(range.min + across * (std::max(range.min, range.max) - range.min), range);
 }
 
+constexpr float option_padding = 10;
+constexpr float option_gap = 3;
+
+float option_width(const ChoiceRow &row) {
+    float widest = 0;
+    for (const std::string &option : row.options)
+        widest = std::max(widest, text_width(option));
+    return widest + option_padding;
+}
+
+float option_left(const ChoiceRow &row, std::size_t option) {
+    const float pitch = option_width(row) + option_gap;
+    return SettingsOverlay::slider_right + option_gap -
+           pitch * static_cast<float>(row.options.size() - option);
+}
+
+void choose_next(const ChoiceRow &row) {
+    const std::size_t next = row.chosen() + 1;
+    row.choose(next < row.options.size() ? next : 0);
+}
+
 float slider_notch(ui::SliderRange range) {
     return range.step > 0 ? range.step : (std::max(range.min, range.max) - range.min) / 20;
 }
 
-enum class Part { row, zoom_out, zoom_in, leave, resume, exit };
+enum class Part { row, choice, zoom_out, zoom_in, leave, resume, exit };
 
 struct Target {
     ui::Rect rect;
     std::size_t row;
     Part part;
+    std::size_t option{};
 };
 
 ui::Rect band_rect(float y, float left, float right) {
@@ -153,6 +176,12 @@ std::vector<Target> tap_targets(std::span<const SettingsRow> rows, std::span<con
         if (std::holds_alternative<ZoomRow>(rows[i])) {
             add(SettingsOverlay::zoom_out_x - stepper_width / 2, middle, Part::zoom_out);
             add(middle, SettingsOverlay::zoom_in_x + stepper_width / 2, Part::zoom_in);
+        } else if (const auto *choice = std::get_if<ChoiceRow>(&rows[i])) {
+            for (std::size_t k = 0; k < choice->options.size(); ++k) {
+                const float left = option_left(*choice, k);
+                add(left, left + option_width(*choice), Part::choice);
+                targets.back().option = k;
+            }
         } else if (std::holds_alternative<SliderRow>(rows[i]))
             add(SettingsOverlay::slider_left, SettingsOverlay::slider_right, Part::row);
         else if (const auto *action = std::get_if<ActionRow>(&rows[i]))
@@ -177,6 +206,22 @@ int zoom_button_at(float x) {
 }
 }
 
+ChoiceRow view_row(ViewSettings &settings) {
+    ChoiceRow row{.label = "VIEW",
+                  .options = {},
+                  .chosen =
+                      [&settings] {
+                          return static_cast<std::size_t>(std::ranges::find(view_modes, settings.mode) -
+                                                          view_modes.begin());
+                      },
+                  .choose = [&settings](std::size_t option) { settings.mode = view_modes.at(option); },
+                  .next = UiAction::next_view,
+                  .card = "kinetra.settings.view"};
+    for (const ViewMode mode : view_modes)
+        row.options.emplace_back(view_name(mode));
+    return row;
+}
+
 SettingsOverlay::SettingsOverlay(std::vector<SettingsRow> rows, bool *debug_mode, LeaveAction leave)
     : rows_(std::move(rows)), leave_(std::move(leave)), expanded_(rows_.size(), false),
       debug_mode_(debug_mode) {
@@ -196,6 +241,15 @@ SettingsOverlay::SettingsOverlay(std::vector<SettingsRow> rows, bool *debug_mode
             throw std::invalid_argument("Toggle row without a flag");
         if (const auto *slider = std::get_if<SliderRow>(&row); slider && !slider->value)
             throw std::invalid_argument("Slider row without a value");
+        if (const auto *choice = std::get_if<ChoiceRow>(&row)) {
+            if (!choice->chosen || !choice->choose)
+                throw std::invalid_argument("Choice row without chosen or choose");
+            if (choice->options.size() < 2 ||
+                std::ranges::any_of(choice->options, [](const auto &option) { return option.empty(); }))
+                throw std::invalid_argument("Choice row needs 2 options or more, each with a name");
+            if (label_x + text_width(choice->label) + option_gap > option_left(*choice, 0))
+                throw std::invalid_argument("Choice row's label and options do not fit the panel's width");
+        }
         Info info;
         if (const auto *action = std::get_if<ActionRow>(&row)) {
             if (!action->on_press)
@@ -285,6 +339,14 @@ float SettingsOverlay::action_right(std::size_t index) const {
     return action ? action_button_right(*action) : 0;
 }
 
+ui::Rect SettingsOverlay::choice_rect(std::size_t index, std::size_t option) const {
+    const auto &choice = std::get<ChoiceRow>(rows_.at(index));
+    if (option >= choice.options.size())
+        throw std::out_of_range("Choice option out of range");
+    return {{option_left(choice, option), row_y(index) - band_above + 1},
+            {option_width(choice), row_spacing - 2}};
+}
+
 void SettingsOverlay::apply(std::size_t index, float x) {
     if (const auto *toggle = std::get_if<ToggleRow>(&rows_[index]))
         *toggle->value = !*toggle->value;
@@ -316,6 +378,14 @@ void SettingsOverlay::navigate(const Actions<> &ui, Camera2D &camera) {
         if (direction)
             *slider->value = ui::slider_value(
                 *slider->value + static_cast<float>(direction) * slider_notch(slider->range), slider->range);
+    } else if (const auto *choice = std::get_if<ChoiceRow>(&rows_[focus_])) {
+        const std::size_t chosen = choice->chosen();
+        if (ui[UiAction::confirm].started)
+            choose_next(*choice);
+        else if (ui[UiAction::right].started && chosen + 1 < choice->options.size())
+            choice->choose(chosen + 1);
+        else if (ui[UiAction::left].started && chosen > 0)
+            choice->choose(chosen - 1);
     } else if (const auto *action = std::get_if<ActionRow>(&rows_[focus_])) {
         if (ui[UiAction::confirm].started)
             action->on_press();
@@ -327,6 +397,10 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     const Actions<> ui = ui_actions(input);
     density_ = input.density;
     pointer_ = ui.point.position;
+    for (const auto &row : rows_)
+        if (const auto *choice = std::get_if<ChoiceRow>(&row);
+            choice && choice->next && ui[*choice->next].started && !input.focus_lost)
+            choose_next(*choice);
     const bool was_visible = visible_;
     const bool shift = input.down(Key::shift) || input.hit(Key::shift);
     if (ui[UiAction::settings].started)
@@ -412,6 +486,9 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     switch (target.part) {
     case Part::row:
         apply(target.row, point.x);
+        break;
+    case Part::choice:
+        std::get<ChoiceRow>(rows_[target.row]).choose(target.option);
         break;
     case Part::zoom_out:
     case Part::zoom_in:
@@ -514,7 +591,8 @@ void SettingsOverlay::draw(Runtime &runtime, const ui::Theme &theme) const {
         const bool zoom_row = std::holds_alternative<ZoomRow>(rows_[i]);
         const auto *action = std::get_if<ActionRow>(&rows_[i]);
         const auto *slider = std::get_if<SliderRow>(&rows_[i]);
-        const bool lit = (on_row && !zoom_row && !action && !slider) || i == focus_;
+        const auto *choice = std::get_if<ChoiceRow>(&rows_[i]);
+        const bool lit = (on_row && !zoom_row && !action && !slider && !choice) || i == focus_;
         if (lit)
             ui::draw_frame(runtime, {at(1, y - band_above), Vec2{panel_width - 2, row_spacing} * size},
                            {.fill = colors.band}, size);
@@ -540,6 +618,20 @@ void SettingsOverlay::draw(Runtime &runtime, const ui::Theme &theme) const {
             for (std::size_t k = 0; k < info_[i].lines.size(); ++k)
                 text(info_[i].lines[k],
                      at(origin_info.x, origin_info.y + line_spacing * static_cast<float>(k)), colors.dim);
+        } else if (choice) {
+            text(choice->label, at(label_x, y), color);
+            for (std::size_t k = 0; k < choice->options.size(); ++k) {
+                const ui::Rect cell = choice_rect(i, k);
+                const bool hovered = on_row && point.x >= cell.left() && point.x < cell.right();
+                ui::FrameStyle style = ui::control_frame(theme, hovered);
+                Color name = hovered ? colors.bright : colors.text;
+                if (k == choice->chosen()) {
+                    style.fill = colors.accent;
+                    name = Color{colors.surface.r, colors.surface.g, colors.surface.b, 1};
+                }
+                ui::draw_text_button(runtime, theme, {at(cell.left(), cell.top()), cell.size * size},
+                                     choice->options[k], size, style, name);
+            }
         } else if (slider) {
             const bool lit_bar =
                 i == dragging_ || (on_row && point.x >= slider_left && point.x < slider_right);

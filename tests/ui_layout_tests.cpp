@@ -209,8 +209,12 @@ TEST_CASE("a card catalog finds a card by its id, the first one when an id repea
     CHECK(catalog.cards().size() == 3);
 }
 
-TEST_CASE("Kinetra's generated card header compiles and holds no cards yet") {
-    CHECK(ui::kinetra_cards().cards().empty());
+TEST_CASE("Kinetra's generated card header holds the card of the VIEW row") {
+    const ui::CardCatalog catalog = ui::kinetra_cards();
+    const ui::ExplainCard *view = catalog.find("kinetra.settings.view");
+    REQUIRE(view != nullptr);
+    CHECK(view->title == "View");
+    CHECK(view->try_this.find("TAB") != std::string::npos);
 }
 
 namespace {

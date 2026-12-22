@@ -496,6 +496,7 @@ class DocsBranchTest(unittest.TestCase):
         ):
             self.assertTrue(wiki_publish.moves(path, lab), path)
         self.assertTrue(wiki_publish.moves("docs/media/README.md", wiki_publish.KINETRA))
+        self.assertFalse(wiki_publish.moves("tools/cards/settings.md", wiki_publish.KINETRA))
         self.assertTrue(wiki_publish.moves("labs/evo/docs/cards.md", "acme/Engine"))
         self.assertFalse(wiki_publish.moves(".agents/skills/x/SKILL.md", "acme/Engine"))
 
