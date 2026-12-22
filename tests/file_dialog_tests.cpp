@@ -2,6 +2,7 @@
 
 #include <doctest/doctest.h>
 
+#include <cerrno>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -21,6 +22,7 @@
 #include <windows.h>
 #elif defined(__linux__) && !defined(__EMSCRIPTEN__)
 #include <signal.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -311,6 +313,135 @@ TEST_CASE("closing the application ends an open dialog and what it started") {
     }
     CHECK_FALSE(runs(shell));
     CHECK(wait_until([&] { return !runs(sleeper); }));
+}
+
+TEST_CASE("a path keeps every byte of its name, a line break at its end too") {
+    const Desktop desktop;
+    const auto answer = desktop.ask("printf '/tmp/ two\\nlines \\351\\n\\n'");
+    REQUIRE(answer);
+    CHECK(answer->outcome == FileOutcome::chosen);
+    CHECK(answer->path == "/tmp/ two\nlines \xe9\n");
+}
+
+TEST_CASE("a long path that comes in two pieces arrives whole, and only when the dialog has ended") {
+    const Desktop desktop;
+    const std::string first = "/tmp/" + std::string(5000, 'a'), second = std::string(5000, 'b') + ".txt";
+    desktop.install("zenity", "printf '%s' '" + first +
+                                  "'\necho > \"$here/half\"\nwhile [ ! -e \"$here/go\" ]; do /bin/sleep "
+                                  "0.01; done\nprintf '%s\\n' '" +
+                                  second + "'");
+    FileDialog dialog;
+    REQUIRE(dialog.open({}));
+    REQUIRE(wait_until([&] { return !desktop.lines("half").empty(); }));
+    for (int frame = 0; frame < 5; ++frame)
+        CHECK_FALSE(dialog.poll());
+    std::ofstream(desktop.folder.path / "go") << "go";
+    const auto answer = wait_for_answer(dialog);
+    REQUIRE(answer);
+    CHECK(answer->outcome == FileOutcome::chosen);
+    CHECK(answer->path == first + second);
+}
+
+TEST_CASE("a dialog that closes its output early is still open until it ends") {
+    const Desktop desktop;
+    desktop.install("zenity", "exec >&-\n: > \"$here/closed\"\nwhile [ ! -e \"$here/go\" ]; do /bin/sleep "
+                              "0.01; done\nexit 1");
+    FileDialog dialog;
+    REQUIRE(dialog.open({}));
+    REQUIRE(wait_until([&] { return std::filesystem::exists(desktop.folder.path / "closed"); }));
+    CHECK_FALSE(dialog.poll());
+    CHECK_FALSE(dialog.open({}));
+    std::ofstream(desktop.folder.path / "go") << "go";
+    const auto answer = wait_for_answer(dialog);
+    REQUIRE(answer);
+    CHECK(answer->outcome == FileOutcome::cancelled);
+}
+
+TEST_CASE("what the dialog's program warns about is no part of the path") {
+    const auto answer = Desktop{}.ask("echo 'Gtk-WARNING: no theme' >&2\necho /tmp/x\necho 'late' >&2");
+    REQUIRE(answer);
+    CHECK(answer->outcome == FileOutcome::chosen);
+    CHECK(answer->path == "/tmp/x");
+}
+
+TEST_CASE("each answer stands alone, whatever the dialog before it wrote") {
+    const Desktop desktop;
+    desktop.install("zenity", "echo /tmp/old\nexit 1");
+    FileDialog dialog;
+    REQUIRE(dialog.open({}));
+    const auto cancelled = wait_for_answer(dialog);
+    REQUIRE(cancelled);
+    CHECK(cancelled->outcome == FileOutcome::cancelled);
+    CHECK(cancelled->path.empty());
+    desktop.install("zenity", "echo /tmp/new");
+    REQUIRE(dialog.open({}));
+    const auto chosen = wait_for_answer(dialog);
+    REQUIRE(chosen);
+    CHECK(chosen->outcome == FileOutcome::chosen);
+    CHECK(chosen->path == "/tmp/new");
+    desktop.install("zenity", "exit 0");
+    REQUIRE(dialog.open({}));
+    const auto failed = wait_for_answer(dialog);
+    REQUIRE(failed);
+    CHECK(failed->outcome == FileOutcome::failed);
+    CHECK(failed->path.empty());
+}
+
+TEST_CASE("dialogs leave no open file and no ended process behind, however they end") {
+    const Desktop desktop;
+    const auto open_files = [] {
+        const std::filesystem::directory_iterator files("/proc/self/fd");
+        return std::distance(begin(files), end(files));
+    };
+    const auto before = open_files();
+    for (const char *script : {"echo /tmp/x", "exit 1", "exit 5", "kill -9 $$"}) {
+        CAPTURE(script);
+        CHECK(desktop.ask(script));
+        CHECK(open_files() == before);
+    }
+    desktop.install("zenity", "echo /tmp/x\necho $$ > \"$here/started\"");
+    pid_t unread{};
+    {
+        FileDialog dialog;
+        REQUIRE(dialog.open({}));
+        REQUIRE(wait_until(
+            [&] { return static_cast<bool>(std::ifstream(desktop.folder.path / "started") >> unread); }));
+        REQUIRE(wait_until([&] { return !runs(unread); }));
+    }
+    CHECK(open_files() == before);
+    {
+        FileDialog dialog;
+        std::filesystem::remove(desktop.folder.path / "zenity");
+        REQUIRE(dialog.open({}));
+    }
+    CHECK(open_files() == before);
+    errno = 0;
+    CHECK(::waitpid(-1, nullptr, WNOHANG) == -1);
+    CHECK(errno == ECHILD);
+}
+
+TEST_CASE("the program comes from the first full path that can run, never from the working folder") {
+    const Desktop desktop;
+    const Folder working{"file_dialog_working"}, blocked{"file_dialog_blocked"};
+    std::ofstream(blocked.path / "zenity") << "no program";
+    const auto script = working.path / "zenity";
+    std::ofstream(script) << "#!/bin/sh\necho /tmp/planted\n";
+    std::filesystem::permissions(script, std::filesystem::perms::owner_all);
+    const struct WorkingDirectory {
+        std::filesystem::path before = std::filesystem::current_path();
+        ~WorkingDirectory() { std::filesystem::current_path(before); }
+    } restored;
+    std::filesystem::current_path(working.path);
+    for (const char *relative : {".", ":", "./:", "../"}) {
+        CAPTURE(relative);
+        const Variable path{"PATH", relative};
+        const FileDialog dialog;
+        CHECK_FALSE(dialog.available());
+    }
+    const Variable path{"PATH", ".::" + blocked.path.string() + ":" + desktop.folder.path.string()};
+    const auto answer = desktop.ask("echo /tmp/right");
+    REQUIRE(answer);
+    CHECK(answer->path == "/tmp/right");
 }
 
 #elif defined(_WIN32)

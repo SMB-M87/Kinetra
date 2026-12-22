@@ -343,6 +343,49 @@ TEST_CASE("a file dialog that breaks answers failed and is logged") {
     CHECK(records.records().front().category == "runtime.file_dialog");
 }
 
+TEST_CASE("a cancelled file dialog answers one frame, beside its other events, and is no failure") {
+    const DialogDesktop desktop("exit 1\n");
+    Log log(LogLevel::warn);
+    auto &records = log.add_sink<RingLogSink>(8);
+    Runtime runtime("Kinetra file dialog test", 320, 240, &log);
+    REQUIRE(runtime.open_file({}));
+    int answers = 0;
+    for (int frame = 0; frame < 3000 && answers == 0; ++frame) {
+        SDL_Event wheel{};
+        wheel.type = SDL_MOUSEWHEEL;
+        wheel.wheel.y = 1;
+        wheel.wheel.preciseY = 1;
+        REQUIRE(SDL_PushEvent(&wheel) == 1);
+        CHECK(runtime.poll());
+        CHECK(runtime.input().wheel == 1);
+        answers += runtime.input().file.has_value();
+        std::this_thread::sleep_for(std::chrono::milliseconds{5});
+    }
+    REQUIRE(answers == 1);
+    CHECK(runtime.input().file->outcome == FileOutcome::cancelled);
+    CHECK(records.records().empty());
+    runtime.poll();
+    CHECK_FALSE(runtime.input().file);
+    CHECK_MESSAGE(runtime.open_file({}), "after its answer the next dialog may open");
+}
+
+TEST_CASE("closing the Runtime while its file dialog is open ends the dialog's program") {
+    const DialogDesktop desktop("trap '' TERM HUP\necho $$ > \"$here/started\"\nexec /bin/sleep 60\n");
+    long program = 0;
+    {
+        Runtime runtime("Kinetra file dialog test", 320, 240);
+        REQUIRE(runtime.open_file({}));
+        for (int frame = 0; frame < 3000 && program == 0; ++frame) {
+            CHECK(runtime.poll());
+            std::ifstream(desktop.folder / "started") >> program;
+            std::this_thread::sleep_for(std::chrono::milliseconds{5});
+        }
+        REQUIRE(program > 0);
+        CHECK(std::filesystem::exists("/proc/" + std::to_string(program)));
+    }
+    CHECK_FALSE(std::filesystem::exists("/proc/" + std::to_string(program)));
+}
+
 TEST_CASE("without a dialog open_file() refuses, and still names a wrong filter") {
     DialogDesktop desktop("exit 1\n");
     desktop.set("PATH", "");
