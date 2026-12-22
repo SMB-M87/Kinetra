@@ -432,3 +432,332 @@ TEST_CASE("a mural that cannot be drawn is refused before anything is") {
     refused([](Mural &bad) { bad.image_corner = {0.5f, 0}; });
     refused([](Mural &bad) { bad.image_corner = {nan, 0}; });
 }
+
+namespace {
+constexpr Color paint{0.3f, 0.4f, 0.65f};
+
+std::array<double, 3> mean_light(const Picture &picture) {
+    std::array<double, 3> sum{};
+    for (std::size_t i = 0; i < picture.size(); ++i)
+        if (i % 4 != 3)
+            sum[i % 4] += to_linear(static_cast<float>(picture[i]) / 255);
+    for (double &channel : sum)
+        channel /= width * height;
+    return sum;
+}
+
+std::shared_ptr<const RgbaImage> one_color(Color color) {
+    std::vector<std::uint8_t> pixel;
+    for (const float channel : {color.r, color.g, color.b, color.a})
+        pixel.push_back(static_cast<std::uint8_t>(std::lround(channel * 255)));
+    return std::make_shared<const RgbaImage>(1, 1, pixel);
+}
+
+LitScene day_from_above() {
+    LitScene scene = clear_day();
+    scene.light.toward_sun = {0, 0, 1};
+    return scene;
+}
+
+PFNGLTEXIMAGE2DPROC sending_tex_image;
+GLuint mural_texture;
+void APIENTRY noted_tex_image(GLenum target, GLint level, GLint format, GLsizei across, GLsizei up,
+                              GLint border, GLenum layout, GLenum type, const void *data) {
+    if (format == GL_SRGB8_ALPHA8) {
+        GLint bound;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+        mural_texture = static_cast<GLuint>(bound);
+    }
+    sending_tex_image(target, level, format, across, up, border, layout, type, data);
+}
+}
+
+TEST_CASE("a still piece and a moving one in the same place show the same material and mural") {
+    Stage stage;
+    LitScene still = clear_day();
+    still.shadows = {0, 0};
+    still.murals = four_colors();
+    const EyeView view = eye_at({0.6f, -2.5f, 2.2f}, {0, 0, 1});
+    const auto cube = block({-1, -1, 0}, {1, 1, 1.5f});
+    const auto compare = [&](Material material, Pose pose) {
+        CAPTURE(static_cast<int>(material));
+        still.fixed = {{cube, {paint, material, Mural{{0, -1, 0.8f}, {0.8f, 0, 0}, {0, 0, 0.8f}}}, pose}};
+        LitScene moving = still;
+        moving.moving.swap(moving.fixed);
+        CHECK(pixels_apart(stage.picture(still, view), stage.picture(moving, view)) < seam);
+    };
+    for (const Material material : patterned_materials)
+        compare(material, {});
+    const Quaternion turn = rotation_about(normalized(Vec3{0.3f, 0.2f, 1}), 0.5f);
+    compare(Material::plain, {{0.2f, 0.1f, 0.3f}, turn});
+    compare(Material::plain, {{0.2f, 0.1f, 0.3f}, {2 * turn.w, 2 * turn.x, 2 * turn.y, 2 * turn.z}});
+}
+
+TEST_CASE("a moving piece that turns takes its pattern along, metal included") {
+    Stage stage;
+    for (const Material material : patterned_materials) {
+        CAPTURE(static_cast<int>(material));
+        LitScene scene = day_from_above();
+        scene.shadows = {0, 0};
+        scene.moving = {{block({-1, -1, 0}, {1, 1, 1}), made_of(material)}};
+        const Picture before = stage.picture(scene, eye_at({0, -1.5f, 2.6f}, {0, 0, 1}));
+        scene.moving[0].pose.rotation = rotation_about({0, 0, 1}, quarter);
+        CHECK(pixels_apart(before, stage.picture(scene, eye_at({1.5f, 0, 2.6f}, {0, 0, 1}))) < seam);
+    }
+}
+
+TEST_CASE("a painted material gives off the light of its paint on average, near and far") {
+    Stage stage;
+    for (const Material material : patterned_materials) {
+        if (material == Material::metal)
+            continue;
+        for (const float up : {0.5f, 14.f, 300.f}) {
+            CAPTURE(static_cast<int>(material));
+            CAPTURE(up);
+            const int places = up < 1 ? 16 : 2;
+            std::array<double, 3> patterned{}, plain{};
+            for (int i = 0; i < places; ++i) {
+                const Vec3 below{-45.f + 7.3f * static_cast<float>(i % 4),
+                                 31.f - 6.1f * static_cast<float>(i), 0};
+                LitScene scene = day_from_above();
+                scene.fixed = {floor_of(material)};
+                scene.fixed[0].surface.color = paint;
+                const EyeView view = eye_at(below + Vec3{0, -0.01f, up}, below);
+                const auto seen = mean_light(stage.picture(scene, view));
+                scene.fixed[0].surface.material = Material::plain;
+                const auto bare = mean_light(stage.picture(scene, view));
+                for (std::size_t channel = 0; channel < 3; ++channel) {
+                    patterned[channel] += seen[channel];
+                    plain[channel] += bare[channel];
+                }
+            }
+            for (std::size_t channel = 0; channel < 3; ++channel) {
+                CAPTURE(channel);
+                CHECK(std::abs(patterned[channel] / plain[channel] - 1) < 0.06);
+            }
+        }
+    }
+}
+
+TEST_CASE("a half-clear mural mixes its light with that of the surface") {
+    Stage stage;
+    LitScene scene = clear_day();
+    scene.murals = one_color({1, 0, 0, 0.5f});
+    const EyeView view = eye_at({0, -1, 2}, {0, 0, 0});
+    const auto slab = block({-9, -9, -1}, {9, 9, 0});
+    scene.fixed = {{slab, {{0, 0, 1}, Material::plain, Mural{{}, {12, 0, 0}, {0, 12, 0}}}}};
+    const Picture mixed = stage.picture(scene, view);
+    constexpr float share = 128.f / 255;
+    LitScene expected = clear_day();
+    expected.fixed = {{slab, {{from_linear(share), 0, from_linear(1 - share)}}}};
+    CHECK(most_apart(mixed, stage.picture(expected, view)) <= 3);
+}
+
+TEST_CASE("the depth of a mural decides whether a face further back gets it too") {
+    Stage stage;
+    Mesh steps = box_mesh();
+    const std::size_t corners = steps.vertices.size(), sides = steps.indices.size();
+    for (std::size_t i = 0; i < corners; ++i) {
+        MeshVertex behind = steps.vertices[i];
+        behind.position.x += 2;
+        behind.position.y += 1;
+        steps.vertices.push_back(behind);
+    }
+    for (std::size_t i = 0; i < sides; ++i)
+        steps.indices.push_back(static_cast<std::uint16_t>(steps.indices[i] + corners));
+    const auto mesh = lit(std::move(steps));
+    LitScene scene = clear_day();
+    scene.shadows = {0, 0};
+    scene.murals = one_color(red);
+    const EyeView front = eye_at({1, -8, 0.5f}, {1, 0, 0.5f});
+    const auto painted_red = [&](float depth, Vec3 point, bool moves) {
+        const Surface surface = painted({{1, -1, 0.5f}, {6, 0, 0}, {0, 0, 2}, depth});
+        scene.fixed.clear();
+        scene.moving.clear();
+        (moves ? scene.moving : scene.fixed).push_back({mesh, surface});
+        stage.picture(scene, front);
+        const Rgba seen = stage.at(front, point);
+        return seen[0] > 2 * seen[1];
+    };
+    const Vec3 near{0, -1, 0.5f}, far{2, 0, 0.5f};
+    for (const bool moves : {false, true}) {
+        CAPTURE(moves);
+        CHECK(painted_red(0.9f, near, moves));
+        CHECK_FALSE(painted_red(0.9f, far, moves));
+        CHECK(painted_red(1.1f, far, moves));
+    }
+}
+
+TEST_CASE("two scenes in one frame each use their own image and their own grain") {
+    Stage stage;
+    LitScene first = clear_day(), second = clear_day();
+    const auto slab = block({-9, -9, -1}, {9, 9, 0});
+    first.murals = one_color(red);
+    first.fixed = {{slab, painted({{}, {4, 0, 0}, {0, 4, 0}})}};
+    second.murals = one_color(green);
+    second.fixed = {{slab, {grey, Material::sand, Mural{{}, {3, 0, 0}, {0, 3, 0}}}}};
+    second.fine_grain = false;
+    const EyeView view = eye_at({0.4f, 0.3f, 0.4f}, {0.4f, 0.5f, 0});
+    const auto both = [&](const LitScene &below, const LitScene &above) {
+        stage.runtime.begin({0, 0, 0});
+        stage.runtime.draw(below, stage.eye(view));
+        stage.runtime.draw(above, stage.eye(view));
+        stage.runtime.end();
+        return stage.runtime.reader().frame().rgba;
+    };
+    const Vec3 middle{0.4f, 0.5f, 0};
+    const Picture first_alone = stage.picture(first, view);
+    const Rgba on_first = stage.at(view, middle);
+    CHECK(on_first[0] > 2 * on_first[1]);
+    const Picture alone = stage.picture(second, view);
+    const Rgba on_second = stage.at(view, middle);
+    CHECK(on_second[1] > 2 * on_second[0]);
+    CHECK(both(first, second) == alone);
+    CHECK(both(second, first) == first_alone);
+    LitScene fine = second;
+    fine.fine_grain = true;
+    CHECK(pixels_apart(alone, stage.picture(fine, view)) > width * height / 20);
+    CHECK(stage.picture(second, view) == alone);
+}
+
+TEST_CASE("a part of the image at any place keeps its neighbours out as the mural gets small") {
+    Stage stage;
+    constexpr int side = 96, third = side / 3;
+    std::vector<std::uint8_t> pixels;
+    for (int i = 0; i < side * side; ++i) {
+        const bool middle = i % side / third == 1 && i / side / third == 1;
+        for (const int channel : {middle ? 0 : 255, middle ? 255 : 0, 0, 255})
+            pixels.push_back(static_cast<std::uint8_t>(channel));
+    }
+    LitScene scene = clear_day();
+    scene.murals = std::make_shared<const RgbaImage>(side, side, pixels);
+    const auto wall = block({-4, 0, 0}, {4, 1, 8});
+    constexpr float share = 1.f / 3;
+    const Mural middle{{0, 0, 4}, {8, 0, 0}, {0, 0, 8}, 0.5f, {share, share}, {share, share}};
+    scene.fixed = {{wall, {{0, 1, 0}, Material::plain, middle}}};
+    LitScene plain = scene;
+    plain.fixed = {{wall, {{0, 1, 0}}}};
+    for (const float away : {10.f, 40.f, 120.f, 240.f}) {
+        CAPTURE(away);
+        const EyeView view = eye_at({0, -away, 4}, {0, 0, 4});
+        stage.picture(plain, view);
+        const Rgba expected = stage.at(view, {0, 0, 4});
+        const Picture pure = stage.runtime.reader().frame().rgba, seen = stage.picture(scene, view);
+        CHECK(apart(stage.at(view, {0, 0, 4}), expected) <= 4);
+        CHECK(most_apart(seen, pure) <= 24);
+    }
+}
+
+TEST_CASE("a mural of thin stripes does not flicker far away as the eye glides") {
+    Stage stage;
+    constexpr int side = 256;
+    std::vector<std::uint8_t> pixels;
+    for (int i = 0; i < side * side; ++i)
+        for (const int channel : {i % 2 * 255, i % 2 * 255, i % 2 * 255, 255})
+            pixels.push_back(static_cast<std::uint8_t>(channel));
+    LitScene scene = clear_day();
+    scene.murals = std::make_shared<const RgbaImage>(side, side, pixels);
+    scene.fixed = {{block({-60, -60, -1}, {60, 60, 0}), painted({{}, {120, 0, 0}, {0, 120, 0}})}};
+    const Picture before = stage.picture(scene, eye_at({0, -1, 400}, {0, 0, 0}));
+    for (const float glide : {0.11f, 0.23f, 0.47f}) {
+        const Picture after = stage.picture(scene, eye_at({glide, -1, 400}, {glide, 0, 0}));
+        int most = 0;
+        for (int y = height / 2 - 20; y < height / 2 + 20; ++y)
+            for (int x = 4 * (width / 2 - 20); x < 4 * (width / 2 + 20); ++x) {
+                const auto at = static_cast<std::size_t>(4 * y * width + x);
+                most = std::max(most, std::abs(int(before[at]) - int(after[at])));
+            }
+        CHECK(most <= 4);
+    }
+}
+
+TEST_CASE("a material in shadow gets the light of a day without sun, and the glint on metal goes out") {
+    Stage stage;
+    for (const Material material : patterned_materials) {
+        CAPTURE(static_cast<int>(material));
+        LitScene scene = clear_day();
+        scene.light.toward_sun = normalized(Vec3{0, 1, 1});
+        scene.fixed = {{block({-9, -9, -1}, {9, 9, 0}), made_of(material)}};
+        const EyeView view = eye_at({0, -2, 2}, {0, 0, 0});
+        stage.picture(scene, view);
+        const Rgba sunny = stage.at(view, {0, 0, 0});
+        scene.moving = {{block({-1.5f, 2.5f, 3}, {1.5f, 5.5f, 4}), {grey}}};
+        stage.picture(scene, view);
+        const Rgba shaded = stage.at(view, {0, 0, 0});
+        scene.light.sun_strength = 0;
+        stage.picture(scene, view);
+        if (material == Material::metal)
+            CHECK(sunny[2] > shaded[2] + 25);
+        else
+            CHECK(apart(shaded, stage.at(view, {0, 0, 0})) <= 2);
+        CHECK(sunny[1] > shaded[1] + 15);
+    }
+}
+
+TEST_CASE("a mural on a see-through piece is as see-through as the piece") {
+    Stage stage;
+    LitScene scene = clear_day();
+    scene.murals = one_color({1, 0, 0});
+    scene.fixed = {{block({-9, 2, -9}, {9, 3, 9}), {green}}};
+    const auto pane = block({-1, -1, 0}, {1, -0.9f, 2});
+    const EyeView front = eye_at({0, -5, 1}, {0, 0, 1});
+    scene.moving = {
+        {pane, {{0.2f, 0.2f, 1, 0.5f}, Material::plain, Mural{{0, -1, 1}, {4, 0, 0}, {0, 0, 4}}}}};
+    const Picture with_mural = stage.picture(scene, front);
+    scene.moving = {{pane, {{1, 0, 0, 0.5f}}}};
+    CHECK(pixels_apart(with_mural, stage.picture(scene, front)) < seam);
+}
+
+TEST_CASE("the image of the murals leaves the graphics card with its last owner, not before") {
+    Stage stage;
+    const EyeView front = eye_at({0, -5, 1}, {0, 0, 1});
+    LitScene scene = clear_day();
+    scene.murals = four_colors();
+    scene.fixed = {{block({-1, -1, 0}, {1, 1, 2}), painted({{0, -1, 1}, {2, 0, 0}, {0, 0, 2}})}};
+    sending_tex_image = glad_glTexImage2D;
+    glad_glTexImage2D = noted_tex_image;
+    stage.picture(scene, front);
+    glad_glTexImage2D = sending_tex_image;
+    const GLuint sent = mural_texture;
+    LitScene empty = clear_day();
+    stage.picture(empty, front);
+    stage.picture(empty, front);
+    CHECK(glIsTexture(sent) == GL_TRUE);
+    scene = {};
+    stage.picture(empty, front);
+    CHECK(glIsTexture(sent) == GL_FALSE);
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("a refused surface of a moving piece leaves the next picture as it was") {
+    Stage stage;
+    const EyeView front = eye_at({0, -5, 1}, {0, 0, 1});
+    LitScene scene = clear_day();
+    scene.murals = four_colors();
+    const Mural good{{0, -1, 1}, {1, 0, 0}, {0, 0, 1}, 0.5f, {0.9f, 0.7f}, {0.1f, 0.3f}};
+    scene.moving = {{block({-1, -1, 0}, {1, 1, 2}), painted(good)}};
+    const Picture before = stage.picture(scene, front);
+    const auto refused = [&](auto change) {
+        LitScene bad = scene;
+        change(bad);
+        CHECK_THROWS_AS(stage.picture(bad, front), std::invalid_argument);
+        stage.runtime.end();
+        CHECK(stage.picture(scene, front) == before);
+    };
+    constexpr float endless = std::numeric_limits<float>::infinity();
+    refused([](LitScene &bad) { bad.murals.reset(); });
+    refused([](LitScene &bad) { bad.moving[0].surface.material = static_cast<Material>(7); });
+    refused([](LitScene &bad) { bad.moving[0].surface.material = static_cast<Material>(-1); });
+    refused([](LitScene &bad) { bad.moving[0].surface.mural->depth = endless; });
+    refused([](LitScene &bad) { bad.moving[0].surface.mural->depth = -1; });
+    refused([](LitScene &bad) { bad.moving[0].surface.mural->up = {0, 0, endless}; });
+    refused([](LitScene &bad) { bad.moving[0].surface.mural->up = {0.1f, 0, 1}; });
+    refused([](LitScene &bad) { bad.moving[0].surface.mural->image_corner = {-0.1f, 0}; });
+    refused([](LitScene &bad) { bad.moving[0].surface.mural->image_size = {-0.1f, 0.1f}; });
+    refused([](LitScene &bad) {
+        GLint most;
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, &most);
+        const std::vector<std::uint8_t> row(static_cast<std::size_t>(most + 1) * 4);
+        bad.murals = std::make_shared<const RgbaImage>(most + 1, 1, row);
+    });
+}
