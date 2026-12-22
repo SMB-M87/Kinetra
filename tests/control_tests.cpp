@@ -36,6 +36,7 @@
 #include <ws2tcpip.h>
 #else
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -297,6 +298,19 @@ TEST_CASE("the interpreter scripts input, sets log levels, logs commands and qui
     CHECK(frame.dropped == std::vector<std::string>{"/tmp/my run.txt"});
     CHECK(run.input.next_frame().dropped.empty());
     CHECK(answer(control, "input drop").find("usage: input drop <path>") != std::string::npos);
+    CHECK(answer(control, "input choose-file /tmp/my run.txt") ==
+          R"({"ok":true,"tick":0,"command":"input","event":"choose-file /tmp/my run.txt"})");
+    CHECK(answer(control, "input cancel-file").find("already has") != std::string::npos);
+    CHECK(run.input.next_frame().file->path == "/tmp/my run.txt");
+    answer(control, "input cancel-file");
+    CHECK(run.input.next_frame().file->outcome == kinetra::FileOutcome::cancelled);
+    answer(control, "input fail-file no program");
+    CHECK(run.input.next_frame().file->reason == "no program");
+    CHECK_FALSE(run.input.next_frame().file);
+    CHECK(answer(control, "input choose-file").find("usage: input choose-file <path>") != std::string::npos);
+    CHECK(answer(control, "input fail-file").find("usage: input fail-file <reason>") != std::string::npos);
+    CHECK(answer(control, "input cancel-file now").find(R"("ok":false)") != std::string::npos);
+    CHECK_MESSAGE(!run.input.next_frame().file, "a refused event leaves the frame without an answer");
     CHECK(frame.hit(kinetra::Key::space));
     CHECK_FALSE(frame.down(kinetra::Key::space));
     CHECK(frame.mouse.y == doctest::Approx(20.5));
@@ -789,6 +803,27 @@ TEST_CASE("the socket carries the commands and answers of a run on 127.0.0.1") {
     CHECK(next.line(serve) == R"({"ok":true,"tick":2,"command":"quit"})");
     CHECK(run.quit);
 }
+
+#if !defined(_WIN32)
+TEST_CASE("a program the application starts inherits neither the port nor its client") {
+    kinetra::ControlSocket socket(0);
+    const Client client(socket.port());
+    for (int frame = 0; frame < 200 && !socket.connected(); ++frame)
+        CHECK(socket.receive(std::chrono::milliseconds{10}).empty());
+    REQUIRE(socket.connected());
+    int found = 0;
+    for (int handle = 0; handle < 256; ++handle) {
+        sockaddr_in address{};
+        socklen_t length = sizeof address;
+        if (::getsockname(handle, reinterpret_cast<sockaddr *>(&address), &length) != 0 ||
+            address.sin_family != AF_INET || ntohs(address.sin_port) != socket.port())
+            continue;
+        ++found;
+        CHECK((::fcntl(handle, F_GETFD) & FD_CLOEXEC) != 0);
+    }
+    CHECK_MESSAGE(found == 2, "the listener and the accepted client");
+}
+#endif
 
 TEST_CASE("a port in use is refused with a reason") {
     kinetra::ControlSocket first(0);

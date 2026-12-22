@@ -69,7 +69,7 @@ void close_handle(Handle handle) {
 bool would_block() {
     return WSAGetLastError() == WSAEWOULDBLOCK;
 }
-bool set_nonblocking(Handle handle) {
+bool prepare(Handle handle) {
     u_long on = 1;
     return ioctlsocket(handle, static_cast<long>(FIONBIO), &on) == 0;
 }
@@ -82,9 +82,10 @@ void close_handle(Handle handle) {
 bool would_block() {
     return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
 }
-bool set_nonblocking(Handle handle) {
+bool prepare(Handle handle) {
     const int flags = ::fcntl(handle, F_GETFL, 0);
-    return flags >= 0 && ::fcntl(handle, F_SETFL, flags | O_NONBLOCK) == 0;
+    return flags >= 0 && ::fcntl(handle, F_SETFL, flags | O_NONBLOCK) == 0 &&
+           ::fcntl(handle, F_SETFD, FD_CLOEXEC) == 0;
 }
 #endif
 
@@ -158,7 +159,7 @@ struct ControlSocket::State {
         const Handle handle = ::accept(listener, nullptr, nullptr);
         if (handle == no_socket)
             return;
-        if (!set_nonblocking(handle)) {
+        if (!prepare(handle)) {
             close_handle(handle);
             return;
         }
@@ -209,8 +210,8 @@ ControlSocket::ControlSocket(std::uint16_t port) : state_(std::make_unique<State
         state.fail("the port is in use or not allowed");
     if (::listen(state.listener, 1) != 0)
         state.fail("cannot listen");
-    if (!set_nonblocking(state.listener))
-        state.fail("cannot stop blocking");
+    if (!prepare(state.listener))
+        state.fail("cannot set up the socket");
     sockaddr_in bound{};
     socklen_t length = sizeof bound;
     if (::getsockname(state.listener, reinterpret_cast<sockaddr *>(&bound), &length) != 0)
