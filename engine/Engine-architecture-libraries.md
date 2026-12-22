@@ -65,7 +65,7 @@ Not everything needs a library. Many small tools are a header you include and no
 
 **What a game and its screen both talk about**, in `include/kinetra/view/`. The camera (`Camera2D`), the keys and the mouse (`input.h`), the rows of the debug menu, and the measuring of frame times live here. None of them opens a window, so a test can move a camera or press a pretend key (`SyntheticInput`) without a screen.
 
-Some panels in `include/kinetra/runtime/`, such as the help panel, are headers as well, but those draw, so they do need Runtime.
+Some panels in `include/kinetra/runtime/`, such as the frame time graph, are headers as well, but those draw, so they do need Runtime.
 
 One header crosses the gap. `body_view.h` belongs to Runtime but draws a body of the simulation; if you use it, link both libraries.
 

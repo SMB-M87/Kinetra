@@ -7,7 +7,6 @@ Every game built on Kinetra starts from the same menu, has the same settings pan
 - [From the menu into a game and back](#from-the-menu-into-a-game-and-back)
 - [Panels over a game](#panels-over-a-game)
 - [Who owns what](#who-owns-what)
-- [The help panel](#the-help-panel)
 - [In the look of the game](#in-the-look-of-the-game)
 - [A frame of a game with everything in it](#a-frame-of-a-game-with-everything-in-it)
 - [Tests](#tests)
@@ -43,7 +42,6 @@ These panels lie on top of the picture and are called *overlays*:
 - **The [settings panel](Engine-launcher-overlays-settings)** holds switches, sliders and help. The game stands still behind it. The small buttons at the top left and the shortcuts are explained [separately](Engine-launcher-overlays-toolbar).
 - **The [debug menu](Engine-launcher-overlays-debug-menu)** changes numbers and methods while the game runs. Its rows can also be [changed by a program](Engine-launcher-overlays-steering), and it switches [layers](Engine-launcher-overlays-layers) that draw speeds, routes and shapes over the picture.
 - **The [inspector](Engine-launcher-overlays-inspector)** shows what is going on inside one selected agent.
-- **The help panel** is a short list of keys, below.
 
 Numbers, messages and errors over the picture have [a page of their own](Engine-ui-messages).
 
@@ -57,10 +55,6 @@ Two habits prevent most mistakes:
 
 - **Update before you play.** Call the overlays' `update` first in each frame. If one says that it took the input, the game skips it. Otherwise a click on RESUME also fires a shot.
 - **Draw last.** The menu draws a whole frame itself. Every other overlay draws inside the frame that you began, so call it after the world.
-
-## The help panel
-
-The simplest overlay: a list of lines, such as the keys of the game, at the top left. The H key folds it to a single line, `H: SHOW CONTROLS`. `HelpOverlay` ([help_view.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/help_view.h)) keeps whether it is unfolded, and `HelpStyle` its size, place and colors. It never takes input. H only folds it, so every other key keeps working in the game.
 
 ## In the look of the game
 

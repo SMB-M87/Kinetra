@@ -8,7 +8,6 @@ A widget is one control on the screen: a button, a slider, a list. Kinetra has a
 - [Choosing and setting](#choosing-and-setting)
 - [Typing text](#typing-text)
 - [Explaining and showing](#explaining-and-showing)
-- [Time controls](#time-controls)
 - [Minimap](#minimap)
 - [Testing a screen of widgets](#testing-a-screen-of-widgets)
 
@@ -47,10 +46,6 @@ A field holds 64 characters unless you set another maximum. Accented letters cou
 **`named_bar`** shows a share of a maximum, with its name, value and unit. The bar slides to a new value if you [advance the state](Engine-ui-frame#what-lasts-longer-than-a-frame), but the number always shows the truth at once.
 
 **`tag`** puts a word above an object in the world. Its size stays the same on the screen however far the camera is out, so it stays readable. In a tilted view it can stand [above a solid](Engine-ui-camera-views-drawing#names-above-a-solid).
-
-## Time controls
-
-Three buttons hold the time of a run: pause or play, one step, and slow motion. `time_controls` in [time_controls.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/ui/time_controls.h) draws them in any rectangle and applies a press to your [`TimeControl`](Engine-runtime-time-control). It returns the button that was pressed. The keys for the same actions are your own to choose. In a rectangle that is too narrow, buttons are cut off from the right.
 
 ## Minimap
 

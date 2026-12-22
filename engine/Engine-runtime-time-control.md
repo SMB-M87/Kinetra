@@ -14,7 +14,7 @@ You see something odd in a simulation. You want to hold it, go forward one step 
 
 ## Holding time
 
-A `TimeControl` ([time_control.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/time_control.h)) sits beside the application's [clock](Engine-runtime-clocks). The keys, the [buttons](Engine-ui-widgets#time-controls) and a program that steers from outside all change this one object. In every frame its answers go to the clock:
+A `TimeControl` ([time_control.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/time_control.h)) sits beside the application's [clock](Engine-runtime-clocks). The keys, any buttons the application draws, and a program that steers from outside all change this one object. In every frame its answers go to the clock:
 
 ```cpp
 clock.follow_rate(time.rate(base_rate));
