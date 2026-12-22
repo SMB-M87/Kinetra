@@ -22,7 +22,7 @@ The question is what you hold on to: a point of the floor, or the place of the e
 
 A map, a board or a city is about the floor. There the [`SceneCamera`](Engine-ui-camera-views#three-ways-to-look) fits: you say which point of the floor is in the middle and how far you are zoomed in. It always looks down at the floor, so every pixel in the window has a point of the floor under it. It cannot look level.
 
-In a world you stand in, the eye itself has a place, and there may be no floor in sight. That is the `EyeCamera` ([eye_camera.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/eye_camera.h)). It has no zoom and no `ground(pixel)`. A [scene of the runtime](Engine-ui-camera-views-drawing#a-scene) takes a `SceneView` and not this camera; what draws with it uses its `matrix()`.
+In a world you stand in, the eye itself has a place, and there may be no floor in sight. That is the `EyeCamera` ([eye_camera.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/eye_camera.h)). It has no zoom and no `ground(pixel)`. A [scene of solids](Engine-ui-camera-views-drawing#a-scene) does not take it; a [lit scene](Engine-ui-camera-views-lit) does.
 
 ## Looking from a place
 
