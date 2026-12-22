@@ -4,6 +4,7 @@
 #include <kinetra/runtime/solids.h>
 #include <kinetra/simulation/log.h>
 #include <kinetra/view/mesh.h>
+#include <kinetra/view/view_switch.h>
 
 #include <doctest/doctest.h>
 
@@ -715,4 +716,250 @@ TEST_CASE("a thin line in a tilted view has no gaps") {
         CHECK(gaps(smooth) == 0);
         CHECK(smooth.ink() == doctest::Approx(hard.ink()).epsilon(0.1));
     }
+}
+
+TEST_CASE("a shape in the color of what is under it cannot be seen, its edges included") {
+    Stage stage;
+    Renderer &renderer = stage.runtime.renderer();
+    constexpr std::array<int, 3> levels{51, 153, 255};
+    const Color ground{0.2f, 0.6f, 1};
+    for (const SceneView &view : tilted_views)
+        for (const float alpha : {1.f, 0.5f}) {
+            CAPTURE(int(view.mode));
+            CAPTURE(view.turn);
+            CAPTURE(alpha);
+            const Color same{ground.r, ground.g, ground.b, alpha};
+            const Picture picture = stage.scene_frame(
+                view,
+                [&] {
+                    renderer.box({-2, 0}, {1.2f, 0.7f}, 0.3f, same);
+                    renderer.circle({2, 1}, 0.8f, same);
+                    renderer.line({-3, -2}, {3, 2}, 0.03f, same);
+                    stage.runtime.solids().box({0, 1}, {0.9f, 0.5f}, 0.5f, {0, 0}, same);
+                    stage.runtime.solids().circle({1, -1}, 0.7f, {1, 0}, same);
+                    const auto top = stage.runtime.raised(1);
+                    renderer.circle({1, -1}, 0.4f, same);
+                },
+                ground);
+            int seen = 0;
+            for (int y = 0; y < picture.height; ++y)
+                for (int x = 0; x < picture.width; ++x)
+                    for (int i = 0; i < 3; ++i)
+                        seen +=
+                            std::abs(picture.channel(x, y, i) - levels[static_cast<std::size_t>(i)]) > soft;
+            CHECK(seen == 0);
+        }
+}
+
+TEST_CASE("a plate covers as much of the window as the scene camera says") {
+    Stage stage;
+    for (const SceneView &view : tilted_views)
+        for (const float alpha : {1.f, 0.4f})
+            for (const Vec2 center : {Vec2{0, 0}, Vec2{0.31f, -0.17f}, Vec2{-1.13f, 0.58f}}) {
+                CAPTURE(int(view.mode));
+                CAPTURE(view.turn);
+                CAPTURE(alpha);
+                CAPTURE(center.x);
+                const SceneCamera eye{stage.runtime.camera, view};
+                const std::array corners{center + Vec2{-0.9f, -0.35f}, center + Vec2{0.8f, -0.6f},
+                                         center + Vec2{1, 0.4f}, center + Vec2{-0.7f, 0.55f}};
+                double area = 0;
+                for (std::size_t i = 0; i < corners.size(); ++i) {
+                    const Vec2 from = *eye.screen({corners[i].x, corners[i].y, 0});
+                    const Vec2 next = corners[(i + 1) % corners.size()];
+                    const Vec2 to = *eye.screen({next.x, next.y, 0});
+                    area += (double(from.x) * double(to.y) - double(to.x) * double(from.y)) / 2;
+                }
+                const Color shade{1, 1, 1, alpha};
+                const Picture floor =
+                    stage.scene_frame(view, [&] { stage.runtime.renderer().polygon(corners, shade); });
+                const Picture solid =
+                    stage.scene_frame(view, [&] { stage.runtime.solids().polygon(corners, {0, 0}, shade); });
+                const double expected = std::abs(area) * double(alpha);
+                CHECK(floor.ink() == doctest::Approx(expected).epsilon(0.01));
+                CHECK(solid.ink() == doctest::Approx(expected).epsilon(0.01));
+            }
+}
+
+TEST_CASE("a plate that moves a quarter of a pixel moves a quarter of a pixel in the picture") {
+    Stage stage;
+    const auto middle = [](const Picture &picture) {
+        double sum = 0, x_sum = 0, y_sum = 0;
+        for (int y = 0; y < picture.height; ++y)
+            for (int x = 0; x < picture.width; ++x) {
+                const double value = picture.channel(x, y, 0);
+                sum += value;
+                x_sum += value * x;
+                y_sum += value * y;
+            }
+        REQUIRE(sum > 0);
+        return std::pair{x_sum / sum, y_sum / sum};
+    };
+    for (const SceneView &view : {angled_view, perspective_view})
+        for (const Vec2 step : {Vec2{0.25f, 0}, Vec2{0, 0.25f}}) {
+            CAPTURE(int(view.mode));
+            CAPTURE(step.x);
+            const SceneCamera eye{stage.runtime.camera, view};
+            const auto place = [&](int steps) {
+                const Vec2 center = eye.ground(Vec2{160.06f, 120.06f} + step * float(steps));
+                return middle(stage.scene_frame(
+                    view, [&] { stage.runtime.solids().box(center, {0.8f, 0.6f}, 0, {0, 0}, white); }));
+            };
+            auto before = place(0);
+            for (int i = 1; i <= 8; ++i) {
+                CAPTURE(i);
+                const auto after = place(i);
+                CHECK(std::abs(after.first - before.first - double(step.x)) < 0.2);
+                CHECK(std::abs(after.second - before.second - double(step.y)) < 0.2);
+                before = after;
+            }
+        }
+}
+
+TEST_CASE("tiles that touch show nothing of what is behind their seams") {
+    Stage stage;
+    for (const SceneView &view : tilted_views)
+        for (const bool raised : {false, true}) {
+            CAPTURE(int(view.mode));
+            CAPTURE(view.turn);
+            CAPTURE(raised);
+            const Picture picture = stage.scene_frame(
+                view,
+                [&] {
+                    for (int row = -24; row <= 24; ++row)
+                        for (int column = -24; column <= 24; ++column) {
+                            const Vec2 center{float(column) * 0.5f, float(row) * 0.5f};
+                            const Color tile = (row + column) % 2 == 0 ? red : green;
+                            if (raised)
+                                stage.runtime.solids().box(center, {0.25f, 0.25f}, 0, {0, 0.5f}, tile);
+                            else
+                                stage.runtime.renderer().box(center, {0.25f, 0.25f}, 0, tile);
+                        }
+                },
+                blue);
+            const SceneCamera eye{stage.runtime.camera, view};
+            int behind = 0, mixed = 0, looked_at = 0;
+            for (int y = 0; y < picture.height; ++y)
+                for (int x = 0; x < picture.width; ++x) {
+                    const Vec2 floor = eye.ground({float(x), float(y)});
+                    if (std::abs(floor.x) > 11 || std::abs(floor.y) > 11)
+                        continue;
+                    ++looked_at;
+                    behind += picture.channel(x, y, 2) > 0;
+                    mixed += picture.channel(x, y, 0) > 0 && picture.channel(x, y, 1) > 0;
+                }
+            CHECK(looked_at > picture.width * picture.height / 2);
+            CHECK(behind == 0);
+            CHECK(mixed > 300);
+        }
+}
+
+TEST_CASE("a preview looks the same wherever it stands and whatever stands next to it") {
+    Stage stage;
+    Camera2D camera;
+    camera.viewport = {100, 80};
+    camera.pixels_per_unit = 14;
+    const auto preview = [&](Vec2 corner, const SceneView &view) {
+        stage.runtime.draw_into({corner, camera.viewport}, camera, [&] {
+            stage.runtime.begin({0.3f, 0.2f, 0.1f});
+            const auto scene = stage.runtime.scene(view);
+            stage.world();
+        });
+    };
+    for (const SceneView &view : tilted_views) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.turn);
+        const Picture alone = stage.frame([&] { preview({0, 0}, view); });
+        const std::array<std::pair<int, int>, 3> corners{std::pair{0, 0}, std::pair{201, 33},
+                                                         std::pair{101, 159}};
+        const Picture together = stage.frame([&] {
+            preview({110, 5}, turned(view, radians(50), 0));
+            for (const auto &[left, top] : corners)
+                preview({float(left), float(top)}, view);
+            preview({0, 90}, turned(view, radians(-50), 0));
+        });
+        for (const auto &[left, top] : corners) {
+            CAPTURE(left);
+            int different = 0;
+            for (int y = 0; y < 80; ++y)
+                for (int x = 0; x < 100; ++x)
+                    for (int i = 0; i < 3; ++i)
+                        different +=
+                            std::abs(together.channel(left + x, top + y, i) - alone.channel(x, y, i)) > soft;
+            CHECK(different == 0);
+        }
+    }
+}
+
+TEST_CASE("a hard scene and a smooth one stand next to each other in one frame, in either order") {
+    Stage stage;
+    Camera2D camera;
+    camera.viewport = {160, 240};
+    camera.pixels_per_unit = 20;
+    const auto half = [&](float left, bool smooth) {
+        stage.runtime.renderer().smooth_edges(smooth);
+        stage.runtime.draw_into({{left, 0}, camera.viewport}, camera, [&] {
+            stage.runtime.begin(black);
+            const auto scene = stage.runtime.scene(perspective_view);
+            stage.world();
+        });
+    };
+    const auto pair_of = [&](bool left, bool right, bool right_first) {
+        return stage.frame([&] {
+            if (right_first)
+                half(160, right);
+            half(0, left);
+            if (!right_first)
+                half(160, right);
+        });
+    };
+    const Picture hard = pair_of(false, false, false), smooth = pair_of(true, true, false);
+    REQUIRE(hard.rgba != smooth.rgba);
+    const NotedStorage noted;
+    for (int round = 0; round < 3; ++round)
+        for (const bool right_first : {false, true}) {
+            const Picture both = pair_of(false, true, right_first);
+            int wrong = 0;
+            for (int y = 0; y < both.height; ++y)
+                for (int x = 0; x < both.width; ++x)
+                    wrong += both.difference(x < 160 ? hard : smooth, x, y) > 0;
+            CHECK(wrong == 0);
+        }
+    CHECK_MESSAGE(stored.empty(), "one smooth scene in a frame keeps the buffer");
+}
+
+TEST_CASE(
+    "every frame of a switch between views has smooth edges, and the way back ends on the same 2D picture") {
+    Stage stage;
+    const ui::Motion moving{};
+    ViewSwitch view;
+    const auto draw = [&] {
+        return stage.scene_frame(view.view(),
+                                 [&] { stage.runtime.solids().box({0, 0}, {2, 1.4f}, 0.3f, {0, 0}, white); });
+    };
+    const auto mixed = [](const Picture &picture) {
+        int count = 0;
+        for (int y = 0; y < picture.height; ++y)
+            for (int x = 0; x < picture.width; ++x)
+                count += picture.channel(x, y, 0) > 0 && picture.channel(x, y, 0) < 255;
+        return count;
+    };
+    const Picture flat = draw();
+    CHECK(mixed(flat) == 0);
+    for (const ViewMode mode : {ViewMode::angled, ViewMode::perspective, ViewMode::flat}) {
+        CAPTURE(view_name(mode));
+        view.follow(mode);
+        int frames = 0;
+        while (!view.settled()) {
+            view.advance(1. / 30, moving);
+            if (view.settled())
+                break;
+            CAPTURE(frames);
+            CHECK(mixed(draw()) > 100);
+            ++frames;
+        }
+        CHECK(frames > 5);
+        CHECK((mixed(draw()) > 100) == (mode != ViewMode::flat));
+    }
+    CHECK(draw().rgba == flat.rgba);
 }
