@@ -36,6 +36,7 @@
 #include <kinetra/view/scene_camera.h>
 #include <kinetra/view/synthetic_input.h>
 #include <kinetra/view/timing.h>
+#include <kinetra/view/view_switch.h>
 #include <kinetra/view/zoom_control.h>
 
 #include <array>
@@ -58,14 +59,23 @@
 #include <kinetra/runtime/inspector_view.h>
 #include <kinetra/runtime/launcher.h>
 #include <kinetra/runtime/renderer.h>
+#include <kinetra/runtime/scene.h>
 #include <kinetra/runtime/session.h>
 #include <kinetra/runtime/settings_view.h>
+#include <kinetra/runtime/solids.h>
+#include <kinetra/view/solid_picker.h>
 auto consumer_run_launcher = &kinetra::run_launcher;
 auto consumer_run_session = &kinetra::run_session;
-auto consumer_draw_body = &kinetra::draw_body;
+void (*consumer_draw_body)(kinetra::Runtime &, const kinetra::Body &, kinetra::Color) = &kinetra::draw_body;
+void (*consumer_draw_solid_body)(kinetra::Runtime &, const kinetra::Body &, kinetra::SolidHeight,
+                                 kinetra::Color) = &kinetra::draw_body;
+auto consumer_raised = &kinetra::Runtime::raised;
+auto consumer_solid_line = &kinetra::Solids::line;
 auto consumer_draw_heading = &kinetra::draw_heading;
 auto consumer_renderer = &kinetra::Runtime::renderer;
 auto consumer_draw_circle = &kinetra::Renderer::circle;
+auto consumer_draw_ellipse = &kinetra::Renderer::ellipse;
+auto consumer_draw_ellipse_outline = &kinetra::Renderer::ellipse_outline;
 auto consumer_draw_image = &kinetra::Renderer::image;
 auto consumer_vsync = &kinetra::FramePacer::vsync;
 auto consumer_frame_times = &kinetra::FramePacer::frame_times;
