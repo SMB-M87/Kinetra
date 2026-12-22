@@ -503,8 +503,7 @@ bool end_screen(Frame &frame, Rect area, const EndScreen &screen, EndScreenState
 
     const Actions<> actions = ui_actions(frame.input());
     const Vec2 pointer = actions.point.position;
-    const bool taken_above =
-        touch_hit(above, pointer, touch_minimum(actions.device, frame.input().density)).has_value();
+    const bool taken_above = touch_hit(above, pointer, touch_minimum(frame.input())).has_value();
     const auto take_action = [&] {
         if (!taken_above)
             return button(frame, layout.action, screen.action, screen.card);
