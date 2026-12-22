@@ -4,9 +4,11 @@
 #include <kinetra/runtime/launcher.h>
 #include <kinetra/runtime/scene.h>
 #include <kinetra/runtime/session.h>
+#include <kinetra/runtime/settings_view.h>
 #include <kinetra/runtime/solids.h>
 #include <kinetra/runtime/sound.h>
 #include <kinetra/runtime/ui/touch_controls.h>
+#include <kinetra/view/view_switch.h>
 
 #include <emscripten.h>
 
@@ -141,15 +143,48 @@ class TouchSession final : public Session {
     std::size_t fingers_ = 0;
     bool ready_ = false;
 };
+
+class ViewSession final : public Session {
+  public:
+    void advance(double elapsed, const Input &input, Camera2D &camera) override {
+        overlay_.update(input, camera);
+        const bool chosen = settings_.mode != view_.mode();
+        view_.follow(settings_.mode);
+        view_.advance(elapsed, {});
+        if (chosen || !ready_)
+            std::printf("kinetra-web-smoke: view %s\n", std::string(view_name(view_.mode())).c_str());
+        ready_ = true;
+    }
+    void render(Runtime &runtime) override {
+        runtime.begin(background);
+        {
+            const auto scene = runtime.scene(view_.view());
+            runtime.solids().box({0, 0}, {1, 1}, 0, {0, block_height}, {1, 0, 0});
+        }
+        overlay_.draw(runtime);
+        runtime.end();
+    }
+    std::string title() override { return "Kinetra web smoke: view"; }
+
+  private:
+    ViewSettings settings_;
+    ViewSwitch view_;
+    SettingsOverlay overlay_{{view_row(settings_)}};
+    bool ready_ = false;
+};
 }
 
 int main(int argc, char **argv) {
     const bool launcher = argc > 1 && std::string_view(argv[1]) == "--launcher";
     const bool touch = argc > 1 && std::string_view(argv[1]) == "--touch";
+    const bool view = argc > 1 && std::string_view(argv[1]) == "--view";
     Runtime runtime("Kinetra web smoke", 320, 240);
     int frames = 0;
     if (touch) {
         TouchSession session;
+        frames = run_session(runtime, session);
+    } else if (view) {
+        ViewSession session;
         frames = run_session(runtime, session);
     } else if (launcher) {
         std::vector<ApplicationRegistration> applications{
