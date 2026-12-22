@@ -772,6 +772,63 @@ TEST_CASE("settling changes nothing with both axles down or no ground within a w
     CHECK(over == ride(lip, 0, 0.1f, {2, 0, 0}, 5));
 }
 
+TEST_CASE("settling adds no height on a ramp from any side, however large its limit") {
+    const float angle = 0.52f;
+    const Quaternion slope = rotation_about({0, 1, 0}, -angle);
+    SolidScene scene;
+    scene.insert(floor_block());
+    scene.insert(Solid{box_block({4, 20, 0.5f}), Pose{rotated({4, 0, -0.5f}, slope), slope}});
+    for (const float help : {1000.f, 1e4f, 1e6f}) {
+        CAPTURE(help);
+        RollingSettings settings;
+        settings.settle_help = help;
+        std::mt19937 random{12};
+        float most = 0;
+        for (int ride = 0; ride < 40; ++ride) {
+            const float yaw = uniform_between(random, -3.1f, 3.1f);
+            const float speed = uniform_between(random, 1, 7);
+            RollingBody body = rider_at(settings, {-1.5f, 0, wheel_radius}, yawed(yaw), 0.6f, {speed, 0, 0});
+            const float first = energy(body);
+            for (int i = 0; i < 240 && !body.state().weight_contact; ++i) {
+                body.step(scene, holding(0.6f), step);
+                most = std::max(most, energy(body) - first);
+            }
+        }
+        CHECK(most / gravity < 0.02f);
+    }
+}
+
+TEST_CASE("a helped body never moves slower than it reports for more than a moment") {
+    const float angle = 0.52f;
+    const Quaternion slope = rotation_about({0, 1, 0}, -angle);
+    SolidScene scene;
+    scene.insert(floor_block());
+    scene.insert(Solid{box_block({4, 20, 0.5f}), Pose{rotated({4, 0, -0.5f}, slope), slope}});
+    RollingSettings settings;
+    settings.balance_help = 400;
+    settings.settle_help = 1000;
+    settings.landing_help = 500;
+    std::mt19937 random{14};
+    int longest = 0;
+    for (int ride = 0; ride < 50; ++ride) {
+        const float x = uniform_between(random, -2, -0.5f), yaw = uniform_between(random, -1.5f, 1.5f);
+        const float speed = uniform_between(random, 2, 7);
+        const float back = ride % 2 == 1 ? pi : 0;
+        RollingBody body = rider_at(settings, {x, 0, wheel_radius}, yawed(yaw + back), 0.6f,
+                                    rotated({speed, 0, 0}, yawed(yaw)));
+        int slow = 0;
+        for (int i = 0; i < 240 && !body.state().weight_contact; ++i) {
+            const RollingState before = body.state();
+            body.step(scene, holding(0.6f), step);
+            const float moved = length(body.state().position - before.position) / step;
+            const float least = std::min(length(before.velocity), length(body.state().velocity));
+            slow = least > 1 && moved < 0.75f * least ? slow + 1 : 0;
+            longest = std::max(longest, slow);
+        }
+    }
+    CHECK(longest < 5);
+}
+
 TEST_CASE("a body slides along an edge until its end, slowed by the edge") {
     SolidScene scene;
     scene.insert(floor_block());

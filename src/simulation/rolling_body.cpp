@@ -552,11 +552,17 @@ class Stepper {
         const float toward = lifted == 0 ? 1.f : -1.f;
         const float left = toward * kinetra::atan2(ground->distance, set_.wheelbase);
         const float turning = dot(state_.angular_velocity, rotated({0, 1, 0}, at.rotation));
-        const float half = set_.wheelbase / 2, height = state_.weight.z;
-        const float inertia = set_.inertia.y + set_.mass * (height * height + half * half);
         const float rate = turn_rate(settle_rate, seconds);
-        const float torque = clamped(inertia * (rate * rate * left - 2 * rate * turning), set_.settle_help);
+        const float wanted =
+            clamped(set_.inertia.y * (rate * rate * left - 2 * rate * turning), set_.settle_help);
+        const float work = wanted * (turning + wanted / set_.inertia.y * seconds / 2) * seconds;
+        const float ride = set_.mass * dot(state_.velocity, state_.velocity) / 2;
+        const float paid = std::clamp(work, 0.f, ride);
+        const float torque = work > 0 ? wanted * (paid / work) : wanted;
         push.torque = push.torque + rotated({0, torque, 0}, at.rotation);
+        if (paid > 0)
+            push.force =
+                push.force - state_.velocity * (set_.mass * (1 - std::sqrt(1 - paid / ride)) / seconds);
     }
 
     struct Landing {
