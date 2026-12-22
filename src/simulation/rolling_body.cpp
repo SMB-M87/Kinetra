@@ -156,6 +156,14 @@ class Contacts {
         if (count_ < capacity)
             contacts_[count_++] = contact;
     }
+    bool covers(const Contact &contact) const {
+        return std::any_of(begin(), end(), [&](const Contact &other) {
+            return other.index == contact.index &&
+                   (contact.guided()
+                        ? other.guided()
+                        : other.hold == contact.hold && other.wheels[0]->solid == contact.wheels[0]->solid);
+        });
+    }
     void hold_back(Contact contact) {
         contact.gap = 0;
         const auto same = std::find_if(begin(), end(), [&](const Contact &other) {
@@ -769,7 +777,7 @@ class Stepper {
         return std::ranges::any_of(contacts, [&](const Contact &contact) { return deep(contact); });
     }
 
-    Contacts pushed_out(Place &at, std::array<float, axle_count> &leans) const {
+    Contacts pushed_out(Place &at, std::array<float, axle_count> &leans, Contacts &pressed) const {
         for (int round = 0;; ++round) {
             const Contacts contacts = contacts_at(at, leans, round < leaning_push_rounds ? lean_rounds : 0);
             const Inertia inertia = this->inertia(at.rotation);
@@ -778,6 +786,7 @@ class Stepper {
             std::size_t count = 0;
             for (const Contact &contact : contacts)
                 if (contact.gap < -place_accuracy) {
+                    pressed.hold_back(contact);
                     missing[count] = -contact.gap;
                     rows[count++] = row_of(inertia, contact.normal, contact.arm, {});
                 }
@@ -826,8 +835,10 @@ class Stepper {
                 bool last_try) {
         Place at = moved.place;
         Motion motion = moved.motion;
-        Contacts after = pushed_out(at, moved.leans);
+        Contacts pressed;
+        Contacts after = pushed_out(at, moved.leans, pressed);
         if (const float share = free_share(start, at, moved.leans); share < 1 || sunk(after)) {
+            pressed = {};
             const auto leans = moved.leans;
             const auto stop_at = [&](float part) {
                 at = {lerp(start.position, at.position, part), slerp(start.rotation, at.rotation, part),
@@ -850,6 +861,9 @@ class Stepper {
             }
         }
         after = touching(after);
+        for (const Contact &contact : pressed)
+            if (!after.covers(contact))
+                after.add(contact);
         const Inertia inertia = this->inertia(at.rotation);
         motion.turning = inertia.turning(this->inertia(start.rotation).momentum(motion.turning));
         ContactRows rows = rows_at(after, at, inertia, {});
@@ -922,7 +936,8 @@ class Stepper {
                 loads_[2 * axle + 1] += impulse;
                 break;
             case Hold::wheel_side:
-                side_loads_[contact.index] += impulse;
+                (dot(contact.normal, state_.up()) > support_slope ? loads_ : side_loads_)[contact.index] +=
+                    impulse;
                 break;
             case Hold::weight:
                 weight_load_ += impulse;
@@ -950,7 +965,8 @@ class Stepper {
                         note(state_.wheels[wheel], *contact.wheels[side], loads_[wheel] + shifted);
                 }
             else if (contact.hold == Hold::wheel_side)
-                note(state_.wheels[contact.index], *contact.wheels[0], side_loads_[contact.index]);
+                note(state_.wheels[contact.index], *contact.wheels[0],
+                     loads_[contact.index] + side_loads_[contact.index]);
             else if (contact.hold == Hold::weight)
                 note(state_.weight_contact, *contact.wheels[0], weight_load_);
         }
