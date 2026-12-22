@@ -492,17 +492,17 @@ Outline cut(const Outline &points, const Line &line, double side) {
     return kept;
 }
 
-bool rest_covered(Outline rest, std::span<const Lines> covers, double rounding) {
+bool rest_covered(Outline rest, std::span<const Lines> covers, double rounding, double apart) {
     for (std::size_t next = 0; next < covers.size(); ++next) {
         const auto &cover = covers[next];
         if (std::ranges::any_of(cover, [&](const Line &edge) {
-                return farthest_beyond(rest, {edge.normal * -1, -edge.offset}) < -rounding;
+                return farthest_beyond(rest, {edge.normal * -1, -edge.offset}) <= apart;
             }))
             continue;
         for (const auto &edge : cover) {
             if (farthest_beyond(rest, edge) <= rounding)
                 continue;
-            if (!rest_covered(cut(rest, edge, 1), covers.subspan(next + 1), rounding))
+            if (!rest_covered(cut(rest, edge, 1), covers.subspan(next + 1), rounding, apart))
                 return false;
             rest = cut(rest, edge, -1);
         }
@@ -715,7 +715,9 @@ bool covered(const ConvexShape &shape, std::span<const ConvexShape> covers, floa
             magnitude = std::max(magnitude, magnitude_of({cover.core()}, {cover.core()}));
         }
     }
-    return rest_covered(outline(shape), edges, expansion_epsilons * double_epsilon * (magnitude + tolerance));
+    const double rounding = expansion_epsilons * double_epsilon * (magnitude + tolerance);
+    const bool has_area = shape.count > 2;
+    return rest_covered(outline(shape), edges, rounding, has_area ? rounding : -rounding);
 }
 
 std::optional<TimeOfImpact> time_of_impact(const Body &a, const Body &b, float seconds,
