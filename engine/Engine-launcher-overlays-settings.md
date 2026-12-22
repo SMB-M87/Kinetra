@@ -77,5 +77,6 @@ Every row can carry the id of a card for [explain mode](Engine-ui-explain). The 
 
 ## Limits
 
+- The panel does not scroll. With many rows and long help it [shrinks to fit the window](Engine-launcher-overlays-toolbar#how-the-layout-works), so keep the help short: in a low window the text of a very tall panel becomes hard to read.
 - The constructor throws `std::invalid_argument` for a row without a value or function, for a row after a help section, and for a label that is too long. The left button holds about ten capitals.
 - A slider's number is always brought into its range and onto a step.
