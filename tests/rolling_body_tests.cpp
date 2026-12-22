@@ -668,6 +668,27 @@ TEST_CASE("settling lifts nobody: a body in a bowl comes back no higher than it 
     }
 }
 
+TEST_CASE("settling changes nothing with both axles down or no ground within a wheelbase below") {
+    SolidScene flat, lip;
+    flat.insert(floor_block());
+    lip.insert(Solid{box_block({5, 5, 0.5f}), Pose{{-5, 0, -0.5f}, {}}});
+    const auto ride = [](const SolidScene &scene, float help, float along, Vec3 velocity, int steps) {
+        RollingSettings settings;
+        settings.balance_help = 400;
+        settings.settle_help = help;
+        RollingBody body = rider_at(settings, {along, 0, wheel_radius}, {}, 0.6f, velocity);
+        run(body, scene, holding(0.6f), steps);
+        return body.state();
+    };
+    for (const Vec3 velocity : {Vec3{0, 2, 0}, Vec3{0, 9, 0}, Vec3{4, 4, 0}}) {
+        CAPTURE(velocity.y);
+        CHECK(ride(flat, 1000, 0, velocity, 60) == ride(flat, 0, 0, velocity, 60));
+    }
+    const RollingState over = ride(lip, 1000, 0.1f, {2, 0, 0}, 5);
+    CHECK(over.wheels_touching() == 2);
+    CHECK(over == ride(lip, 0, 0.1f, {2, 0, 0}, 5));
+}
+
 TEST_CASE("a body slides along an edge until its end, slowed by the edge") {
     SolidScene scene;
     scene.insert(floor_block());
