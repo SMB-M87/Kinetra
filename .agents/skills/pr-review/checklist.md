@@ -76,6 +76,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 ## Code and tests
 
 - **Run every check that can throw before the first change of a function that promises to throw before changing anything.**
+- **When output runs in a callback of its own (sound), ask what ends it when the frame loop stops, such as in a hidden browser tab**: the session that should stop it no longer runs.
 - **When a function starts to hand out a reference into an object, call each function that changes that object with an argument taken through that reference**: it can clear the argument before it reads it.
 - **Trial: when a recorder leaves out what it judges unchanged, list the state its comparison does not see (a clock's remainder, the camera) and test a run where that state moves**: a fingerprint does not cover everything that shapes the next frame (case: SMB-M87/Kinetra#580; look again at the v0.3.0 retro).
 - **Trial: refuse before the action what a hook would refuse, or call the hook inside the action's error handling**: a hook that throws after the action leaves it done but not recorded (case: SMB-M87/Kinetra#580; look again at the v0.3.0 retro).
