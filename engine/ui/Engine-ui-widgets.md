@@ -29,6 +29,15 @@ They are declared in [widgets.h](https://github.com/SMB-M87/Kinetra/blob/main/in
 
 **`list`** shows as many rows as fit and lets the player pick one, with a click, a tap or the arrow keys, and scroll with the wheel or a finger. Its `ListState` holds the selected row, how far it is scrolled, and whether the list has the keys. A press on the list gives it the keys and a press elsewhere takes them away; set `focused` yourself to give them from the start.
 
+On a narrow screen a row may need more than one line. Give `list` the number of lines per row as its last argument, and put a line break between the lines of an item:
+
+```cpp
+std::vector<std::string> items{"EASY  12:40  31 KILLS\nSEED 42  2026-12-22"};
+ui::list(frame, rect, items, state, "demo.panel.rounds", 2);
+```
+
+Every row is then equally high, and selecting and scrolling still go by whole items. The list does not wrap text itself, and leaves out the lines of an item beyond that number. Pass the same number to `list_row` and `visible_rows`, or they answer for a list of one line per row.
+
 ## Typing text
 
 `text_field` is one line of text. A press gives it the keys and puts the cursor at the nearest letter. It returns what happened: nothing, `changed`, `submitted` for Enter, or `cancelled` for Escape. After a cancel the field still holds the typed text; putting the old text back is up to you.
