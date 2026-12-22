@@ -1,6 +1,7 @@
 #include <kinetra/experiment/cma_es.h>
 #include <kinetra/experiment/runner.h>
 #include <kinetra/experiment/statistics.h>
+#include <kinetra/film/gif.h>
 #include <kinetra/simulation/avoidance.h>
 #include <kinetra/simulation/box_route.h>
 #include <kinetra/simulation/broad_phase.h>
@@ -39,8 +40,10 @@
 
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <random>
 #include <span>
+#include <sstream>
 #include <vector>
 
 #ifdef CONSUMER_GRAPHICS
@@ -482,6 +485,12 @@ int main() {
     if (!strategy.best_value() || *strategy.best_value() > 0.01 ||
         !(std::abs(kinetra::standard_normal(normal_random)) < 10))
         return 66;
+    std::ostringstream film;
+    kinetra::GifWriter gif(film, 1, 1, 5);
+    gif.frame(kinetra::shrunk(std::vector<std::uint8_t>(16, 200), 2, 2, 2));
+    gif.finish();
+    if (gif.frames() != 1 || !film.str().starts_with("GIF89a"))
+        return 71;
     kinetra::Navigation navigation;
     navigation.rebuild({{-2, -2}, {2, 2}}, {});
     return navigation.path({}, {1, 1}).empty() ? 1 : 0;
