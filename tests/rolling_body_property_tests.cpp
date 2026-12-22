@@ -1,4 +1,4 @@
-#include "rolling_rides.h"
+#include "rolling_corners.h"
 
 using namespace rolling_rides;
 
@@ -20,4 +20,20 @@ TEST_CASE("ten thousand random rides stay finite and outside the concrete, fourt
 
 TEST_CASE("random rides that bring a lifted axle down stay finite and outside the concrete") {
     CHECK(ride_at_random(65, 2500, 120, 1000).slides > 100);
+}
+
+TEST_CASE("random rides with a strong landing help stay finite and outside the concrete") {
+    CHECK(ride_at_random(66, 2500, 120, 1000, 500.f).slides > 100);
+}
+
+TEST_CASE("seven hundred random rides over the side of a slope neither enter it nor stand still") {
+    for (const float help : {0.f, 1.f})
+        CHECK(rolling_corners::straddling_rides(rolling_corners::slope_beside_a_field(),
+                                                rolling_corners::slope, 4, 350, help) > 5);
+}
+
+TEST_CASE("six hundred random rides over the side of a ledge neither enter it nor stand still") {
+    for (const float help : {0.f, 1.f})
+        CHECK(rolling_corners::straddling_rides(rolling_corners::low_ledge_beside_a_high_one(),
+                                                rolling_corners::low_ledge, 4, 300, help) > 5);
 }
