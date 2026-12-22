@@ -304,7 +304,8 @@ if(BUILD_TESTING)
     kinetra_add_doctest(kinetra_quaternion_tests PREFIX kinetra_quaternion
         SOURCES tests/quaternion_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_rolling_body_tests PREFIX kinetra_rolling_body
-        SOURCES tests/rolling_body_tests.cpp LIBRARIES Kinetra::Simulation)
+        SOURCES tests/rolling_body_tests.cpp tests/rolling_body_contract_tests.cpp
+        LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_rolling_body_property_tests PREFIX kinetra_rolling_body_property
         SOURCES tests/rolling_body_property_tests.cpp LIBRARIES Kinetra::Simulation
         LABELS slow TIMEOUT 600)
