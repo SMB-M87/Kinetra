@@ -38,6 +38,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -1030,6 +1031,131 @@ TEST_CASE("the UI kit's widgets draw in their theme's roles") {
     CHECK(shows(ui::list_row(frame, rows, state, 1).corner + Vec2{190, 3}, c.band));
     CHECK(shows(ui::list_row(frame, rows, state, 2).corner + Vec2{190, 3}, c.button));
     CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("a list row of two lines draws each line where a list of one line draws it") {
+    Runtime runtime("Kinetra UI list lines", 320, 240);
+    REQUIRE(runtime.poll());
+    runtime.reader().read_back(true);
+    const Input input = SyntheticInput{}.next_frame();
+    const auto farthest = [](const std::vector<int> &a, const std::vector<int> &b) {
+        return std::transform_reduce(
+            a.begin(), a.end(), b.begin(), 0, [](int x, int y) { return std::max(x, y); },
+            [](int x, int y) { return std::abs(x - y); });
+    };
+    for (const auto font : {ui::FontStyle::ui, ui::FontStyle::pixel}) {
+        ui::Theme theme = ui::default_theme();
+        theme.font = font;
+        const float row = theme.metrics.row_height;
+        const float line = ui::text_height(theme, ui::TextRole::body) + theme.metrics.gap;
+        const ui::Rect rows{{20, 20}, {200, 2 * (row + line)}};
+        const auto shades = [&](const std::vector<std::string> &items, ui::Rect rect, std::size_t lines,
+                                float top) {
+            ui::ListState state{.selected = 9};
+            ui::FrameState frame_state;
+            runtime.begin({0, 0, 0, 1});
+            ui::Frame frame(input, theme, 1, frame_state, &runtime);
+            ui::list(frame, rect, items, state, "test.list", lines);
+            runtime.end();
+            const auto &pixels = runtime.reader().frame();
+            std::vector<int> marks;
+            for (int y = 3; y < int(row) - 3; ++y)
+                for (int x = 24; x < 200; ++x)
+                    marks.push_back(pixels.pixel(x, int(top) + y)[1]);
+            return marks;
+        };
+        const std::vector<std::string> pair{"BEST 12\nSEED 42\nCUT", "LAST"};
+        const auto single = [&](const std::string &text, float top) {
+            return shades({text, ""}, {{20, top}, {200, row}}, 1, top);
+        };
+        const float second = 20 + line, third = 20 + row + line;
+        REQUIRE(farthest(single("BEST 12", 20), single("", 20)) > 60);
+        CHECK(farthest(single("BEST 12", 20), single("SEED 42", 20)) > 60);
+        CHECK(farthest(shades({pair[0], "", ""}, rows, 2, 20), single("BEST 12", 20)) <= 8);
+        CHECK(farthest(shades({pair[0], "", ""}, rows, 2, second), single("SEED 42", second)) <= 8);
+        CHECK(farthest(shades({pair[0], "", ""}, rows, 2, third), single("", third)) <= 8);
+        CHECK(farthest(shades({"", pair[1], ""}, rows, 2, third), single("LAST", third)) <= 8);
+    }
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("a list row draws no more lines than asked, keeps empty lines and lights every line") {
+    Runtime runtime("Kinetra UI list line breaks", 320, 240);
+    REQUIRE(runtime.poll());
+    runtime.reader().read_back(true);
+    const Input input = SyntheticInput{}.next_frame();
+    for (const float scale : {1.f, 2.f}) {
+        CAPTURE(scale);
+        const ui::Theme theme = ui::default_theme();
+        const float row = theme.metrics.row_height * scale;
+        const float line = (ui::text_height(theme, ui::TextRole::body) + theme.metrics.gap) * scale;
+        const auto picture = [&](const std::string &item, std::size_t lines, std::size_t selected) {
+            const float height = row + static_cast<float>(std::max<std::size_t>(lines, 1) - 1) * line;
+            const std::vector<std::string> items{item, ""};
+            ui::ListState state{.selected = selected};
+            ui::FrameState frame_state;
+            runtime.begin({0, 0, 0, 1});
+            ui::Frame frame(input, theme, scale, frame_state, &runtime);
+            ui::list(frame, {{20, 20}, {280, height}}, items, state, "test.list", lines);
+            runtime.end();
+            const auto &pixels = runtime.reader().frame();
+            std::vector<int> greens;
+            for (int y = 20; y < 20 + int(height + line); ++y)
+                for (int x = 20; x < 300; ++x)
+                    greens.push_back(pixels.pixel(x, y)[1]);
+            return greens;
+        };
+        const auto brightest = [&](const std::vector<int> &greens, std::size_t index) {
+            const auto top = static_cast<std::ptrdiff_t>(static_cast<float>(index) * line + 3 * scale);
+            const auto end = static_cast<std::ptrdiff_t>(static_cast<float>(index) * line + row - 3 * scale);
+            return *std::max_element(greens.begin() + (top * 280 + 12), greens.begin() + (end * 280 - 12));
+        };
+
+        CHECK(picture("BEST", 1, 1) != picture("", 1, 1));
+        CHECK(picture("BEST\nSEED\nCUT", 2, 1) == picture("BEST\nSEED", 2, 1));
+        CHECK(picture("BEST\n", 2, 1) == picture("BEST", 2, 1));
+        CHECK(picture("BEST\nSEED\nCUT", 3, 1) != picture("BEST\nSEED", 3, 1));
+
+        const int blank = brightest(picture("", 3, 1), 0);
+        const auto gap = picture("BEST\n\nBEST", 3, 1);
+        CHECK(brightest(gap, 0) > blank + 60);
+        CHECK(brightest(gap, 1) == blank);
+        CHECK(brightest(gap, 2) > blank + 60);
+
+        const auto lit = picture("BEST\nBEST", 2, 0);
+        const auto plain = picture("BEST\nBEST", 2, 1);
+        CHECK(brightest(lit, 0) > brightest(plain, 0));
+        CHECK(brightest(lit, 1) > brightest(plain, 1));
+    }
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("a list of one line per row draws only an item's first line") {
+    Runtime runtime("Kinetra UI list first line", 320, 240);
+    REQUIRE(runtime.poll());
+    runtime.reader().read_back(true);
+    const Input input = SyntheticInput{}.next_frame();
+    const ui::Theme theme = ui::default_theme();
+    const auto picture = [&](const std::string &item, std::size_t lines) {
+        const std::vector<std::string> items{item};
+        ui::ListState state;
+        ui::FrameState frame_state;
+        runtime.begin({0, 0, 0, 1});
+        ui::Frame frame(input, theme, 1, frame_state, &runtime);
+        ui::list(frame, {{20, 20}, {280, 60}}, items, state, "test.list", lines);
+        runtime.end();
+        const auto &pixels = runtime.reader().frame();
+        std::vector<int> greens;
+        for (int y = 0; y < 120; ++y)
+            for (int x = 0; x < 320; ++x)
+                greens.push_back(pixels.pixel(x, y)[1]);
+        return greens;
+    };
+    for (const auto lines : std::vector<std::size_t>{0, 1}) {
+        CAPTURE(lines);
+        CHECK(picture("BEST", lines) != picture("", lines));
+        CHECK(picture("BEST\nSEED", lines) == picture("BEST", lines));
+    }
 }
 
 TEST_CASE("the UI kit's text field, card, legend, bar and tag draw in their theme's roles") {
