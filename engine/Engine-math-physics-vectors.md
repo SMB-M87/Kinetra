@@ -23,6 +23,8 @@ Two edge cases have a fixed answer. The direction of a zero vector, `normalized(
 
 To turn several vectors by the same angle, make one `Rotation`: it computes the sine and cosine once and keeps them.
 
+The simulation has no height. Vectors of three numbers exist for drawing alone, and belong to [the camera that looks at an angle](Engine-ui-camera-views#shapes-with-a-height).
+
 ## Angles
 
 An angle that keeps turning grows without end, and a large float has little precision left for the part that matters. `wrapped_angle` brings it back between −π and π exactly, so it stays as precise as a fresh one. An odd multiple of π may come out at either end of that range.

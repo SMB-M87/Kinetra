@@ -27,6 +27,8 @@ The window keeps the camera's size up to date on every poll. It is in window pix
 
 **A shifted camera for one drawing.** `ScopedCameraShift` moves the camera while it exists and then puts it back. Use it to follow the smoothly drawn position of a body, while the rest of the game keeps the real one.
 
+This camera looks straight down. To tilt or turn the view, or to look with perspective, wrap it in a `SceneCamera`: [Looking at the world at an angle](Engine-ui-camera-views).
+
 ## Outlines and routes
 
 [debug_shapes.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/debug_shapes.h) draws over the world with lines that keep the same width on the screen at every zoom: `draw_debug_circle`, `draw_debug_box` and `draw_debug_route`.
