@@ -17,8 +17,10 @@ class DistanceField {
     bool reachable(int cell) const;
     double time(int cell) const;
     Vec2 direction(Vec2 position) const;
+    void walk(Vec2 position, float length, float step, std::vector<Vec2> &route) const;
 
   private:
+    int cell(Vec2 position) const;
     bool joined(int a, int b) const;
     Vec2 descent(int cell) const;
     Vec2 keep_out(int own, Vec2 d) const;

@@ -397,3 +397,186 @@ TEST_CASE("Goals sharing a cell start it at the nearest, and unusable goals are 
     for (int id = 0; id < 100; ++id)
         CHECK_FALSE(nothing.reachable(id));
 }
+
+namespace {
+std::vector<Vec2> walked(const DistanceField &field, Vec2 position, float length, float step) {
+    std::vector<Vec2> route{{-7, -7}};
+    field.walk(position, length, step, route);
+    return route;
+}
+
+bool same_bits(const std::vector<Vec2> &a, const std::vector<Vec2> &b) {
+    return a.size() == b.size() &&
+           (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(Vec2)) == 0);
+}
+}
+
+TEST_CASE("A walk runs straight to the goal in the open and ends exactly on it") {
+    const WeightedGrid grid({10, 5}, {1, 1});
+    const Vec2 goal{8.7f, 2.5f};
+    const DistanceField field(grid, goal);
+    const auto route = walked(field, {1.5f, 2.5f}, 100, 0.5f);
+    REQUIRE(route.size() == 15);
+    for (std::size_t i = 0; i + 1 < route.size(); ++i)
+        CHECK(route[i] == Vec2{2 + 0.5f * float(i), 2.5f});
+    CHECK(route.back() == goal);
+    CHECK(walked(field, {8.4f, 2.3f}, 100, 0.5f) == std::vector<Vec2>{goal});
+}
+
+TEST_CASE("A walk ends on a goal just past a cell's edge instead of stepping over it") {
+    const WeightedGrid grid({10, 5}, {1, 1});
+    const Vec2 goal{5.125f, 2.5f};
+    const DistanceField field(grid, goal);
+    CHECK(walked(field, {4.75f, 2.5f}, 10, 0.5f) == std::vector<Vec2>{goal});
+    CHECK(walked(field, {4.75f, 2.5f}, 0.25f, 0.5f) == std::vector<Vec2>{{5, 2.5f}});
+    CHECK(walked(field, {4.125f, 2.5f}, 1, 0.5f).back() == goal);
+    CHECK(walked(field, {4.125f, 2.5f}, 0.9375f, 0.5f).back() == Vec2{5.0625f, 2.5f});
+}
+
+TEST_CASE("A walk is as long as asked, with its last step shortened to fit") {
+    const WeightedGrid grid({20, 3}, {1, 1});
+    const DistanceField field(grid, {19.5f, 1.5f});
+    const Vec2 start{1.5f, 1.5f};
+    CHECK(walked(field, start, 1.5f, 0.5f) == std::vector<Vec2>{{2, 1.5f}, {2.5f, 1.5f}, {3, 1.5f}});
+    CHECK(walked(field, start, 1.25f, 0.5f) == std::vector<Vec2>{{2, 1.5f}, {2.5f, 1.5f}, {2.75f, 1.5f}});
+    CHECK(walked(field, start, 0.25f, 0.5f) == std::vector<Vec2>{{1.75f, 1.5f}});
+
+    const WeightedGrid small({1, 1}, {0.25f, 0.25f});
+    const DistanceField near_origin(small, {0.001f, 0.125f});
+    CHECK(walked(near_origin, {0.302f, 0.125f}, 0.3f, 0.1f).size() == 3);
+}
+
+TEST_CASE("A walk without a way down is empty and clears the list") {
+    WeightedGrid grid({7, 5}, {1, 1});
+    for (int y = 0; y < 5; ++y)
+        grid.block(y * 7 + 4);
+    const Vec2 goal{1.25f, 1.75f};
+    const DistanceField field(grid, goal);
+    REQUIRE_FALSE(walked(field, {2.5f, 2.5f}, 1, 0.5f).empty());
+    const float nan = std::nanf("");
+    for (const Vec2 from : {goal, Vec2{5.5f, 2.5f}, Vec2{4.5f, 2.5f}, Vec2{-1, 2}, Vec2{2, 5}, Vec2{7, 2},
+                            Vec2{nan, 2}, Vec2{2, std::numeric_limits<float>::infinity()}}) {
+        INFO("from " << from.x << ", " << from.y);
+        CHECK(walked(field, from, 3, 0.5f).empty());
+    }
+    CHECK(walked(field, {2.5f, 2.5f}, 0, 0.5f).empty());
+    CHECK(walked(DistanceField(grid, {-1, 2}), {2.5f, 2.5f}, 3, 0.5f).empty());
+    CHECK(walked(field, {2.5f, 2.5f}, 3, std::numeric_limits<float>::denorm_min()).empty());
+}
+
+TEST_CASE("A walk needs a finite length and a positive step of at most half a cell") {
+    const WeightedGrid grid({5, 10}, {1, 2});
+    const DistanceField field(grid, {1, 1});
+    const float nan = std::nanf("");
+    const float unbounded = std::numeric_limits<float>::infinity();
+    std::vector<Vec2> route;
+    for (const float length : {-1.f, nan, unbounded})
+        CHECK_THROWS_AS(field.walk({3, 3}, length, 0.5f, route), std::invalid_argument);
+    for (const float step : {0.f, -0.5f, nan, unbounded, std::nextafter(0.5f, 1.f)})
+        CHECK_THROWS_AS(field.walk({3, 3}, 1, step, route), std::invalid_argument);
+    CHECK_NOTHROW(field.walk({3, 3}, 1, 0.5f, route));
+}
+
+TEST_CASE("Every step of a walk stays on reachable cells and cuts no blocked corner") {
+    for (const Vec2 size : {Vec2{1, 1}, Vec2{0.1f, 0.1f}, Vec2{0.7f, 0.3f}})
+        for (unsigned seed = 1; seed <= 6; ++seed) {
+            const WeightedGrid grid = random_grid(24, 20, size, 0.2, seed % 3 == 0 ? 0.0f : 1.5f, seed + 600);
+            const auto goals = free_goals(grid, 1 + int(seed % 3), seed + 700);
+            const DistanceField field(grid, std::span<const Vec2>(goals));
+            const float side = std::min(size.x, size.y);
+            const float length = 7.3f * side;
+            for (const float step : {0.5f * side, 0.3f * side})
+                for (int id = 0; id < grid.width() * grid.height(); ++id) {
+                    if (!field.reachable(id))
+                        continue;
+                    const Vec2 center = grid.center(id);
+                    const Vec2 edge = center - size * 0.5f;
+                    const Vec2 before{std::nextafter(edge.x + size.x, 0.f), center.y};
+                    for (const Vec2 start : {center, edge, before}) {
+                        if (!field.reachable(grid.cell(start)))
+                            continue;
+                        INFO("cell size " << size.x << ", seed " << seed << ", start " << start.x << ", "
+                                          << start.y);
+                        const auto route = walked(field, start, length, step);
+                        const bool at_goal = std::find(goals.begin(), goals.end(), start) != goals.end();
+                        CHECK(route.empty() == at_goal);
+                        CHECK(double(route.size()) <= std::ceil(length / step));
+                        Vec2 at = start;
+                        float travelled = 0;
+                        for (const Vec2 next : route) {
+                            CHECK(field.reachable(grid.cell(next)));
+                            CHECK(grid.clear(at, next));
+                            CHECK(distance(at, next) <= step * 1.0001f);
+                            travelled += distance(at, next);
+                            at = next;
+                        }
+                        CHECK(travelled <= length * 1.0001f);
+                        if (travelled < length * 0.999f)
+                            CHECK(std::find(goals.begin(), goals.end(), at) != goals.end());
+                    }
+                }
+        }
+}
+
+TEST_CASE("A walk of a wide footprint takes the gap it fits through") {
+    WeightedGrid grid({1.35f, 0.95f}, {0.1f, 0.1f});
+    REQUIRE(grid.width() == 13);
+    REQUIRE(grid.height() == 9);
+    for (int y = 0; y < 9; ++y)
+        if (y != 2 && (y < 5 || y > 7))
+            grid.block(y * 13 + 6);
+    const Vec2 start = grid.center(2 * 13 + 3);
+    const Vec2 goal = grid.center(2 * 13 + 9);
+    const auto crossing = [&](const DistanceField &field) {
+        const auto route = walked(field, start, 5, 0.05f);
+        REQUIRE_FALSE(route.empty());
+        CHECK(route.back() == goal);
+        for (const Vec2 point : route)
+            if (grid.cell(point) % 13 == 6)
+                return grid.cell(point) / 13;
+        return -1;
+    };
+    CHECK(crossing(DistanceField(grid, goal)) == 2);
+    CHECK(crossing(DistanceField(grid, goal, {0.01f, 0.06f})) == 6);
+}
+
+TEST_CASE("Two walks from the same place are equal, bit for bit, also into a used list") {
+    const WeightedGrid grid = random_grid(24, 20, {0.3f, 0.3f}, 0.2, 1, 7);
+    const DistanceField field(grid, free_goals(grid, 1, 8).front());
+    std::vector<Vec2> reused;
+    for (int id = 0; id < grid.width() * grid.height(); ++id) {
+        const Vec2 start = grid.center(id) + Vec2{0.08f, -0.03f};
+        field.walk(start, 2, 0.11f, reused);
+        CHECK(same_bits(reused, walked(field, start, 2, 0.11f)));
+    }
+}
+
+TEST_CASE("A walk given to route_target aims at its farthest visible point and leads around a wall") {
+    WeightedGrid grid({12, 10}, {1, 1});
+    for (int y = 0; y < 8; ++y)
+        grid.block(y * 12 + 6);
+    const Vec2 goal{9.25f, 1.75f};
+    const DistanceField field(grid, goal);
+    Vec2 position{5.5f, 5.5f};
+    const auto route = walked(field, position, 6, 0.5f);
+    auto rest = route;
+    const Vec2 target = route_target(position, rest, grid, {});
+    const auto hidden =
+        std::find_if(route.begin(), route.end(), [&](Vec2 point) { return !grid.clear(position, point); });
+    REQUIRE(hidden != route.begin());
+    REQUIRE(hidden != route.end());
+    CHECK(target == *(hidden - 1));
+    CHECK(rest.front() == target);
+
+    std::vector<Vec2> ahead;
+    int ticks = 0;
+    for (; position != goal && ticks < 1000; ++ticks) {
+        field.walk(position, 3, 0.5f, ahead);
+        REQUIRE_FALSE(ahead.empty());
+        const Vec2 next = position + limited(route_target(position, ahead, grid, {}) - position, 0.1f);
+        REQUIRE(grid.clear(position, next));
+        position = next;
+    }
+    CHECK(position == goal);
+    CHECK(ticks < 150);
+}

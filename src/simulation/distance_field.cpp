@@ -187,16 +187,22 @@ Vec2 DistanceField::descent(int cell) const {
     return d;
 }
 
-Vec2 DistanceField::direction(Vec2 position) const {
+int DistanceField::cell(Vec2 position) const {
     if (!finite(position) || position.x < 0 || position.y < 0 ||
         position.x >= static_cast<float>(width_) * cell_size_.x ||
         position.y >= static_cast<float>(height_) * cell_size_.y)
-        return {};
-    const int own_x = std::min(width_ - 1, int(position.x / cell_size_.x));
-    const int own_y = std::min(height_ - 1, int(position.y / cell_size_.y));
-    const int own = own_y * width_ + own_x;
+        return -1;
+    const int x = std::min(width_ - 1, int(position.x / cell_size_.x));
+    const int y = std::min(height_ - 1, int(position.y / cell_size_.y));
+    return y * width_ + x;
+}
+
+Vec2 DistanceField::direction(Vec2 position) const {
+    const int own = cell(position);
     if (!reachable(own))
         return {};
+    const int own_x = own % width_;
+    const int own_y = own / width_;
     if (const Vec2 *goal = goal_of(own))
         return normalized(*goal - position);
     const float u = position.x / cell_size_.x - 0.5f;
@@ -231,6 +237,31 @@ Vec2 DistanceField::direction(Vec2 position) const {
         }
     const Vec2 kept = keep_out(own, sum);
     return normalized(kept == sum && sum != Vec2{} ? sum : keep_out(own, descent(own)));
+}
+
+void DistanceField::walk(Vec2 position, float length, float step, std::vector<Vec2> &route) const {
+    if (!std::isfinite(length) || length < 0)
+        throw std::invalid_argument("A walk down a distance field requires a finite, nonnegative length");
+    if (!(step > 0) || step > std::min(cell_size_.x, cell_size_.y) / 2)
+        throw std::invalid_argument(
+            "A walk down a distance field requires a positive step of at most half a cell's shorter side");
+    route.clear();
+    if (!reachable(cell(position)))
+        return;
+    const double steps = std::ceil(length / step);
+    for (double taken = 0; taken < steps; ++taken) {
+        const float stride = std::min(step, float(double(length) - taken * double(step)));
+        Vec2 next = position + direction(position) * stride;
+        const Vec2 *goal = goal_of(cell(position));
+        if (!goal)
+            goal = goal_of(cell(next));
+        if (goal && distance(position, *goal) <= stride)
+            next = *goal;
+        if (next == position)
+            return;
+        route.push_back(next);
+        position = next;
+    }
 }
 
 Vec2 DistanceField::keep_out(int own, Vec2 d) const {
