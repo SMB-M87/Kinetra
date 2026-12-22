@@ -797,3 +797,36 @@ TEST_CASE("episodes that choose by looking ahead are the same on several threads
         CHECK(replay.reached.fingerprint == each.fingerprint);
     }
 }
+
+TEST_CASE("a query answers its data without the text, and only a query does") {
+    const auto policy = [](std::uint64_t) {
+        return [](kinetra::EpisodeChannel &channel) {
+            channel.execute("go 1");
+            CHECK(channel.query("observe") == channel.ask("observe").at("data"));
+            const auto branch = channel.branch(1);
+            branch->ask("step 3");
+            CHECK(branch->query(" observe ") == branch->ask("observe").at("data"));
+            CHECK(branch->query("observe") != channel.query("observe"));
+            for (const auto *line : {"go 2", "step 1", "outcome", "nothing", "", "obs\nerve"}) {
+                CAPTURE(line);
+                CHECK_THROWS_AS(channel.query(line), std::invalid_argument);
+            }
+        };
+    };
+    const auto result = kinetra::run_episode(dice_walks(), policy, 1, {.tick_cap = 2});
+    CHECK(result.ticks == 2);
+}
+
+TEST_CASE("a query waits for no step: while one runs it is refused") {
+    DiceWalk walk(1);
+    walk.time.set_paused(true);
+    kinetra::ControlInterpreter control(walk.target());
+    CHECK(control.query("observe").at("position").integer() == 0);
+    control.execute("step 2");
+    CHECK_THROWS_AS(control.query("observe"), std::runtime_error);
+    while (control.waiting()) {
+        walk.frame();
+        control.drain();
+    }
+    CHECK(control.query("observe").at("position").integer() == walk.position);
+}

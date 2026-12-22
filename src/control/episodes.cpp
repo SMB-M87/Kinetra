@@ -59,6 +59,7 @@ class Channel final : public EpisodeChannel {
         }
         return answer.value_or(std::string{});
     }
+    ControlValue query(std::string_view line) const override { return interpreter_.query(line); }
 
     std::uint64_t seed() const override { return seed_; }
     std::uint64_t tick() const override { return target_.tick(); }
@@ -86,6 +87,7 @@ class BranchChannel final : public EpisodeChannel {
     BranchChannel &operator=(const BranchChannel &) = delete;
 
     std::string execute(std::string_view line) override { return channel_.execute(line); }
+    ControlValue query(std::string_view line) const override { return channel_.query(line); }
     std::uint64_t seed() const override { return channel_.seed(); }
     std::uint64_t tick() const override { return channel_.tick(); }
     std::unique_ptr<EpisodeChannel> branch(std::uint64_t dice) const override {

@@ -33,6 +33,7 @@ class EpisodeChannel {
 
     virtual std::string execute(std::string_view line) = 0;
     ControlValue ask(std::string_view line);
+    virtual ControlValue query(std::string_view line) const = 0;
 
     virtual std::uint64_t seed() const = 0;
     virtual std::uint64_t tick() const = 0;
