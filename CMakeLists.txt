@@ -90,6 +90,13 @@ if(WIN32)
 endif()
 set_target_properties(kinetra_control PROPERTIES CXX_EXTENSIONS OFF)
 
+add_library(kinetra_film src/film/gif.cpp)
+add_library(Kinetra::Film ALIAS kinetra_film)
+target_compile_features(kinetra_film PUBLIC cxx_std_20)
+target_include_directories(kinetra_film PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include)
+set_target_properties(kinetra_film PROPERTIES CXX_EXTENSIONS OFF)
+
 if(KINETRA_BUILD_RUNTIME)
     if(NOT EMSCRIPTEN)
         find_package(SDL2 2.0.18 REQUIRED)
@@ -107,7 +114,11 @@ if(KINETRA_BUILD_RUNTIME)
         src/runtime/inspector_view.cpp
         src/runtime/renderer.cpp
         src/runtime/runtime.cpp
+        src/runtime/scene.cpp
         src/runtime/session.cpp
+        src/runtime/shader_program.cpp
+        src/runtime/solid_renderer.cpp
+        src/runtime/solids.cpp
         src/runtime/settings_view.cpp
         src/runtime/ui/draw.cpp
         src/runtime/ui/explain_mode.cpp
@@ -135,13 +146,13 @@ if(KINETRA_BUILD_RUNTIME)
     if(KINETRA_GLES3)
         target_compile_definitions(kinetra_runtime PRIVATE KINETRA_GLES3)
     endif()
-    add_library(kinetra_launcher src/runtime/launcher.cpp)
+    add_library(kinetra_launcher src/runtime/attract.cpp src/runtime/launcher.cpp)
     add_library(Kinetra::Launcher ALIAS kinetra_launcher)
     target_compile_features(kinetra_launcher PUBLIC cxx_std_20)
     target_link_libraries(kinetra_launcher PUBLIC Kinetra::Runtime)
     if(BUILD_TESTING)
         kinetra_add_doctest(kinetra_launcher_tests PREFIX kinetra_launcher
-            SOURCES tests/launcher_tests.cpp LIBRARIES Kinetra::Launcher)
+            SOURCES tests/launcher_tests.cpp tests/attract_tests.cpp LIBRARIES Kinetra::Launcher)
         kinetra_add_doctest(kinetra_sound_tests PREFIX kinetra_sound
             SOURCES tests/sound_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_file_dialog_tests PREFIX kinetra_file_dialog
@@ -152,7 +163,7 @@ if(KINETRA_BUILD_RUNTIME)
             SOURCES tests/ui_widgets_tests.cpp tests/ui_cards_tests.cpp tests/ui_grip_tests.cpp tests/ui_end_screen_tests.cpp
                     tests/ui_status_strip_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_ui_explain_tests PREFIX kinetra_ui_explain
-            SOURCES tests/ui_explain_tests.cpp LIBRARIES Kinetra::Runtime)
+            SOURCES tests/ui_explain_tests.cpp tests/ui_scene_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_ui_touch_controls_tests PREFIX kinetra_ui_touch_controls
             SOURCES tests/ui_touch_controls_tests.cpp LIBRARIES Kinetra::Runtime)
     endif()
@@ -340,6 +351,8 @@ if(BUILD_TESTING)
         SOURCES tests/statistics_tests.cpp LIBRARIES Kinetra::Experiment)
     kinetra_add_doctest(kinetra_cma_es_tests PREFIX kinetra_cma_es
         SOURCES tests/cma_es_tests.cpp LIBRARIES Kinetra::Experiment)
+    kinetra_add_doctest(kinetra_film_tests PREFIX kinetra_film
+        SOURCES tests/film_tests.cpp LIBRARIES Kinetra::Film)
     kinetra_add_doctest(kinetra_tests PREFIX kinetra_behavior
         SOURCES tests/simulation_tests.cpp LIBRARIES Kinetra::Simulation)
 endif()
@@ -347,6 +360,9 @@ if(BUILD_TESTING AND KINETRA_BUILD_RUNTIME AND KINETRA_TEST_GRAPHICS)
     kinetra_add_doctest(kinetra_engine_runtime_tests PREFIX kinetra_engine_graphics
         SOURCES tests/runtime_tests.cpp LIBRARIES Kinetra::Launcher Kinetra::Simulation SDL2::SDL2
         OpenGL::GL
+        LABELS graphics)
+    kinetra_add_doctest(kinetra_scene_drawing_tests PREFIX kinetra_scene_graphics
+        SOURCES tests/scene_drawing_tests.cpp LIBRARIES Kinetra::Runtime SDL2::SDL2 OpenGL::GL
         LABELS graphics)
     if(KINETRA_GLES3)
         target_compile_definitions(kinetra_engine_runtime_tests PRIVATE KINETRA_GLES3)

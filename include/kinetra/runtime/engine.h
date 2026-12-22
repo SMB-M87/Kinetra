@@ -21,6 +21,9 @@
 namespace kinetra {
 
 class Log;
+class SceneScope;
+class Solids;
+struct SceneView;
 
 class Runtime {
   public:
@@ -38,6 +41,8 @@ class Runtime {
     void begin(Color background = {0.035f, 0.045f, 0.07f, 1});
     void end();
     void draw_into(ui::Rect rect, Camera2D &camera, const std::function<void()> &draw);
+    [[nodiscard]] SceneScope scene(const SceneView &view);
+    Solids solids();
 
     Renderer &renderer() { return renderer_; }
     FramePacer &pacer() { return pacer_; }

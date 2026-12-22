@@ -82,6 +82,7 @@ inline void draw_line(Runtime &runtime, std::string_view text, int line, Color c
 }
 
 inline int draw_error(Runtime &runtime, std::string_view message, int line, int max_lines) {
+    runtime.renderer().require_screen("An error");
     const float width = line_width(runtime.camera.viewport.x);
     if (!(width > 0))
         return 0;

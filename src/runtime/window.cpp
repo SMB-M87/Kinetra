@@ -215,15 +215,15 @@ void Window::open(const std::string &title, int width, int height, Log &log) {
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, context_profile) != 0 ||
         SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1) != 0)
         throw std::runtime_error(SDL_GetError());
-    window_ = SDL_CreateWindow(title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height,
-                               SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
-    if (!window_)
-        throw std::runtime_error(SDL_GetError());
+    if (!open_with_depth(title, width, height, 24)) {
+        const std::string reason = SDL_GetError();
+        if (!open_with_depth(title, width, height, 16))
+            throw std::runtime_error(SDL_GetError());
+        log.warn("runtime.window", "Depth buffer has 16 bits, not 24: solids close in height can speckle",
+                 {{"reason", reason}});
+    }
     set_window_icon(window_, log);
     SDL_StartTextInput();
-    context_ = SDL_GL_CreateContext(window_);
-    if (!context_)
-        throw std::runtime_error(SDL_GetError());
     if (!load_context_functions())
         throw std::runtime_error(std::string(context_name) + " functions could not be loaded");
     if (!context_version_present()) {
@@ -233,6 +233,23 @@ void Window::open(const std::string &title, int width, int height, Log &log) {
     }
     input_.density = display_density();
     title_ = title;
+}
+
+bool Window::open_with_depth(const std::string &title, int width, int height, int depth_bits) {
+    if (SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, depth_bits) != 0)
+        return false;
+    window_ = SDL_CreateWindow(title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height,
+                               SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+    if (!window_)
+        return false;
+    context_ = SDL_GL_CreateContext(window_);
+    if (context_)
+        return true;
+    const std::string reason = SDL_GetError();
+    SDL_DestroyWindow(window_);
+    window_ = nullptr;
+    SDL_SetError("%s", reason.c_str());
+    return false;
 }
 
 void Window::close() noexcept {
@@ -253,6 +270,7 @@ bool Window::poll() {
     in.clicked = false;
     in.right_clicked = false;
     in.focus_lost = false;
+    in.other_pressed = false;
     in.text.clear();
     in.dropped.clear();
     in.file = file_dialog_.poll();
@@ -295,7 +313,8 @@ bool Window::poll() {
                 in.held[index] = event.type == SDL_KEYDOWN;
                 if (event.type == SDL_KEYDOWN && !event.key.repeat)
                     in.pressed[index] = true;
-            }
+            } else if (event.type == SDL_KEYDOWN && !event.key.repeat)
+                in.other_pressed = true;
         }
         if (event.type == SDL_TEXTINPUT)
             in.text += event.text.text;
@@ -343,7 +362,8 @@ bool Window::poll() {
                 controller(event.cbutton.which).buttons[*pad] = down;
                 if (down)
                     in.pressed[static_cast<std::size_t>(Key::pad_a) + *pad] = true;
-            }
+            } else if (event.type == SDL_CONTROLLERBUTTONDOWN)
+                in.other_pressed = true;
         }
         if (event.type == SDL_CONTROLLERAXISMOTION) {
             constexpr int lean = 16384;
@@ -365,6 +385,9 @@ bool Window::poll() {
             in.right_clicked = true;
             in.right_mouse_down = true;
         }
+        if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button != SDL_BUTTON_LEFT &&
+            event.button.button != SDL_BUTTON_RIGHT)
+            in.other_pressed = true;
         if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_RIGHT)
             in.right_mouse_down = false;
         if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT)

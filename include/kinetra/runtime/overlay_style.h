@@ -35,6 +35,7 @@ inline Vec2 snapped(Vec2 point) {
 }
 
 inline void draw_rectangle(Runtime &runtime, Vec2 corner, Vec2 size, Color color) {
+    runtime.renderer().require_screen("Interface drawing");
     const Vec2 low{std::round(corner.x), std::round(corner.y)};
     const Vec2 high{std::round(corner.x + size.x), std::round(corner.y + size.y)};
     if (high.x <= low.x || high.y <= low.y)

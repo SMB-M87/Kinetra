@@ -4,10 +4,16 @@
 #include <kinetra/view/camera.h>
 
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace kinetra {
+class SceneCamera;
+struct Vec3;
+}
 
 namespace kinetra::ui {
 
@@ -39,11 +45,11 @@ struct ListState {
 };
 
 bool list(Frame &frame, Rect rect, std::span<const std::string> items, ListState &state,
-          std::string_view card);
+          std::string_view card, std::size_t lines = 1);
 
-std::size_t visible_rows(const Frame &frame, Rect rect);
+std::size_t visible_rows(const Frame &frame, Rect rect, std::size_t lines = 1);
 
-Rect list_row(const Frame &frame, Rect rect, const ListState &state, std::size_t row);
+Rect list_row(const Frame &frame, Rect rect, const ListState &state, std::size_t row, std::size_t lines = 1);
 
 struct TextFieldState {
     std::string text;
@@ -97,8 +103,12 @@ void named_bar(Frame &frame, Rect rect, std::string_view label, float value, flo
                std::string_view unit, Color color, std::string_view card);
 
 Rect tag_rect(const Frame &frame, const Camera2D &camera, Vec2 point, float radius, std::string_view text);
+std::optional<Rect> tag_rect(const Frame &frame, const SceneCamera &eye, Vec3 point, float radius,
+                             std::string_view text);
 
 Rect tag(Frame &frame, const Camera2D &camera, Vec2 point, float radius, std::string_view text, Color color,
          std::string_view card);
+std::optional<Rect> tag(Frame &frame, const SceneCamera &eye, Vec3 point, float radius, std::string_view text,
+                        Color color, std::string_view card);
 
 }

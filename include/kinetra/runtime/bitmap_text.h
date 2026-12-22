@@ -114,6 +114,7 @@ constexpr float bitmap_text_width(std::string_view text) {
 }
 
 inline void draw_glyph(Runtime &runtime, const Glyph &rows, Vec2 origin, float scale, Color color) {
+    runtime.renderer().require_screen("An icon");
     for (int y = 0; y < 7; ++y)
         for (int x = 0; x < 5; ++x)
             if (rows[static_cast<std::size_t>(y)] & (1 << (4 - x))) {
@@ -125,6 +126,7 @@ inline void draw_glyph(Runtime &runtime, const Glyph &rows, Vec2 origin, float s
 }
 
 inline void draw_bitmap_text(Runtime &runtime, std::string_view text, Vec2 origin, float scale, Color color) {
+    runtime.renderer().require_screen("Text");
     for (std::size_t column = 0; column < text.size(); ++column)
         draw_glyph(runtime, glyph(text[column]), origin + Vec2{static_cast<float>(column * 6) * scale, 0},
                    scale, color);

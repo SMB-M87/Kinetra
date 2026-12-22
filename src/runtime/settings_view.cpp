@@ -29,6 +29,8 @@ constexpr float lines_gap = 4;
 constexpr float actions_gap = 12;
 constexpr float rule_above_actions = 11;
 constexpr float bottom_margin = 22;
+constexpr float fitted_height = 440;
+constexpr float tall_panel_margin = 2;
 constexpr float button_height = 18;
 constexpr float mark_x = 12;
 constexpr float label_x = 24;
@@ -47,7 +49,7 @@ constexpr Button resume_button{"RESUME", SettingsOverlay::resume_x, 56};
 constexpr Button exit_button{"EXIT", SettingsOverlay::exit_x, 40};
 
 Vec2 panel_to_screen(Vec2 viewport, float density, Vec2 half, Vec2 point) {
-    return viewport / 2 + (point - half) * SettingsOverlay::scale(viewport, density);
+    return viewport / 2 + (point - half) * SettingsOverlay::scale(viewport, density, 2 * half.y);
 }
 
 Button leave_button_for(std::string_view label) {
@@ -213,8 +215,9 @@ SettingsOverlay::SettingsOverlay(std::vector<SettingsRow> rows, bool *debug_mode
     }
 }
 
-float SettingsOverlay::scale(Vec2 viewport, float density) {
-    return ui::fit_scale(viewport, {228, 440}, 2, density);
+float SettingsOverlay::scale(Vec2 viewport, float density, float panel_height) {
+    const float height = panel_height > fitted_height ? panel_height + 2 * tall_panel_margin : fitted_height;
+    return ui::fit_scale(viewport, {228, height}, 2, density);
 }
 
 std::vector<float> SettingsOverlay::layout() const {
@@ -348,7 +351,7 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     const auto positions = layout();
     const float actions = positions.back() + actions_gap;
     const Vec2 half{panel_width / 2, (actions + bottom_margin) / 2};
-    const float size = scale(camera.viewport, density_);
+    const float size = scale(camera.viewport, density_, 2 * half.y);
     const auto to_panel = [&](Vec2 screen) { return (screen - camera.viewport / 2) / size + half; };
     const auto targets = tap_targets(rows_, positions, actions, leave_.label);
     const auto hit_at = [&](Vec2 point) -> std::optional<std::size_t> {
@@ -492,7 +495,7 @@ void SettingsOverlay::draw(Runtime &runtime, const ui::Theme &theme) const {
     const auto positions = layout();
     const float actions = positions.back() + actions_gap;
     const Vec2 half{panel_width / 2, (actions + bottom_margin) / 2};
-    const float size = scale(camera.viewport, density_);
+    const float size = scale(camera.viewport, density_, 2 * half.y);
     const Vec2 origin = panel_to_screen(camera.viewport, density_, half, {0, 0});
     const auto at = [&](float x, float y) {
         const Vec2 point = panel_to_screen(camera.viewport, density_, half, {x, y});
@@ -583,7 +586,7 @@ void SettingsOverlay::explain(ui::Frame &frame, Vec2 viewport, const SettingsCar
     const auto positions = layout();
     const float actions = positions.back() + actions_gap;
     const Vec2 half{panel_width / 2, (actions + bottom_margin) / 2};
-    const float size = scale(viewport, density_);
+    const float size = scale(viewport, density_, 2 * half.y);
     const auto rect = [&](float x, float y, float width, float height) {
         return ui::Rect{panel_to_screen(viewport, density_, half, {x, y}), Vec2{width, height} * size};
     };
