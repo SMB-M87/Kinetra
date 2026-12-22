@@ -173,6 +173,8 @@ class Sight {
             }
             meet(piece);
         }
+        if (radius == 0 && doubled_area == 0 && shows_no_side(core))
+            return std::nullopt;
         if (radius > 0 || doubled_area == 0)
             for (std::size_t i = 0; i < core.size(); ++i) {
                 meet(disc(seen(core[i]), radius));
@@ -180,6 +182,11 @@ class Sight {
                     meet(band(seen(core[i]), seen(core[(i + 1) % core.size()]), radius));
             }
         return first;
+    }
+
+    bool shows_no_side(std::span<const Vec2> core) const {
+        return (along_.x == 0 && along_.y == 0) ||
+               std::ranges::all_of(core, [&](Vec2 point) { return point == core.front(); });
     }
 
     Stretch disc(Point center, double radius) const {
