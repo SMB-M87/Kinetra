@@ -75,7 +75,7 @@ The promise that two agents *never* come too close has two suites. [kinetra_avoi
 
 ## Searching a game
 
-[kinetra_game_search](https://github.com/SMB-M87/Kinetra/blob/main/tests/game_search_tests.cpp) compares alpha-beta with trying everything, on random games, Nim and tic-tac-toe. [kinetra_monte_carlo_search](https://github.com/SMB-M87/Kinetra/blob/main/tests/monte_carlo_search_tests.cpp) checks that sampling finds the same move, also where the average is misleading. [kinetra_pursuit_game](https://github.com/SMB-M87/Kinetra/blob/main/tests/pursuit_game_tests.cpp) checks that searching forward and solving backward agree.
+[kinetra_game_search](https://github.com/SMB-M87/Kinetra/blob/main/tests/game_search_tests.cpp) compares alpha-beta with trying everything, on random games, Nim and tic-tac-toe, and a search in slices with the same search in one go. [kinetra_monte_carlo_search](https://github.com/SMB-M87/Kinetra/blob/main/tests/monte_carlo_search_tests.cpp) checks that sampling finds the same move, also where the average is misleading. [kinetra_pursuit_game](https://github.com/SMB-M87/Kinetra/blob/main/tests/pursuit_game_tests.cpp) checks that searching forward and solving backward agree.
 
 ## The tick and stored state
 

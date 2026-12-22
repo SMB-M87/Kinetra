@@ -1,6 +1,6 @@
 # Searching a game
 
-Tic-tac-toe is easy for a computer: try every move, every answer, every answer to that, and pick the move that turns out best. For larger games the number of possibilities explodes, and the search has to be clever or has to stop early. This page describes how Kinetra searches a game, how you describe your own game to it, and how it finds the best move within a fixed amount of work.
+Tic-tac-toe is easy for a computer: try every move, every answer, every answer to that, and pick the move that turns out best. For larger games the possibilities explode, and the search has to be clever or stop early. This page describes how Kinetra searches a game, how you describe your own game to it, and how it finds the best move within a fixed amount of work.
 
 ## Table of contents
 
@@ -47,7 +47,7 @@ Can your game cheaply guess which moves are good, such as taking a piece in ches
 
 Trying everything is wasteful. Suppose you have found a move that gives you 5. For the next move you see that your opponent has an answer that leaves you 3. You need not look at his other answers: this move is already worse. That is *alpha-beta*. It gives the same value as trying everything, with far less work.
 
-`AlphaBetaSearch` does this first one step deep, then two, then three. That sounds double, but the best move of a shallow round is a very good guess for the next, and good guesses first is what makes the skipping work.
+`AlphaBetaSearch` does this first one step deep, then two, then three. The best move of a shallow round is a very good guess for the next, and good guesses first is what makes the skipping work.
 
 ```mermaid
 flowchart LR
@@ -68,9 +68,11 @@ flowchart LR
 
 The search stops at `max_depth`, when the game is solved, or when it has visited `node_budget` positions. An iteration that is cut off halfway is thrown away and the last complete one counts. The first always completes, whatever the budget, so there is always a move.
 
-To search until the game is solved or the budget is spent, set `max_depth` to `no_depth_limit`. That suits a small game that always ends. **Give a game that can repeat a position, or that has very long forced lines, a real `max_depth`.** In the first, reading back remembered lines takes time that the budget does not count, so a search can run far longer than its budget suggests. In the second, the search calls itself once per move ahead and can use up the stack.
+To search until the game is solved or the budget is spent, set `max_depth` to `no_depth_limit`. That suits a small game that always ends. **Give a game that can repeat a position, or that has very long forced lines, a real `max_depth`.** In the first, reading back remembered lines takes time that the budget does not count, so a search can run far longer than its budget suggests. In the second, the search can use up the [memory](Engine-simulation-game-search-slices#how-a-search-can-pause).
 
-Why count positions, and not milliseconds? With a clock a busy computer would look less deep and choose another move. A game could then never be replayed, and a fault never found again.
+Why count positions, and not milliseconds? With a clock a busy computer would look less deep and choose another move. A game could then never be replayed.
+
+Does a search take longer than one frame? Then [spread it over several](Engine-simulation-game-search-slices): it plays the same move.
 
 ## Remembering positions
 
