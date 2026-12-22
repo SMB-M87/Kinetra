@@ -212,6 +212,9 @@ std::vector<Vec2> WeightedGrid::expand(int first, Vec2 extent, Point point, Heur
                     cost[slot(next)] = candidate;
                     previous[slot(next)] = parent;
                     open.emplace(candidate + heuristic(next), order(next), next);
+                } else if (candidate == cost[slot(next)] && next != first &&
+                           order(parent) < order(previous[slot(next)])) {
+                    previous[slot(next)] = parent;
                 }
             }
     }
