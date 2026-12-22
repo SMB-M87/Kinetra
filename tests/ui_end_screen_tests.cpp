@@ -1,3 +1,4 @@
+#include <kinetra/runtime/settings_view.h>
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/end_screen.h>
 #include <kinetra/runtime/ui/explain_mode.h>
@@ -455,6 +456,37 @@ TEST_CASE("a finger resting in the touch target of a control above the end scree
         s.frame();
     CHECK(s.helped == 1);
     CHECK(s.taken == 0);
+}
+
+TEST_CASE(
+    "a tap just below SETTINGS or DEBUG above the end screen reaches that button alone, also as a key goes "
+    "down") {
+    using kinetra::SettingsOverlay;
+    const ui::EndScreen end = full_screen();
+    const auto toolbar = SettingsOverlay::toolbar_targets();
+    for (const bool key : {false, true})
+        for (const std::size_t button : {std::size_t{0}, std::size_t{2}}) {
+            CAPTURE(key);
+            CAPTURE(button);
+            Screen screen;
+            ui::EndScreenState state;
+            state.advance(1.0);
+            bool debug = true;
+            SettingsOverlay settings({}, &debug);
+            kinetra::DebugMenu menu;
+            kinetra::Camera2D camera;
+            camera.viewport = {1280, 720};
+            screen.device.touch_tap(1, {toolbar[button].center().x, toolbar[button].bottom() + 6});
+            if (key)
+                screen.device.press(Key::w);
+            screen.frame([&](ui::Frame &frame) {
+                settings.update(frame.input(), camera);
+                settings.update_debug(frame.input(), camera.viewport, menu, {});
+                CHECK_FALSE(ui::end_screen(frame, {{0, 0}, camera.viewport}, end, state, toolbar));
+            });
+            CHECK(settings.visible() == (button == 0));
+            CHECK(menu.visible == (button == 2));
+        }
 }
 
 TEST_CASE("a tap in the touch target of a control above the end screen stays with it as a key goes down") {
