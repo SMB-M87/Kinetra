@@ -20,10 +20,12 @@
 
 namespace kinetra {
 
+class EyeCamera;
 class Log;
 class SceneScope;
 class RaisedScope;
 class Solids;
+struct LitScene;
 struct SceneView;
 
 class Runtime {
@@ -45,6 +47,7 @@ class Runtime {
     [[nodiscard]] SceneScope scene(const SceneView &view);
     [[nodiscard]] RaisedScope raised(float height, BehindSolids behind = BehindSolids::shown);
     Solids solids();
+    void draw(const LitScene &scene, const EyeCamera &eye);
 
     Renderer &renderer() { return renderer_; }
     FramePacer &pacer() { return pacer_; }
