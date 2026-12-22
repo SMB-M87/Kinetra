@@ -87,7 +87,7 @@ jobs:
         run: python3 -B tools/make_cards.py --check
 
       - name: Documentation links (no build needed)
-        if: steps.decide.outputs.skip_build == 'true'
+        if: steps.decide.outputs.skip_build == 'true' || startsWith(github.event.pull_request.base.ref, 'integration/')
         run: |
           branch=$(python3 -B tools/wiki_publish.py branch)
           git fetch -q --depth 1 origin "$branch:refs/remotes/origin/$branch"
@@ -95,7 +95,7 @@ jobs:
 
   linux:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.skip_build != 'true') }}
+    if: ${{ !cancelled() && !startsWith(github.event.pull_request.base.ref, 'integration/') && (needs.changes.result != 'success' || needs.changes.outputs.skip_build != 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     container: ubuntu:24.04
@@ -223,7 +223,7 @@ jobs:
 
   web:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.skip_build != 'true') }}
+    if: ${{ !cancelled() && !startsWith(github.event.pull_request.base.ref, 'integration/') && (needs.changes.result != 'success' || needs.changes.outputs.skip_build != 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -301,7 +301,7 @@ jobs:
 
   windows:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.skip_build != 'true') }}
+    if: ${{ !cancelled() && !startsWith(github.event.pull_request.base.ref, 'integration/') && (needs.changes.result != 'success' || needs.changes.outputs.skip_build != 'true') }}
     name: windows (${{ matrix.msystem }})
     runs-on: windows-latest
     timeout-minutes: 45
@@ -422,7 +422,7 @@ jobs:
 
   lab:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.skip_build != 'true') }}
+    if: ${{ !cancelled() && !startsWith(github.event.pull_request.base.ref, 'integration/') && (needs.changes.result != 'success' || needs.changes.outputs.skip_build != 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -529,6 +529,7 @@ jobs:
           key: ccache-lab-${{ github.run_id }}-${{ github.run_attempt }}
 
   checks:
+    name: ${{ startsWith(github.event.pull_request.base.ref, 'integration/') && 'checks (train step)' || 'checks' }}
     needs: [changes, linux, windows, web, lab]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
@@ -538,13 +539,17 @@ jobs:
         env:
           CHANGES: ${{ needs.changes.result }}
           SKIP: ${{ needs.changes.outputs.skip_build }}
+          TRAIN_STEP: ${{ startsWith(github.event.pull_request.base.ref, 'integration/') }}
           LINUX: ${{ needs.linux.result }}
           WINDOWS: ${{ needs.windows.result }}
           WEB: ${{ needs.web.result }}
           LAB: ${{ needs.lab.result }}
         run: |
-          echo "changes: $CHANGES, skip_build: $SKIP, linux: $LINUX, windows: $WINDOWS, web: $WEB, lab: $LAB"
-          if [ "$CHANGES" = success ] && [ "$SKIP" = true ] && [ "$LINUX" = skipped ] && [ "$WINDOWS" = skipped ] && [ "$WEB" = skipped ] && [ "$LAB" = skipped ]; then
+          echo "changes: $CHANGES, skip_build: $SKIP, train step: $TRAIN_STEP, linux: $LINUX, windows: $WINDOWS, web: $WEB, lab: $LAB"
+          if [ "$CHANGES" = success ] && { [ "$SKIP" = true ] || [ "$TRAIN_STEP" = true ]; } && [ "$LINUX" = skipped ] && [ "$WINDOWS" = skipped ] && [ "$WEB" = skipped ] && [ "$LAB" = skipped ]; then
+            if [ "$TRAIN_STEP" = true ]; then
+              echo "::notice title=Light checks only::This pull request goes into an integration branch: the builds and tests run on the train's pull request into main."
+            fi
             exit 0
           fi
           if [ "$CHANGES" != success ]; then

@@ -69,6 +69,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **When Lab `main` moves the pointer while a Lab pull request records its own, merge Kinetra `main` into the Kinetra branch, follow it, and merge Lab `main` before review.**
 - **When a merge moves the pointer after measurements, record the new pointer and the engine changes its range brings, and measure again only what a decision still needs.**
 - **Merge Lab `main` before review when it changed captures or text the branch changes too, and render those captures again on the merged head.**
+- **When an application builds a second `ui::Frame` with a changed theme to bend a Kinetra widget, add the missing option to the widget in Kinetra**: the second frame has its own state and no longer sees what is active in the first.
 - **When a Kinetra goal names a Lab test, run it in Lab with the branch in `external/Kinetra` and record it**: CI's `lab` job builds Lab but runs none of its tests.
 
 ## Code and tests
@@ -77,6 +78,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **When a function starts to hand out a reference into an object, call each function that changes that object with an argument taken through that reference**: it can clear the argument before it reads it.
 - **Trial: when a recorder leaves out what it judges unchanged, list the state its comparison does not see (a clock's remainder, the camera) and test a run where that state moves**: a fingerprint does not cover everything that shapes the next frame (case: SMB-M87/Kinetra#580; look again at the v0.3.0 retro).
 - **Trial: refuse before the action what a hook would refuse, or call the hook inside the action's error handling**: a hook that throws after the action leaves it done but not recorded (case: SMB-M87/Kinetra#580; look again at the v0.3.0 retro).
+- **Bound every text a shared file supplies where the file is read, before layout or drawing code loops over it**: `ui::elided` costs the square of the length, so one long field stops the screen.
 - **Derive a remedy from the detector's output**, or carry every condition that ends that output into the remedy's contract.
 - **When a fix resets one piece of state a call depends on, reset its whole group** (all pack parameters, not one).
 - **Save and restore OpenGL state with the object it belongs to bound** (`GL_READ_BUFFER` belongs to the read framebuffer).

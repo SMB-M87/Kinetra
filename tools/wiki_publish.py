@@ -11,7 +11,7 @@ The repository stays the source: every page is rewritten from it, so an edit mad
 wiki is lost at the next run. ``publish`` writes each maintained Markdown file of the
 checkout (``docs/``, module READMEs, ``.agents/``) as a wiki page in the folder of its
 section, the documentation index as ``Home``, and a ``_Sidebar`` that lists every page by
-section, with the long sections folded. Links between published files become links
+section, with the long sections folded and each count written by the tool. Links between published files become links
 between pages, also into the wiki of a submodule or of an ``--other`` repository; links
 to code and images point at the file on ``main`` on GitHub. A page changes only when its
 source, or a page name it links, changes; a page this tool wrote before whose source is
@@ -27,7 +27,8 @@ that branch, each in its folder on the branch, or, for a page at the branch's ro
 of its section in the branch's ``_Sidebar.md``; the files that stay on ``main`` (``STAYS``, a list per
 repository: in Kinetra a skill's steps and other files, the impact table, the cards, ``README.md``, ``SECURITY.md``;
 in Kinetra-Lab also the release texts, the cards and the media) are still published from the checkout, and the
-sidebar merges the wiki branch's ``_Sidebar.md`` with theirs. ``export`` writes the pages of the
+sidebar merges the wiki branch's ``_Sidebar.md`` with theirs: its nested ``<details>`` groups and
+indented entries stay in their order, and a count it holds is replaced by the real one. ``export`` writes the pages of the
 files that leave ``main`` (``moves``) in the wiki branch's layout: ``<Page>.md`` under today's
 page names, links between pages as wiki links, links to anything else on ``main`` as
 ``blob/main`` URLs, a ``_Sidebar.md`` and the branch's ``docs-check`` workflow from
@@ -41,6 +42,7 @@ page names, links between pages as wiki links, links to anything else on ``main`
 from __future__ import annotations
 
 import argparse
+import itertools
 import posixpath
 import re
 import subprocess
@@ -92,7 +94,7 @@ class Section:
 
 
 SECTIONS = [
-    Section("Overview", "overview", False),
+    Section("Readme and policies", "readme-and-policies", False),
     Section("Labs", "labs", False),
     Section("Modules", "modules", False),
     Section("Engine", "engine", False),
@@ -143,12 +145,12 @@ def moves(path: str, repo: str = KINETRA) -> bool:
     return stays.fullmatch(path) is None
 
 
-OVERVIEW_PAGES = {"README.md", "docs/README.md", "CONTRIBUTING.md", "SECURITY.md"}
+README_AND_POLICIES = {"README.md", "docs/README.md", "CONTRIBUTING.md", "SECURITY.md"}
 
 
 def section_of(path: str) -> Section:
-    if path in OVERVIEW_PAGES:
-        return SECTION["Overview"]
+    if path in README_AND_POLICIES:
+        return SECTION["Readme and policies"]
     if path.startswith("labs/"):
         return SECTION["Labs"]
     if path.startswith("tools/"):
@@ -219,20 +221,77 @@ def with_note(body: str, note: str) -> str:
     return f"{head}{note}{''.join(lines)}"
 
 
-SUMMARY = re.compile(r"<summary><b>(.+?)</b>")
+FOLD_TAG = re.compile(r"<details\b[^>]*>|</details>|<summary\b[^>]*>(.*?)</summary>", re.IGNORECASE)
+FOLD_COUNT = re.compile(r"\s*\(\d+\)\s*$")
+HIDDEN = re.compile(
+    r"<!--.*?(?:-->|\Z)|^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}\1[^\n]*$|\Z)", re.DOTALL | re.MULTILINE
+)
+LISTED = re.compile(r"\s*[-*+] ")
+
+
+@dataclass(frozen=True)
+class Fold:
+    line: int
+    title: str
+
+
+@dataclass(frozen=True)
+class Entry:
+    line: int
+    text: str
+    folds: tuple[Fold, ...]
+
+
+def fold_title(summary: str) -> str:
+    return FOLD_COUNT.sub("", re.sub(r"<[^>]+>", "", summary)).strip()
+
+
+def sidebar_entries(text: str) -> list[Entry]:
+    text = HIDDEN.sub(lambda match: "\n" * match.group(0).count("\n"), text)
+    found = []
+    folds: list[Fold] = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        for tag in FOLD_TAG.finditer(line):
+            if tag.group(1) is not None:
+                if folds:
+                    folds[-1] = Fold(folds[-1].line, fold_title(tag.group(1)))
+            elif tag.group(0).startswith("</"):
+                del folds[-1:]
+            else:
+                folds.append(Fold(number, ""))
+        if LISTED.match(line):
+            found.append(Entry(number, line.rstrip(), tuple(folds)))
+    return found
+
+
+def grouped_lines(entries: list[Entry], depth: int = 1) -> list[str]:
+    lines: list[str] = []
+    for fold, run in itertools.groupby(entries, lambda entry: entry.folds[depth : depth + 1]):
+        members = list(run)
+        if not fold:
+            lines += [entry.text for entry in members]
+            continue
+        summary = f"<summary>{fold[0].title} ({len(members)})</summary>"
+        lines += ["", "<details>", summary, "", *grouped_lines(members, depth + 1), "", "</details>", ""]
+    return lines
 
 
 def sidebar_sections(text: str) -> dict[str, list[str]]:
-    found: dict[str, list[str]] = {}
+    sections: dict[str, list[Entry]] = {}
     current = None
-    for line in text.splitlines():
-        match = SUMMARY.search(line)
-        if match:
-            current = match.group(1)
-            found.setdefault(current, [])
-        elif current is not None and line.startswith("- "):
-            found[current].append(line)
-    return found
+    for entry in sidebar_entries(text):
+        current = entry.folds[0].title if entry.folds else current
+        if current is not None:
+            sections.setdefault(current, []).append(entry)
+    return {title: grouped_lines(entries) for title, entries in sections.items()}
+
+
+def listed_count(lines: list[str]) -> int:
+    return sum(LISTED.match(line) is not None for line in lines)
+
+
+def without_blank_runs(lines: list[str]) -> list[str]:
+    return [line for before, line in zip(["", *lines], lines) if line or before]
 
 
 class Publisher:
@@ -386,10 +445,9 @@ class Publisher:
             if not items:
                 continue
             opened = "" if section.folded else " open"
-            count = counts.get(section.title, len(items))
+            count = counts.get(section.title, listed_count(items))
             out += [f"<details{opened}>", f"<summary><b>{section.title}</b> ({count})</summary>", ""]
-            out += items
-            out += ["", "</details>", ""]
+            out += without_blank_runs([*items, "", "</details>", ""])
         return "\n".join(out)
 
     def entries(self, pages: list[Page], docs: dict[str, list[str]] | None = None) -> dict[str, list[str]]:
