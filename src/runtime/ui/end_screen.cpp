@@ -1,6 +1,7 @@
 #include <kinetra/runtime/ui/end_screen.h>
 
 #include <kinetra/runtime/ui/draw.h>
+#include <kinetra/runtime/ui/status_strip.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/actions.h>
 #include <kinetra/view/motion.h>
@@ -8,11 +9,15 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace kinetra::ui {
 namespace {
+constexpr float fit_tolerance = 0.5f;
+
 float line_height(const Frame &frame, TextRole role) {
     return (text_height(frame.theme(), role) + frame.theme().metrics.gap) * frame.scale();
 }
@@ -102,6 +107,66 @@ Rect view_inside(const Frame &frame, Rect view) {
     return {inside.corner, {std::max(0.f, inside.size.x), std::max(0.f, inside.size.y)}};
 }
 
+float table_height(const Frame &frame, const EndTable &table) {
+    if (table.rows.empty())
+        return 0;
+    const Metrics &metrics = frame.theme().metrics;
+    const auto count = static_cast<float>(table.rows.size());
+    return line_height(frame, TextRole::small) +
+           (count * metrics.row_height + (count - 1) * metrics.gap / 2) * frame.scale();
+}
+
+Rect table_view(const Frame &frame, const EndTable &table, Rect room, bool narrow) {
+    if (!table.view)
+        return {room.corner, {}};
+    const float width = narrow ? room.size.x : view_width(frame, *table.view, room.size.x);
+    const float height = table_height(frame, table);
+    const float above =
+        line_height(frame, TextRole::small) + (narrow && height > 0 ? height + part_gap(frame) : 0.f);
+    const float wanted = view_height(*table.view, width);
+    const float shown = std::min(wanted, room.size.y - above);
+    if (!(shown > 0) || shown + fit_tolerance < std::min(wanted, plot_height(frame)))
+        return {room.corner, {}};
+    return {room.corner + Vec2{room.size.x - width, above}, {width, shown}};
+}
+
+std::vector<float> table_columns(const Frame &frame, const EndTable &table) {
+    std::vector<float> widths;
+    for (const EndTableRow &row : table.rows) {
+        widths.resize(std::max(widths.size(), row.cells.size()), 0.f);
+        for (std::size_t i = 0; i < row.cells.size(); ++i)
+            widths[i] = std::max(widths[i], drawn_width(frame, TextRole::body, row.cells[i]));
+    }
+    if (!widths.empty())
+        widths.front() = fill;
+    return widths;
+}
+
+EndTableLayout table_layout(const Frame &frame, const EndTable &table, Rect room, bool narrow) {
+    EndTableLayout layout;
+    layout.view_frame = table_view(frame, table, room, narrow);
+    const bool beside = !narrow && layout.view_frame.size.y > 0;
+    const float width =
+        beside ? std::max(0.f, layout.view_frame.left() - part_gap(frame) - room.left()) : room.size.x;
+    layout.table = {room.corner, {width, table_height(frame, table)}};
+    if (table.rows.empty())
+        return layout;
+
+    const Metrics &metrics = frame.theme().metrics;
+    const float scale = frame.scale();
+    const float label = line_height(frame, TextRole::small);
+    const Rect body{room.corner + Vec2{0, label}, {width, layout.table.size.y - label}};
+    const std::vector<float> heights(table.rows.size(), metrics.row_height * scale);
+    layout.rows = rows(body, heights, metrics.gap * scale / 2);
+    layout.columns =
+        columns(inset(body, Vec2{metrics.padding * scale, 0}), table_columns(frame, table), part_gap(frame));
+    return layout;
+}
+
+float table_section_height(const EndTableLayout &layout) {
+    return std::max(layout.table.bottom(), layout.view_frame.bottom()) - layout.table.top();
+}
+
 struct FigureGrid {
     std::size_t columns{1}, rows{0};
     float cell_height{0};
@@ -133,6 +198,9 @@ float section_height(const Frame &frame, const EndSection &section, float width,
     }
     if (const auto *series = std::get_if<EndSeries>(&section))
         return series_height(frame, *series, width, narrow);
+    if (const auto *table = std::get_if<EndTable>(&section))
+        return table_section_height(
+            table_layout(frame, *table, {{}, {width, std::numeric_limits<float>::infinity()}}, narrow));
     std::size_t lines = 0;
     for (const std::string &line : std::get<EndNotes>(section).lines)
         lines += std::max<std::size_t>(1, wrapped(frame, TextRole::small, line, width).size());
@@ -244,6 +312,40 @@ void draw_series(Frame &frame, Rect rect, const EndSeries &series, bool narrow) 
                                 theme.colors.accent);
     }
 }
+
+void draw_table(Frame &frame, const EndTable &table, const EndTableLayout &layout) {
+    Runtime &runtime = *frame.runtime();
+    const Theme &theme = frame.theme();
+    const float scale = frame.scale();
+    if (table.view && layout.view_frame.size.y > 0) {
+        draw_text(runtime, theme, TextRole::small, table.view->label,
+                  layout.view_frame.corner - Vec2{0, line_height(frame, TextRole::small)}, scale,
+                  theme.colors.dim);
+        draw_frame(runtime, layout.view_frame, control_frame(theme, false), scale);
+    }
+    if (table.rows.empty())
+        return;
+    draw_text(runtime, theme, TextRole::small, table.label, layout.table.corner, scale, theme.colors.dim);
+    const TextMeasure measure = [&](std::string_view text) {
+        return drawn_width(frame, TextRole::body, text);
+    };
+    const float text = text_height(theme, TextRole::body) * scale;
+    for (std::size_t i = 0; i < table.rows.size(); ++i) {
+        const EndTableRow &row = table.rows[i];
+        const Rect rect = layout.rows[i];
+        draw_frame(runtime, rect, {.fill = theme.colors.button}, scale);
+        if (!row.dim)
+            draw_frame(runtime, {rect.corner, {theme.metrics.gap * scale / 2, rect.size.y}},
+                       {.fill = theme.colors.accent}, scale);
+        for (std::size_t j = 0; j < row.cells.size(); ++j) {
+            const Rect column = layout.columns[j];
+            const std::string cell = elided(row.cells[j], column.size.x + fit_tolerance, measure);
+            const float x = j == 0 ? column.left() : column.right() - measure(cell);
+            draw_text(runtime, theme, TextRole::body, cell, {x, rect.center().y - text / 2}, scale,
+                      row.dim ? theme.colors.dim : theme.colors.bright);
+        }
+    }
+}
 }
 
 void EndScreenState::advance(double real_seconds) {
@@ -337,7 +439,7 @@ EndScreenLayout end_screen_layout(const Frame &frame, Rect area, const EndScreen
 
     bool full = false;
     const auto place = [&](float height) {
-        if (!full && y + gap + height <= limit + 0.5f) {
+        if (!full && y + gap + height <= limit + fit_tolerance) {
             const Rect rect{{left, y + gap}, {inner_width, height}};
             y += gap + height;
             return rect;
@@ -347,11 +449,21 @@ EndScreenLayout end_screen_layout(const Frame &frame, Rect area, const EndScreen
     };
     if (subtitle_height > 0)
         layout.subtitle = place(subtitle_height);
-    for (const float height : heights)
-        layout.sections.push_back(place(height));
     for (std::size_t i = 0; i < screen.sections.size(); ++i) {
-        const auto *series = std::get_if<EndSeries>(&screen.sections[i]);
+        const auto *table = std::get_if<EndTable>(&screen.sections[i]);
+        const Rect room{{left, y + gap}, {inner_width, limit - y - gap}};
+        EndTableLayout parts = table ? table_layout(frame, *table, room, narrow) : EndTableLayout{};
+        layout.sections.push_back(place(table ? table_section_height(parts) : heights[i]));
+        const bool shown = layout.sections.back().size.y > 0;
+        layout.tables.push_back(shown ? std::move(parts) : EndTableLayout{});
+    }
+    for (std::size_t i = 0; i < screen.sections.size(); ++i) {
         const Rect rect = layout.sections[i];
+        if (const Rect view = layout.tables[i].view_frame; view.size.y > 0) {
+            layout.views.push_back(view_inside(frame, view));
+            continue;
+        }
+        const auto *series = std::get_if<EndSeries>(&screen.sections[i]);
         layout.views.push_back(series && series->view && rect.size.y > 0
                                    ? view_inside(frame, series_parts(frame, rect, *series, narrow).view)
                                    : Rect{rect.corner, {}});
@@ -404,6 +516,8 @@ bool end_screen(Frame &frame, Rect area, const EndScreen &screen, EndScreenState
                 draw_figures(frame, rect, *figures, columns_of(*figures, narrow));
             else if (const auto *series = std::get_if<EndSeries>(&section))
                 draw_series(frame, rect, *series, narrow);
+            else if (const auto *table = std::get_if<EndTable>(&section))
+                draw_table(frame, *table, layout.tables[i]);
             else {
                 std::vector<std::string> lines;
                 for (const std::string &line : std::get<EndNotes>(section).lines) {

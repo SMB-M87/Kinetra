@@ -48,7 +48,18 @@ struct EndNotes {
     std::vector<std::string> lines;
 };
 
-using EndSection = std::variant<EndFigures, EndSeries, EndNotes>;
+struct EndTableRow {
+    std::vector<std::string> cells;
+    bool dim{false};
+};
+
+struct EndTable {
+    std::string label;
+    std::vector<EndTableRow> rows;
+    std::optional<EndView> view{};
+};
+
+using EndSection = std::variant<EndFigures, EndSeries, EndNotes, EndTable>;
 
 struct EndRow {
     std::vector<float> widths;
@@ -84,6 +95,13 @@ struct EndScreenState {
     float opacity(const Motion &motion = {}) const;
 };
 
+struct EndTableLayout {
+    Rect table{};
+    std::vector<Rect> rows{};
+    std::vector<Rect> columns{};
+    Rect view_frame{};
+};
+
 struct EndScreenLayout {
     Rect card;
     Rect title;
@@ -95,6 +113,7 @@ struct EndScreenLayout {
     Rect hint;
     std::size_t figure_columns{};
     std::vector<Rect> row{};
+    std::vector<EndTableLayout> tables{};
 };
 
 EndScreenLayout end_screen_layout(const Frame &frame, Rect area, const EndScreen &screen);

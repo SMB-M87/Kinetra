@@ -3982,6 +3982,57 @@ TEST_CASE("the UI kit's end screen draws a series' marker in the accent color be
     CHECK(glGetError() == GL_NO_ERROR);
 }
 
+TEST_CASE("the UI kit's end screen draws a table's reached rows in the accent color and its view's frame") {
+    Runtime runtime("Kinetra UI end screen table", 640, 400);
+    REQUIRE(runtime.poll());
+    runtime.reader().read_back(true);
+    const ui::Theme theme = ui::default_theme();
+    ui::EndScreen end;
+    end.title = "OVER";
+    end.sections.emplace_back(ui::EndTable{"STEPS",
+                                           {{{"FIRST", "0:05", "GEN 1"}, false}, {{"SECOND", "-"}, true}},
+                                           ui::EndView{"TREE", 0.5f, 2.f}});
+    end.action = "CONTINUE";
+    end.card = "test.end";
+    ui::EndScreenState state;
+    state.advance(1);
+    SyntheticInput device;
+    device.move_to({1, 1});
+    const Input input = device.next_frame();
+    ui::FrameState frame_state;
+    runtime.camera.position = {0, 0};
+    runtime.camera.pixels_per_unit = 20;
+    const ui::Rect area{{0, 0}, runtime.camera.viewport};
+    runtime.begin({1, 1, 1, 1});
+    ui::Frame frame(input, theme, 1, frame_state, &runtime);
+    CHECK_FALSE(ui::end_screen(frame, area, end, state));
+    const ui::EndScreenLayout layout = ui::end_screen_layout(frame, area, end);
+    runtime.end();
+
+    const ui::EndTableLayout &table = layout.tables[0];
+    REQUIRE(table.rows.size() == 2);
+    REQUIRE(table.columns.size() == 3);
+    const auto accent_in = [&](ui::Rect rect) {
+        return inked(runtime, {rect.corner, rect.corner + rect.size}, theme.colors.accent, 8);
+    };
+    CHECK(accent_in(table.rows[0]) > 0);
+    CHECK(accent_in(table.rows[1]) == 0);
+    const auto bright_in = [&](std::size_t row, std::size_t column) {
+        const ui::Rect across = table.columns[column];
+        const ui::Rect along = table.rows[row];
+        return inked(runtime, {{across.left(), along.top()}, {across.right(), along.bottom()}},
+                     theme.colors.bright, 40);
+    };
+    for (std::size_t column = 0; column < 3; ++column) {
+        CHECK(bright_in(0, column) > 0);
+        CHECK(bright_in(1, column) == 0);
+    }
+    const ui::Rect view = layout.views[0];
+    REQUIRE(view.size.y > 0);
+    CHECK(shows(view.center(), theme.colors.button));
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
 TEST_CASE("the UI kit's end screen puts a series' marker at its share of the plot, clamped to the plot") {
     Runtime runtime("Kinetra UI end screen marker place", 640, 400);
     REQUIRE(runtime.poll());
