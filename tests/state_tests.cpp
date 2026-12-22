@@ -179,7 +179,8 @@ TEST_CASE("a state reader refuses a text that does not match its length") {
     CHECK(says("name 5 a b\nafter 1\n", "longer than its length"));
     for (const std::string length : {"", "-1", "+3", "3.0", "0x3", "three", "18446744073709551616"})
         CHECK(says("name " + length + " a b\n", "Invalid name"));
-    CHECK(says("name 18446744073709551615 a b\n", "Too long a text 'name'"));
+    const auto longest = std::to_string(std::numeric_limits<std::size_t>::max());
+    CHECK(says("name " + longest + " a b\n", "Too long a text 'name'"));
     CHECK(says("name 16777217 a b\n", "Too long a text 'name'"));
     CHECK(says("name 16777216 a b\n", "ended early"));
     CHECK(reader_error("name 3 a b\n", [](StateReader &in) { in.text("name", 3); }).empty());
