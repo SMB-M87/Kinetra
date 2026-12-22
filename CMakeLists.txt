@@ -375,3 +375,4 @@ if(KINETRA_WARNINGS)
         kinetra_directory_warnings(${CMAKE_CURRENT_SOURCE_DIR})
     endif()
 endif()
+
