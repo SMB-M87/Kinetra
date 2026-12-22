@@ -1,6 +1,7 @@
 #include <kinetra/runtime/ui/explain_mode.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/scene_camera.h>
+#include <kinetra/view/solid_picker.h>
 #include <kinetra/view/synthetic_input.h>
 
 #include <doctest/doctest.h>
@@ -8,6 +9,8 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <string>
+#include <utility>
 #include <vector>
 
 using kinetra::angled_view;
@@ -181,4 +184,41 @@ TEST_CASE("a height changes nothing about explaining in 2D") {
         CHECK(in_2d == ui::explained_at(registry, pixel, SceneCamera{camera}));
         CHECK((in_2d ? in_2d->card : "") == (at.x < 8.25f ? "low" : at.x < 8.5f ? "tall" : ""));
     }
+}
+
+TEST_CASE("the explained shape under a pixel is the solid a picker names there") {
+    const std::vector<Vec2> block{{-2, -1}, {1, -1}, {1, 1}, {-2, 1}}, wall{{-4, 2}, {4, 3}}, tower{{2, -1}};
+    const std::array<std::pair<const std::vector<Vec2> *, float>, 3> shapes{
+        std::pair{&block, 0.f}, std::pair{&wall, 0.3f}, std::pair{&tower, 0.7f}};
+    const std::array<kinetra::SolidHeight, 3> rises{{{0, 1}, {0.5f, 2}, {0, 4}}};
+    for (const SceneView &view : views)
+        for (const bool reversed : {false, true}) {
+            CAPTURE(reversed);
+            CAPTURE(int(view.mode));
+            CAPTURE(view.turn);
+            const SceneCamera eye{camera, view};
+            ui::ExplainRegistry registry;
+            kinetra::SolidPicker picker;
+            for (std::size_t place = 0; place < shapes.size(); ++place) {
+                const std::size_t i = reversed ? shapes.size() - 1 - place : place;
+                const auto &[core, radius] = shapes[i];
+                registry.add_world(*core, radius, std::to_string(place), rises[i]);
+                picker.shape(kinetra::convex_hull(*core, radius), rises[i]);
+            }
+            std::array<int, 3> met{};
+            int differing = 0;
+            const Vec2 middle = *eye.screen({0, 0, 0});
+            for (int y = -200; y <= 200; y += 5)
+                for (int x = -200; x <= 200; x += 5) {
+                    const Vec2 pixel = middle + Vec2{float(x), float(y)};
+                    const auto *entry = ui::explained_at(registry, pixel, eye);
+                    const auto picked = picker.nearest(eye, pixel);
+                    if (picked)
+                        ++met[*picked];
+                    differing += (entry ? entry->card : "") != (picked ? std::to_string(*picked) : "");
+                }
+            CHECK(differing == 0);
+            for (const int count : met)
+                CHECK(count > 0);
+        }
 }

@@ -2431,3 +2431,103 @@ TEST_CASE("the ray of a pixel meets a free mesh where the mesh is drawn, in ever
             CHECK(wrong == 0);
         }
 }
+
+TEST_CASE("a solid that draws nothing is not picked") {
+    Stage stage;
+    const Vec2 middle = stage.runtime.camera.viewport / 2;
+    const SceneView from_above{ViewMode::angled};
+    const auto nothing_there = [&](const SceneView &view, const auto &add) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.tilt);
+        stage.scene_frame(view, [&] {
+            const Solids solids = stage.runtime.solids();
+            add([&](auto... line) { solids.line(line..., white); },
+                [&](auto... box) { solids.box(box..., white); });
+        });
+        REQUIRE_FALSE(stage.inked());
+        SolidPicker picker;
+        add([&](auto... line) { picker.line(line...); }, [&](auto... box) { picker.box(box...); });
+        CHECK_FALSE(picker.nearest(stage.eye(view), middle));
+    };
+    for (const SceneView &view : {SceneView{}, from_above, angled_view})
+        nothing_there(view, [](const auto &line, const auto &) {
+            line(Vec2{0, 0}, Vec2{0, 0}, 0.5f, SolidHeight{0, 2});
+        });
+    for (const SceneView &view : {SceneView{}, from_above}) {
+        nothing_there(view, [](const auto &line, const auto &) {
+            line(Vec2{-2, 0}, Vec2{2, 0}, 0.f, SolidHeight{0, 2});
+        });
+        nothing_there(
+            view, [](const auto &, const auto &box) { box(Vec2{0, 0}, Vec2{2, 0}, 0.f, SolidHeight{0, 2}); });
+    }
+}
+
+TEST_CASE("solids keep their own heights inside a raised scope") {
+    Stage stage;
+    const auto brick = shared_mesh(box_mesh());
+    for (const SceneView &view : tilted_views) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.turn);
+        const auto solids = [&] {
+            const Solids drawn = stage.runtime.solids();
+            drawn.box({0, 0}, {1, 0.5f}, 0.3f, {0, 1}, red);
+            drawn.circle({2, 1}, 0.6f, {0.5f, 1}, green);
+            drawn.line({-3, -1}, {-1, -2}, 0.4f, {0, 0.5f}, blue);
+            drawn.mesh(brick, {-2, 1.5f, 0}, {0.5f, 0.5f, 1}, 0, white);
+        };
+        stage.scene_frame(view, solids);
+        const auto wanted = stage.pixels();
+        for (const BehindSolids behind : {BehindSolids::shown, BehindSolids::hidden}) {
+            stage.scene_frame(view, [&] {
+                const auto high = stage.runtime.raised(3, behind);
+                solids();
+            });
+            const bool same = stage.pixels() == wanted;
+            CHECK(same);
+        }
+    }
+}
+
+TEST_CASE("solids of an earlier scene in the same frame hide nothing in the next scene") {
+    Stage stage;
+    for (const SceneView &view : tilted_views)
+        for (const bool with_own_solid : {false, true}) {
+            CAPTURE(int(view.mode));
+            CAPTURE(view.turn);
+            CAPTURE(with_own_solid);
+            stage.frame([&] {
+                {
+                    const auto first = stage.runtime.scene(view);
+                    stage.runtime.solids().box({0, 0}, {4, 4}, 0, {0, 4}, red);
+                }
+                const auto second = stage.runtime.scene(view);
+                if (with_own_solid)
+                    stage.runtime.solids().box({3, 3}, {0.2f, 0.2f}, 0, {0, 0.1f}, blue);
+                const auto low = stage.runtime.raised(0.5f, BehindSolids::hidden);
+                stage.runtime.renderer().circle({0, 0}, 0.5f, green);
+            });
+            CHECK(stage.at(*stage.eye(view).screen({0, 0, 0.5f})) == solid_pixel(green));
+        }
+}
+
+TEST_CASE("flat shapes cover each other in the order of the calls, whatever their heights and hiding") {
+    Stage stage;
+    for (const SceneView &view : tilted_views)
+        for (const BehindSolids first : {BehindSolids::shown, BehindSolids::hidden})
+            for (const BehindSolids second : {BehindSolids::shown, BehindSolids::hidden}) {
+                CAPTURE(int(view.mode));
+                CAPTURE(view.turn);
+                CAPTURE(int(first));
+                CAPTURE(int(second));
+                stage.scene_frame(view, [&] {
+                    stage.runtime.solids().box({0, 0}, {9, 9}, 0, {0, 0.1f}, red);
+                    {
+                        const auto high = stage.runtime.raised(2, first);
+                        stage.runtime.renderer().box({0, 0}, {3, 3}, 0, blue);
+                    }
+                    const auto low = stage.runtime.raised(1, second);
+                    stage.runtime.renderer().circle({0, 0}, 0.5f, green);
+                });
+                CHECK(stage.at(*stage.eye(view).screen({0, 0, 1})) == solid_pixel(green));
+            }
+}
