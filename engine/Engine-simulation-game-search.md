@@ -10,6 +10,7 @@ Tic-tac-toe is easy for a computer: try every move, every answer, every answer t
 - [Stopping in time](#stopping-in-time)
 - [Remembering positions](#remembering-positions)
 - [Settings and result](#settings-and-result)
+- [Seeing what the search saw](#seeing-what-the-search-saw)
 - [Throws and edge cases](#throws-and-edge-cases)
 
 [Simulation](Engine-simulation) · [Documentation index](Home)
@@ -40,6 +41,8 @@ One side wants the outcome as high as possible, the other as low as possible. Yo
 
 Values are whole numbers, which avoids rounding. By default every move is one step deep. A game can define `depth_cost` to count differently, for example so that a whole round of three pieces counts as one step.
 
+Can your game cheaply guess which moves are good, such as taking a piece in chess? Then define `move_rank(state, move)`: the move with the highest number is tried first. Rank from the view of the side to move. A better guess lets alpha-beta skip more, and a bad one only costs work: the value and the best move stay the same, and equally good moves still go by the order of `moves`.
+
 ## Looking ahead: alpha-beta
 
 Trying everything is wasteful. Suppose you have found a move that gives you 5. For the next move you see that your opponent has an answer that leaves you 3. You need not look at his other answers: this move is already worse. That is *alpha-beta*. It gives the same value as trying everything, with far less work.
@@ -63,7 +66,9 @@ flowchart LR
 
 ## Stopping in time
 
-The search stops at `max_depth`, when the game is solved, or when it has visited `node_budget` positions. An iteration that is cut off halfway is thrown away and the last complete one counts. The first always completes, so there is always a move.
+The search stops at `max_depth`, when the game is solved, or when it has visited `node_budget` positions. An iteration that is cut off halfway is thrown away and the last complete one counts. The first always completes, whatever the budget, so there is always a move.
+
+To search until the game is solved or the budget is spent, set `max_depth` to `no_depth_limit`. That suits a small game that always ends. **Give a game that can repeat a position, or that has very long forced lines, a real `max_depth`.** In the first, reading back remembered lines takes time that the budget does not count, so a search can run far longer than its budget suggests. In the second, the search calls itself once per move ahead and can use up the stack.
 
 Why count positions, and not milliseconds? With a clock a busy computer would look less deep and choose another move. A game could then never be replayed, and a fault never found again.
 
@@ -73,14 +78,25 @@ Different orders of moves often lead to the same position. A table remembers wha
 
 ## Settings and result
 
-`AlphaBetaSettings` holds `max_depth` (64), `node_budget` (20,000 positions over all iterations) and `table_bits` (16, which means 2^16 entries; at most 24).
+`AlphaBetaSettings` holds `max_depth` (64), `node_budget` (20,000 positions over all iterations) and `table_bits` (16, which means 2^16 entries; at most 24). Two switches, `root_values` (off) and `prune` (on), are for [seeing what the search saw](#seeing-what-the-search-saw).
 
-The result holds the `value`, the `principal_variation` (the best move, the best answer to it, and so on), the `depth` completed, the number of `nodes` visited, and `solved`. That last one is true when no line had to be cut off: the value is then the true value of the game and not an estimate. For a game that is already over you get its outcome, and no move.
+The result holds the `value`, the `principal_variation` (the best move, the best answer to it, and so on), the `depth` completed, the number of `nodes` visited, and `solved`. That last one is true when no line had to be cut off: the value is then the proven outcome of the game. Otherwise it is an estimate from `depth` steps ahead. For a game that is already over you get its outcome, and no move.
+
+## Seeing what the search saw
+
+A lesson or a debug view wants more than the best move: how close were the others, and how much work did the search avoid?
+
+**How good was every move?** Alpha-beta stops looking at a move once it is worse than the best, so it does not know *how much* worse. With `root_values` on, the result lists each first move with its exact value at the last completed depth, in the order of `moves`. That costs extra positions, so under the same budget the search may look less deep.
+
+**What was skipped?** `cut_branches` counts the moves never looked at, because an earlier move had already decided the position. `table_hits` counts the positions answered from the table. Like `nodes`, both count over all iterations, including one that was cut off halfway.
+
+**What does the skipping save?** With `prune` off the search tries everything: no skipping, no table and no use of `move_rank`. The value and best move are the same at the same depth, and the difference in `nodes` is what skipping and the table save together. Compare at the same completed `depth`; under the same budget both simply stop at about the same count. Give such a search a small `max_depth`.
 
 ## Throws and edge cases
 
 - `std::invalid_argument` for a depth of 0, a table above 24 bits, a position that is not over but has no moves, and a value beyond `game_value_limit`.
 - Every chain of moves with a depth cost of 0 must end, or the search does not.
+- The budget does not limit the first iteration. When most moves have a depth cost of 0, that iteration is a whole round; with `prune` off it tries every combination in it, and a small `max_depth` does not help.
 - The line in `principal_variation` can be shorter than the depth, when the table no longer holds the rest of it.
 - Use one search object per thread. An exception from your game comes through.
 
