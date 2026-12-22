@@ -404,6 +404,31 @@ struct FragileStateGame {
     std::uint64_t hash(const State &s) const { return graph.hash(s.at); }
 };
 
+struct HistoryGame {
+    using Move = int;
+    using State = std::vector<Move>;
+
+    bool maximizing(const State &s) const { return s.size() % 2 == 0; }
+    void moves(const State &, std::vector<Move> &out) const { out.insert(out.end(), {1, 2, 3}); }
+    State apply(State s, Move m) const {
+        s.push_back(m);
+        return s;
+    }
+    std::optional<GameValue> terminal_value(const State &) const { return std::nullopt; }
+    GameValue evaluate(const State &s) const {
+        GameValue value = 1000 * static_cast<GameValue>(s.size());
+        for (std::size_t i = 0; i < s.size(); ++i)
+            value += s[i] * static_cast<GameValue>(i % 3 + 1);
+        return value;
+    }
+    std::uint64_t hash(const State &s) const {
+        std::uint64_t h = 1;
+        for (const Move m : s)
+            h = 4 * h + static_cast<std::uint64_t>(m);
+        return h;
+    }
+};
+
 struct TreeSize {
     std::uint64_t positions{};
     bool horizon{};
@@ -1259,6 +1284,24 @@ TEST_CASE("a search can start from a move read out of its own result") {
         }
     }
     CHECK(followed > 50);
+}
+
+TEST_CASE("a search can start from the whole line of its own result") {
+    const HistoryGame game;
+    for (const AlphaBetaSettings &settings : every_way(3, unlimited)) {
+        AlphaBetaSearch<HistoryGame> search(settings);
+        const HistoryGame::State line = search.search(game, {}).principal_variation;
+        REQUIRE(line.size() == 3);
+        const auto fresh = alpha_beta_search(game, line, settings);
+        CHECK(fresh.value > 6000);
+
+        search.start(game, search.result().principal_variation);
+        search.advance(unlimited);
+        CHECK(same_in_full(search.result(), fresh));
+
+        search.search(game, {});
+        CHECK(same_in_full(search.search(game, search.result().principal_variation), fresh));
+    }
 }
 
 TEST_CASE("a move whose copy throws never leaves a result of two depths") {
