@@ -197,5 +197,8 @@ TEST_CASE("a picker refuses what the solids refuse") {
                     std::invalid_argument);
     CHECK_THROWS_AS(solids.shape(ConvexShape{}, {0, 1}), std::invalid_argument);
     CHECK_THROWS_AS(solids.mesh(nullptr, {0, 0, 0}, {1, 1, 1}, 0), std::invalid_argument);
+    const SolidMesh brick{box_mesh()};
+    CHECK_THROWS_AS(solids.mesh({std::shared_ptr<const SolidMesh>{}, &brick}, {0, 0, 0}, {1, 1, 1}, 0),
+                    std::invalid_argument);
     CHECK(solids.size() == 0);
 }

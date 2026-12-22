@@ -153,6 +153,11 @@ void BatchRenderer::end_scene() {
     scene_.reset();
 }
 
+void BatchRenderer::free_released_meshes() {
+    if (solids_)
+        solids_->free_released_meshes();
+}
+
 void BatchRenderer::scene_vertex(Vec3 point, Color color, BehindSolids behind) {
     flush_solids();
     if (behind != behind_solids_)

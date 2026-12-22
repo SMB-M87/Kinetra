@@ -237,11 +237,11 @@ class SolidMesh {
     static Vec3 checked_normal(const MeshVertex &vertex) {
         if (!finite(vertex.position) || !finite(vertex.normal))
             throw std::invalid_argument("A solid mesh needs finite positions and normals");
-        const Vec3 normal = normalized(vertex.normal);
-        constexpr float slack = 0.001f;
-        if (!(std::abs(length(normal) - 1) < slack))
+        const Vec3 normal = vertex.normal;
+        const float largest = std::max({std::abs(normal.x), std::abs(normal.y), std::abs(normal.z)});
+        if (!(largest > 0))
             throw std::invalid_argument("A solid mesh needs normals with a direction");
-        return normal;
+        return normalized(normal / largest);
     }
     void require_triangles() const {
         if (mesh_.vertices.size() > most_vertices)

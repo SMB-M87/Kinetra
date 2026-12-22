@@ -1731,6 +1731,40 @@ TEST_CASE("a free mesh may go as soon as it is drawn, and the card frees it with
     CHECK(glGetError() == GL_NO_ERROR);
 }
 
+TEST_CASE("a 2D scene frees the meshes the lab let go of and keeps its pixels") {
+    Stage stage;
+    const auto vertex_arrays = [] {
+        int count = 0;
+        for (GLuint name = 1; name < 200; ++name)
+            count += glIsVertexArray(name) == GL_TRUE;
+        return count;
+    };
+    const auto draw_flat = [&] {
+        stage.frame([&] {
+            stage.runtime.renderer().circle({-2, 0}, 1, red);
+            const auto scene = stage.runtime.scene(SceneView{});
+            stage.runtime.solids().box({2, 0}, {1, 0.5f}, 0.3f, {0, 1}, green);
+        });
+        return stage.pixels();
+    };
+    const auto wanted = draw_flat();
+    stage.scene_frame(angled_view, [&] { stage.runtime.solids().box({0, 0}, {1, 1}, 0, {0, 1}, red); });
+    const int before = vertex_arrays();
+    std::vector<std::shared_ptr<const SolidMesh>> meshes;
+    for (int i = 0; i < 5; ++i)
+        meshes.push_back(shared_mesh(box_mesh()));
+    stage.scene_frame(angled_view, [&] {
+        for (const auto &mesh : meshes)
+            stage.runtime.solids().mesh(mesh, {0, 0, 0}, {1, 1, 1}, 0, red);
+    });
+    CHECK(vertex_arrays() == before + 5);
+    meshes.resize(2);
+    const bool same = draw_flat() == wanted;
+    CHECK(same);
+    CHECK(vertex_arrays() == before + 2);
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
 TEST_CASE("a free mesh is refused without a mesh, with a bad place or scale, or outside a scene") {
     Stage stage;
     const Solids solids = stage.runtime.solids();
@@ -2175,25 +2209,17 @@ TEST_CASE("two meshes kept alive by one owner are drawn as two shapes") {
     }
 }
 
-TEST_CASE("meshes that the lab keeps alive itself are drawn as the shapes they are") {
+TEST_CASE("a mesh that only the lab keeps alive is refused in every view") {
     Stage stage;
-    const SolidMesh block{box_mesh()}, ball{sphere_mesh()};
-    const auto borrowed = [](const SolidMesh &mesh) {
-        return std::shared_ptr<const SolidMesh>{std::shared_ptr<void>{}, &mesh};
-    };
-    const auto own_block = shared_mesh(box_mesh()), own_ball = shared_mesh(sphere_mesh());
-    const auto picture = [&](const auto &first, const auto &second) {
-        stage.scene_frame(angled_view, [&] {
-            stage.runtime.solids().mesh(first, {-2, 0, 0}, {1, 1, 1}, 0, red);
-            stage.runtime.solids().mesh(second, {2, 0, 0}, {1, 1, 2}, 0, green);
+    const SolidMesh block{box_mesh()};
+    const std::shared_ptr<const SolidMesh> borrowed{std::shared_ptr<void>{}, &block};
+    for (const SceneView &view : {SceneView{}, angled_view, perspective_view}) {
+        CAPTURE(int(view.mode));
+        stage.scene_frame(view, [&] {
+            CHECK_THROWS_AS(stage.runtime.solids().mesh(borrowed, {0, 0, 0}, {1, 1, 1}, 0, red),
+                            std::invalid_argument);
         });
-        return stage.pixels();
-    };
-    const auto wanted = picture(own_block, own_ball);
-    for (int frame = 0; frame < 3; ++frame) {
-        CAPTURE(frame);
-        const bool same = picture(borrowed(block), borrowed(ball)) == wanted;
-        CHECK(same);
+        CHECK_FALSE(stage.inked());
     }
 }
 
@@ -2312,6 +2338,58 @@ TEST_CASE("a mesh with rounded light pressed flat is a plate without garbage") {
                     CHECK(pixel[i] > solid_pixel(color)[i] / 3);
             }
         }
+}
+
+TEST_CASE("a mesh without height is a plate in the color of the lab up to its edge") {
+    Stage stage;
+    const Color color = bytes(240, 200, 120);
+    for (const Mesh &mesh : {gem_mesh(), sphere_mesh(), cylinder_mesh()})
+        for (const SceneView &view : tilted_views) {
+            CAPTURE(mesh.vertices.size());
+            CAPTURE(int(view.mode));
+            CAPTURE(view.turn);
+            const auto solid = shared_mesh(mesh);
+            stage.scene_frame(view,
+                              [&] { stage.runtime.solids().mesh(solid, {0, 0, 0}, {2, 2, 0}, 0.4f, color); });
+            int plate = 0, other = 0;
+            for (int y = 0; y < 240; ++y)
+                for (int x = 0; x < 320; ++x) {
+                    const Rgba pixel = stage.at(Vec2{float(x), float(y)} + pixel_center);
+                    if (near(pixel, color))
+                        ++plate;
+                    else if (pixel != solid_pixel(black))
+                        ++other;
+                }
+            CHECK(plate > 500);
+            CHECK(other == 0);
+        }
+}
+
+TEST_CASE("a mesh without width on either axis is lit as a very thin one") {
+    Stage stage;
+    stage.runtime.camera.pixels_per_unit = 40;
+    const Color color = bytes(240, 200, 120);
+    for (const Mesh &mesh : {gem_mesh(), sphere_mesh(), ramp_mesh()})
+        for (const SceneView &view : tilted_views)
+            for (const bool along_x : {true, false}) {
+                CAPTURE(mesh.vertices.size());
+                CAPTURE(int(view.mode));
+                CAPTURE(view.turn);
+                CAPTURE(along_x);
+                const auto solid = shared_mesh(mesh);
+                const auto picture = [&](float width) {
+                    const Vec3 scale = along_x ? Vec3{width, 1.5f, 2} : Vec3{1.5f, width, 2};
+                    stage.scene_frame(
+                        view, [&] { stage.runtime.solids().mesh(solid, {0, 0, 0}, scale, 0.6f, color); });
+                    return stage.pixels();
+                };
+                const auto thin = picture(0.00001f), flat = picture(0);
+                CHECK(stage.inked());
+                std::size_t apart = 0;
+                for (std::size_t i = 0; i < flat.size(); ++i)
+                    apart += std::abs(int(flat[i]) - int(thin[i])) > 2;
+                CHECK(apart <= 60);
+            }
 }
 
 TEST_CASE("the ray of a pixel meets a free mesh where the mesh is drawn, in every view") {

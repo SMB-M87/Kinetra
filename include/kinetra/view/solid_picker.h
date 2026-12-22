@@ -41,6 +41,8 @@ inline void require_line(Vec2 from, Vec2 to, float width, SolidHeight rise) {
 inline void require_mesh(const std::shared_ptr<const SolidMesh> &mesh, Vec3 place, Vec3 scale, float angle) {
     if (!mesh)
         throw std::invalid_argument("A solid needs a mesh");
+    if (mesh.use_count() == 0)
+        throw std::invalid_argument("A mesh needs a shared pointer with an owner");
     if (!finite(place) || !finite(scale) || scale.x < 0 || scale.y < 0 || scale.z < 0 ||
         !std::isfinite(angle))
         throw std::invalid_argument("A mesh needs a finite place and angle and a finite scale of 0 or more");
