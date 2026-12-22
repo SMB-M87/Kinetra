@@ -719,3 +719,19 @@ TEST_CASE("in random clutter a camera stays out of every shape and reports every
         CHECK(fastest < 60);
     }
 }
+
+TEST_CASE("a flying camera keeps a tilt outside its limits until it is turned back, and reports a jump") {
+    SolidScene scene;
+    FlyCamera camera{fly, {{0, 0, 5}, 0, 0.02f, 1}};
+    CHECK_FALSE(camera.advance(scene, {}, 1. / 60));
+    CHECK(camera.view().tilt == 0.02f);
+    camera.advance(scene, {0, 0, 0, 0, -1}, 1. / 60);
+    CHECK(camera.view().tilt == 0.02f);
+    camera.advance(scene, {0, 0, 0, 0, 0.5f}, 1. / 60);
+    camera.advance(scene, {0, 0, 0, 0, -1}, 1. / 60);
+    CHECK(camera.view().tilt == fly.least_tilt);
+    scene.insert(box({0, 0, 5}, {1, 1, 1}));
+    CHECK(camera.advance(scene, {}, 1. / 60));
+    CHECK(clearance(scene, camera.view().place) > 0.18f);
+    CHECK_FALSE(camera.advance(scene, {}, 1. / 60));
+}

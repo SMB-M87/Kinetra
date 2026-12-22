@@ -61,9 +61,12 @@ struct Ease {
     }
 };
 
+inline void require_camera_time(double seconds) {
+    require_camera(std::isfinite(seconds) && seconds >= 0, "A camera moves on by a finite time, not back");
+}
+
 template <class Step> void in_camera_steps(double seconds, Step step) {
     constexpr double steps_per_second = 120, most_steps = 240;
-    require_camera(std::isfinite(seconds) && seconds >= 0, "A camera moves on by a finite time, not back");
     const double count = std::clamp(std::ceil(seconds * steps_per_second), 1., most_steps);
     const auto each = static_cast<float>(seconds / count);
     if (!(each > 0))
@@ -123,9 +126,8 @@ class LeashedEye {
             put(scene, point, wanted, radius);
             return true;
         };
-        if (scene.nearest(place_, radius * least_room * 0.9f))
-            place_ = roomy_place(scene, place_, radius);
-        if (!open(scene, place_, corners_.front(), radius))
+        if (scene.nearest(place_, radius * least_room * 0.9f) ||
+            !open(scene, place_, corners_.front(), radius))
             return cut();
         carry(scene, point, radius);
         const Vec3 pivot = roomy_place(scene, point, radius);
@@ -208,10 +210,10 @@ class EasedSight {
         turn_ = turn_goal_ = view.turn;
         tilt_ = tilt_goal_ = view.tilt;
     }
-    void look(Vec3 from, Vec3 target, const Ease &ease) {
+    void look(Vec3 from, Vec3 target, float turn_overhead, const Ease &ease) {
         EyeView goal;
         goal.place = from;
-        goal.turn = turn_goal_;
+        goal.turn = turn_overhead;
         goal.tilt = tilt_goal_;
         goal = looking_at(goal, target);
         turn_ = ease.toward_angle(turn_, turn_goal_, goal.turn);
@@ -292,6 +294,7 @@ class FollowCamera {
 
     bool advance(const SolidScene &scene, const Followed &followed, double seconds) {
         require(followed);
+        detail::require_camera_time(seconds);
         if (!before_) {
             cut(scene, followed);
             return true;
@@ -340,7 +343,7 @@ class FollowCamera {
             settle(now);
             return true;
         }
-        sight_.look(eye_.place(), target(now.point), look);
+        sight_.look(eye_.place(), target(now.point), turn_, look);
         const float lens = field(now.speed);
         view_ = {eye_.place(), sight_.turn(), sight_.tilt(), look.toward(view_.field_of_view, lens, lens)};
         before_ = now;
@@ -431,6 +434,7 @@ class OrbitCamera {
 
     bool advance(const SolidScene &scene, Vec3 point, double seconds) {
         require(point);
+        detail::require_camera_time(seconds);
         if (!before_) {
             cut(scene, point);
             return true;
@@ -467,7 +471,7 @@ class OrbitCamera {
             settle(point);
             return true;
         }
-        sight_.look(eye_.place(), point, look);
+        sight_.look(eye_.place(), point, now_.turn, look);
         const float lens = settings_.field_of_view;
         view_ = {eye_.place(), sight_.turn(), sight_.tilt(), look.toward(view_.field_of_view, lens, lens)};
         before_ = point;
@@ -526,25 +530,28 @@ class FlyCamera {
         velocity_ = {};
     }
 
-    void advance(const SolidScene &scene, const FlyInput &input, double seconds) {
+    bool advance(const SolidScene &scene, const FlyInput &input, double seconds) {
         const Vec3 asked{input.right, input.ahead, input.up};
         detail::require_camera(finite(asked) && std::isfinite(input.turn) && std::isfinite(input.tilt),
                                "A flying camera needs finite input");
-        detail::require_camera(std::isfinite(seconds) && seconds >= 0,
-                               "A camera moves on by a finite time, not back");
+        detail::require_camera_time(seconds);
         view_.turn = wrapped_angle(view_.turn + input.turn);
-        view_.tilt = std::clamp(view_.tilt + input.tilt, settings_.least_tilt, settings_.most_tilt);
+        view_.tilt = std::clamp(view_.tilt + input.tilt, std::min(settings_.least_tilt, view_.tilt),
+                                std::max(settings_.most_tilt, view_.tilt));
         const Vec3 along = sight_direction(view_.turn, view_.tilt);
         const Vec3 right = at_height(unit_vector(view_.turn), 0);
         const Vec3 way = right * asked.x + along * asked.y + Vec3{0, 0, asked.z};
         const Vec3 goal = way * (settings_.speed / std::max(1.f, length(way)));
-        detail::in_camera_steps(seconds, [&](float, float step) { move(scene, goal, step); });
+        bool was_cut = false;
+        detail::in_camera_steps(seconds, [&](float, float step) { was_cut |= move(scene, goal, step); });
+        return was_cut;
     }
 
   private:
-    void move(const SolidScene &scene, Vec3 goal, float step) {
+    bool move(const SolidScene &scene, Vec3 goal, float step) {
         constexpr float least_room = 0.5f;
-        if (scene.nearest(view_.place, settings_.radius * least_room))
+        const bool buried = scene.nearest(view_.place, settings_.radius * least_room).has_value();
+        if (buried)
             view_.place = detail::roomy_place(scene, view_.place, settings_.radius);
         const detail::Ease ease{settings_.ease_seconds, step};
         const Vec3 way = goal * step + (velocity_ - goal) * (ease.lag * step);
@@ -552,6 +559,7 @@ class FlyCamera {
         slide(scene, way);
         const float lens = settings_.field_of_view;
         view_.field_of_view = ease.toward(view_.field_of_view, lens, lens);
+        return buried;
     }
     void slide(const SolidScene &scene, Vec3 way) {
         constexpr int most_turns = 4;
