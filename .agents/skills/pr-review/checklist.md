@@ -82,6 +82,8 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **Trial: refuse before the action what a hook would refuse, or call the hook inside the action's error handling**: a hook that throws after the action leaves it done but not recorded (case: SMB-M87/Kinetra#580; look again at the v0.3.0 retro).
 - **Bound every text a shared file supplies where the file is read, before layout or drawing code loops over it**: `ui::elided` costs the square of the length, so one long field stops the screen.
 - **Derive a remedy from the detector's output**, or carry every condition that ends that output into the remedy's contract.
+- **When a fix splits one step into two calls, test the second call after a first call that did nothing**, with state left from an earlier frame: the early return of the first does not protect the second.
+- **When a longer-lived object stores a function that a session gives it, test a frame after that session is gone.**
 - **When a fix resets one piece of state a call depends on, reset its whole group** (all pack parameters, not one).
 - **Save and restore OpenGL state with the object it belongs to bound** (`GL_READ_BUFFER` belongs to the read framebuffer).
 - **Size a spatial grid's cells from the widest query that runs on it, and test the tuning that widens that query most.**

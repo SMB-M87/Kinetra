@@ -26,7 +26,11 @@ const runs = [
   {
     mode: 'session',
     query: '',
-    expect: ['kinetra-web-smoke: ok session', 'kinetra-web-smoke: session asks to exit'],
+    expect: [
+      'kinetra-web-smoke: ok session',
+      'kinetra-web-smoke: history ok session',
+      'kinetra-web-smoke: session asks to exit',
+    ],
     audio: true,
   },
   {

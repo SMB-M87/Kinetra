@@ -113,9 +113,11 @@ if(KINETRA_BUILD_RUNTIME)
         src/runtime/effects.cpp
         src/runtime/error_view.cpp
         src/runtime/file_dialog.cpp
+        src/runtime/frame_history.cpp
         src/runtime/frame_loop.cpp
         src/runtime/frame_pacer.cpp
         src/runtime/frame_reader.cpp
+        src/runtime/frame_ring.cpp
         src/runtime/inspector_view.cpp
         src/runtime/renderer.cpp
         src/runtime/runtime.cpp
@@ -162,6 +164,8 @@ if(KINETRA_BUILD_RUNTIME)
             SOURCES tests/sound_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_file_dialog_tests PREFIX kinetra_file_dialog
             SOURCES tests/file_dialog_tests.cpp LIBRARIES Kinetra::Runtime)
+        kinetra_add_doctest(kinetra_frame_history_tests PREFIX kinetra_frame_history
+            SOURCES tests/frame_history_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_settings_view_tests PREFIX kinetra_settings_view
             SOURCES tests/settings_view_tests.cpp tests/settings_choice_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_ui_widgets_tests PREFIX kinetra_ui_widgets
@@ -391,8 +395,8 @@ if(BUILD_TESTING)
 endif()
 if(BUILD_TESTING AND KINETRA_BUILD_RUNTIME AND KINETRA_TEST_GRAPHICS)
     kinetra_add_doctest(kinetra_engine_runtime_tests PREFIX kinetra_engine_graphics
-        SOURCES tests/runtime_tests.cpp LIBRARIES Kinetra::Launcher Kinetra::Simulation SDL2::SDL2
-        OpenGL::GL
+        SOURCES tests/runtime_tests.cpp tests/frame_history_drawing_tests.cpp
+        LIBRARIES Kinetra::Launcher Kinetra::Simulation Kinetra::Film SDL2::SDL2 OpenGL::GL
         LABELS graphics)
     kinetra_add_doctest(kinetra_scene_drawing_tests PREFIX kinetra_scene_graphics
         SOURCES tests/scene_drawing_tests.cpp tests/smooth_edges_tests.cpp tests/view_switch_drawing_tests.cpp
