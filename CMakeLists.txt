@@ -99,6 +99,7 @@ if(KINETRA_BUILD_RUNTIME)
         src/runtime/batch_renderer.cpp
         src/runtime/effects.cpp
         src/runtime/error_view.cpp
+        src/runtime/file_dialog.cpp
         src/runtime/frame_loop.cpp
         src/runtime/frame_pacer.cpp
         src/runtime/frame_reader.cpp
@@ -124,6 +125,9 @@ if(KINETRA_BUILD_RUNTIME)
     target_include_directories(kinetra_runtime PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/include)
     target_link_libraries(kinetra_runtime PRIVATE SDL2::SDL2 OpenGL::GL ${CMAKE_DL_LIBS})
+    if(WIN32)
+        target_link_libraries(kinetra_runtime PRIVATE Threads::Threads ole32 uuid)
+    endif()
     if(EMSCRIPTEN)
         target_link_libraries(kinetra_runtime INTERFACE SDL2::SDL2 OpenGL::GL)
     endif()
