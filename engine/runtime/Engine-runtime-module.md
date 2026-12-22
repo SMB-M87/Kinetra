@@ -79,7 +79,7 @@ flowchart LR
 
 ## What to change together
 
-**A row of the settings panel.** A new kind needs its height in `SettingsOverlay::layout()`, a branch for clicking and drawing, and a case in `settings_view_tests.cpp`.
+**A row of the settings panel.** A new kind needs its height in `SettingsOverlay::layout()`, a branch for clicking and drawing, and a case in `settings_view_tests.cpp`. A row that Kinetra supplies ready-made has its card in `tools/cards/settings.md`.
 
 **A kind of debug row.** A `DebugEntryKind`, its icon in the theme, its branch in `DebugMenu::draw_mark`, a click in `launcher_tests.cpp` and a pixel in `runtime_tests.cpp`.
 
@@ -97,13 +97,15 @@ flowchart LR
 
 **A sound or a wave.** See [adding to the sound](Engine-runtime-sound#adding-to-it).
 
+**A shader for a scene.** Its colors pass from corner to pixel as `centroid`. Without that, the soft rim of a circle gets too heavy when the [edges are smooth](Engine-ui-camera-views-drawing#smooth-edges); `smooth_edges_tests.cpp` guards it for the shaders there are.
+
 **Something inside the window.** Change the part that owns it and keep the parts separate. The graphics tests use only the public functions, so they are your safety net.
 
 ## Files not to edit by hand
 
 - `font_atlas.inc` and `font_metrics.inc` come from [make_font.py](Tools#make_fontpy).
 - `window_icon.inc` comes from [make_icon.py](Tools#make_iconpy).
-- `kinetra_cards.h` comes from [make_cards.py](Tools#make_cardspy). It is empty at present, because Kinetra has no cards of its own yet.
+- `kinetra_cards.h` comes from [make_cards.py](Tools#make_cardspy). It holds the cards of `tools/cards/`, for the parts of a panel that Kinetra itself supplies.
 - `glad.c` is the generated loader for OpenGL, described in [its own note](https://github.com/SMB-M87/Kinetra/blob/main/include/glad/README.md).
 
 ## Open points

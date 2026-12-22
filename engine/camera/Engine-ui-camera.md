@@ -27,7 +27,7 @@ The window keeps the camera's size up to date on every poll. It is in window pix
 
 **A shifted camera for one drawing.** `ScopedCameraShift` moves the camera while it exists and then puts it back. Use it to follow the smoothly drawn position of a body, while the rest of the game keeps the real one.
 
-This camera looks straight down. To tilt or turn the view, or to look with perspective, wrap it in a `SceneCamera`: [Looking at the world at an angle](Engine-ui-camera-views). There a name can also stand [above a solid](Engine-ui-camera-views-drawing#names-above-a-solid).
+This camera looks straight down. To tilt or turn the view, or to look with perspective, wrap it in a `SceneCamera`: [Looking at the world at an angle](Engine-ui-camera-views). The player can [switch between the views](Engine-ui-camera-views-switch). There a name can also stand [above a solid](Engine-ui-camera-views-drawing#names-above-a-solid).
 
 ## Outlines and routes
 

@@ -9,6 +9,7 @@ Nearly everything about menus, buttons and input can be tested without opening a
 - [The UI kit](#the-ui-kit)
 - [Menu and overlays](#menu-and-overlays)
 - [Pixels](#pixels)
+- [How long a scene takes](#how-long-a-scene-takes)
 - [Writing one](#writing-one)
 
 [Changing the runtime and launcher](Engine-runtime-module) · [Documentation index](Home)
@@ -61,7 +62,7 @@ Which level you need for which change is in [testing](Tools-testing), and how a 
 
 *Takeaway:* a test finds a row or button through the panel's own functions, so a new layout does not break it.
 
-Three small suites belong to single pages. `kinetra_label_stack` checks that [names above a crowd](Engine-ui-camera#names-above-a-crowd) move out of each other's way. `kinetra_layer_set` covers [debug layers](Engine-launcher-overlays-layers) with their parts and rows. `kinetra_debug_steer` covers the ids of rows, switching systems by name, and the [records of changes](Engine-launcher-overlays-steering).
+A few small suites belong to single pages. `kinetra_label_stack` checks that [names above a crowd](Engine-ui-camera#names-above-a-crowd) move out of each other's way. `kinetra_layer_set` covers [debug layers](Engine-launcher-overlays-layers) with their parts and rows. `kinetra_debug_steer` covers the ids of rows, switching systems by name, and the [records of changes](Engine-launcher-overlays-steering). `kinetra_view_switch` covers how the camera [tips over to another view](Engine-ui-camera-views-switch#how-the-camera-moves).
 
 ## Pixels
 
@@ -69,11 +70,15 @@ Three small suites belong to single pages. `kinetra_label_stack` checks that [na
 
 It also opens, resizes and closes real windows, runs the launcher's loop with its fade and previews, and compares the window's own events with the [scripted input](Engine-runtime-scripted-input#is-it-really-the-same).
 
-`kinetra_scene_graphics` ([scene_drawing_tests.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/scene_drawing_tests.cpp)) does the same for [scenes](Engine-ui-camera-views-drawing). Most of its cases run in several views at once. They check that the picture from above does not change, that the nearest solid shows, and that a pixel and the camera agree on a place.
+`kinetra_scene_graphics` ([scene_drawing_tests.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/scene_drawing_tests.cpp)) does the same for [scenes](Engine-ui-camera-views-drawing). Most of its cases run in several views at once. They check that the picture from above does not change, that the nearest solid shows, and that a pixel and the camera agree on a place. The suite has two more files: `smooth_edges_tests.cpp` for the [smooth edges](Engine-ui-camera-views-drawing#smooth-edges), and `view_switch_drawing_tests.cpp` for the picture while the camera moves. A test that wants only two colors at an edge calls `smooth_edges(false)` first.
 
 Both are built only with `KINETRA_TEST_GRAPHICS`, which the graphics presets switch on. When you add a drawing, add a case to one of them that looks at a few telling pixels.
 
 Two more programs look from outside. The [consumer](Tools-tests#external-consumer) builds against the public headers as another project would. The [browser test](Tools#web_smokemjs) opens the web build in a real browser and touches it with two fingers.
+
+## How long a scene takes
+
+`kinetra_scene_benchmark` ([scene_benchmark.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/scene_benchmark.cpp)) measures the processor time of [thousands of solids](Engine-ui-camera-views-solids#what-a-solid-costs), with hard and with smooth edges. It is no test and is built only when you name it as the target. In a build with the `web` preset, open its page in a browser; the table comes out on the console. CI does not build it, so build it when you change what it calls.
 
 ## Writing one
 

@@ -24,9 +24,9 @@ runtime.end();
 
 Everything between `begin` and `end` belongs to one frame. `begin` clears the window with a background color; `end` shows the result. You give positions and sizes in world units, and the runtime's [camera](Engine-ui-camera#the-camera) turns them into pixels.
 
-The [renderer](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/renderer.h) knows `circle`, `box` (which can be turned), `line`, `polygon` and `image`. `faded_polygon` fades out toward its edge, which makes the shadow below a panel. For a body from the simulation there is `draw_body` in [body_view.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/body_view.h): it draws the right shape at the right place, and `draw_heading` adds a line that shows which way it is turned.
+The [renderer](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/renderer.h) knows `circle`, `ellipse` and `ellipse_outline`, `box` (which can be turned), `line`, `polygon` and `image`. An ellipse shows a round thing that turns over, such as a coin: make one radius `radius * std::abs(std::cos(turn))`. Seen exactly from its side it stays a line one pixel wide, so the coin never disappears halfway. `faded_polygon` fades out toward its edge, which makes the shadow below a panel. For a body from the simulation there is `draw_body` in [body_view.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/body_view.h): it draws the right shape at the right place, and `draw_heading` adds a line that shows which way it is turned.
 
-These shapes are flat and seen from straight above. To tilt the view and give shapes a height, draw them [in a scene](Engine-ui-camera-views-drawing).
+These shapes are flat and seen from straight above. To tilt the view and give shapes a height, draw them [in a scene](Engine-ui-camera-views-drawing); there `draw_body` can [make a body stand up](Engine-ui-camera-views-solids#bodies-of-the-simulation).
 
 Later drawing covers earlier drawing, except between the solids of such a scene. Shapes are collected and sent to the graphics card in groups, because that is much faster than one by one. An image or a piece of text ends a group, so the order stays exactly that of your calls.
 
