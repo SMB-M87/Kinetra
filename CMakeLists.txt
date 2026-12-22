@@ -59,6 +59,8 @@ add_library(kinetra_simulation
     src/simulation/right_of_way.cpp
     src/simulation/weighted_grid.cpp
     src/simulation/steering.cpp
+    src/view/sky_light.cpp
+    src/view/surface_mesh.cpp
 )
 add_library(Kinetra::Simulation ALIAS kinetra_simulation)
 target_compile_features(kinetra_simulation PUBLIC cxx_std_20)
@@ -251,6 +253,10 @@ if(BUILD_TESTING)
         LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_view_switch_tests PREFIX kinetra_view_switch
         SOURCES tests/view_switch_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_eye_camera_tests PREFIX kinetra_eye_camera
+        SOURCES tests/eye_camera_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_camera_rig_tests PREFIX kinetra_camera_rig
+        SOURCES tests/camera_rig_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_mesh_tests PREFIX kinetra_mesh
         SOURCES tests/mesh_tests.cpp LIBRARIES Kinetra::Simulation)
     add_test(NAME kinetra_label_stack:empty_filter_fails
@@ -323,6 +329,8 @@ if(BUILD_TESTING)
         SOURCES tests/solid3_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_solid_scene_tests PREFIX kinetra_solid_scene
         SOURCES tests/solid_scene_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_surface_mesh_tests PREFIX kinetra_surface_mesh
+        SOURCES tests/surface_mesh_tests.cpp tests/sky_light_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_graph_tests PREFIX kinetra_graph
         SOURCES tests/graph_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_assignment_tests PREFIX kinetra_assignment
