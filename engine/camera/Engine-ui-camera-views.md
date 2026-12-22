@@ -13,7 +13,7 @@ Seen from straight above, a tower and a low wall look the same. Tilt the view an
 
 [Camera and debug drawing](Engine-ui-camera) · [Documentation index](Home)
 
-Subpages: [Drawing the world at an angle](Engine-ui-camera-views-drawing) · [Solids: shapes with a height](Engine-ui-camera-views-solids) · [Switching between 2D, 2.5D and 3D](Engine-ui-camera-views-switch)
+Subpages: [Drawing the world at an angle](Engine-ui-camera-views-drawing) · [Solids: shapes with a height](Engine-ui-camera-views-solids) · [Switching between 2D, 2.5D and 3D](Engine-ui-camera-views-switch) · [A free camera that follows, orbits and flies](Engine-ui-camera-views-free)
 
 ## Three ways to look
 
@@ -49,6 +49,8 @@ flowchart LR
 *Takeaway:* drawing and picking ask the same value, so a click lands on what the player sees.
 
 To draw, give the same view to a scene, which puts the world on the screen as this camera sees it: [Drawing the world at an angle](Engine-ui-camera-views-drawing). In the flat mode a `SceneCamera` gives exactly the answers of `Camera2D`.
+
+This camera always looks down at the floor. To look at the horizon or the sky, or to ride along behind something, use [the free camera](Engine-ui-camera-views-free).
 
 ## From the world to the screen
 
