@@ -1036,6 +1036,37 @@ TEST_CASE("input u holds the letter U alone, beside B, and the capital U is no k
     CHECK_FALSE(frame.down(Key::b));
 }
 
+TEST_CASE("input holds control while Z and Y are tapped, and del is the only name of the Delete key") {
+    using kinetra::Key;
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    const auto pressed = [&run] {
+        const auto frame = run.input.next_frame();
+        std::vector<Key> keys;
+        for (std::size_t k = 0; k < static_cast<std::size_t>(Key::count); ++k)
+            if (frame.hit(static_cast<Key>(k)))
+                keys.push_back(static_cast<Key>(k));
+        CHECK_FALSE(frame.other_pressed);
+        return std::pair{keys, frame.down(Key::control)};
+    };
+    answer(control, "input press control");
+    CHECK((pressed() == std::pair{std::vector{Key::control}, true}));
+    CHECK(answer(control, "input tap z") == R"({"ok":true,"tick":0,"command":"input","event":"tap z"})");
+    CHECK((pressed() == std::pair{std::vector{Key::z}, true}));
+    answer(control, "input tap y");
+    CHECK((pressed() == std::pair{std::vector{Key::y}, true}));
+    answer(control, "input release control");
+    answer(control, "input tap del");
+    CHECK((pressed() == std::pair{std::vector{Key::del}, false}));
+    for (const std::string name : {"delete", "Del", "Z", "Y"}) {
+        CAPTURE(name);
+        const std::string refused = answer(control, "input tap " + name);
+        CHECK(refused.find(R"("ok":false)") != std::string::npos);
+        CHECK(refused.find("no key " + name) != std::string::npos);
+        CHECK((pressed() == std::pair{std::vector<Key>{}, false}));
+    }
+}
+
 #if !defined(__EMSCRIPTEN__)
 
 namespace {
