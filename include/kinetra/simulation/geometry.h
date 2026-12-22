@@ -57,6 +57,8 @@ std::optional<Penetration> penetration(const ConvexShape &a, const ConvexShape &
                                        const GeometrySettings &settings = {});
 std::optional<Penetration> penetration(const Body &a, const Body &b, const GeometrySettings &settings = {});
 
+bool covered(const ConvexShape &shape, std::span<const ConvexShape> covers, float tolerance = 0);
+
 struct TimeOfImpact {
     float time;
     Vec2 normal;

@@ -177,6 +177,84 @@ void check_same(const Outcome &first, const Outcome &second) {
     }
 }
 
+struct Exact {
+    double x{}, y{}, z{};
+};
+
+Exact exact(Vec3 v) {
+    return {v.x, v.y, v.z};
+}
+Exact minus(Exact a, Exact b) {
+    return {a.x - b.x, a.y - b.y, a.z - b.z};
+}
+double dot(Exact a, Exact b) {
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+Exact cross(Exact a, Exact b) {
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+
+struct Crossing {
+    double enter{}, leave{};
+};
+
+std::optional<Crossing> exact_crossing(const Solid &solid, Vec3 from, Vec3 to, double grown) {
+    const auto &block = std::get<Block>(solid.shape());
+    std::array<Exact, Block::corner_capacity> corners{};
+    std::ranges::transform(block.corners(), corners.begin(),
+                           [&](Vec3 corner) { return exact(to_world(solid.pose(), corner)); });
+    const Exact start = exact(from), way = minus(exact(to), start);
+    const double whole = std::sqrt(dot(way, way));
+    Crossing crossing{0, whole};
+    for (const auto &face : block.faces()) {
+        const auto loop = face.corners();
+        const Exact at = corners[loop[0]];
+        Exact out = cross(minus(corners[loop[1]], at), minus(corners[loop[2]], at));
+        const double size = std::sqrt(dot(out, out));
+        if (dot(out, exact(rotated(face.normal, solid.pose().rotation))) < 0)
+            out = minus({}, out);
+        const double height = dot(minus(start, at), out) / size - grown;
+        const double climb = dot(way, out) / size / whole;
+        if (climb < 0)
+            crossing.enter = std::max(crossing.enter, height / -climb);
+        else if (climb > 0)
+            crossing.leave = std::min(crossing.leave, -height / climb);
+        else if (height > 0)
+            return std::nullopt;
+    }
+    return crossing.enter <= crossing.leave ? std::optional{crossing} : std::nullopt;
+}
+
+std::vector<Block> slanted_blocks() {
+    return {Block{std::array{Vec3{0, 0, 0}, Vec3{2, 0, 0}, Vec3{2, 1, 0}, Vec3{0, 1, 0}, Vec3{2, 0, 0.8f},
+                             Vec3{2, 1, 0.8f}}},
+            Block{std::array{Vec3{0, 0, 0}, Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0.2f, 0.2f, 1}}},
+            Block{std::array{Vec3{-1, -1, 0}, Vec3{1, -1, 0}, Vec3{1, 1, 0}, Vec3{-1, 1, 0},
+                             Vec3{-0.5f, -0.5f, 0.6f}, Vec3{0.5f, -0.5f, 0.6f}, Vec3{0.5f, 0.5f, 0.6f},
+                             Vec3{-0.5f, 0.5f, 0.6f}}}};
+}
+
+struct EdgeRay {
+    Vec3 from, to;
+};
+
+EdgeRay ray_beside_an_edge(std::mt19937 &random, const Solid &solid, float deepest) {
+    const auto &block = std::get<Block>(solid.shape());
+    const auto &face = block.faces()[random() % block.faces().size()];
+    const std::size_t side = random() % face.count;
+    const Vec3 start = block.corners()[face.corners()[side]];
+    const Vec3 end = block.corners()[face.corners()[(side + 1) % face.count]];
+    Vec3 center{};
+    for (const Vec3 corner : block.corners())
+        center = center + corner / static_cast<float>(block.corners().size());
+    const float depth = uniform_between(random, -deepest / 2, deepest);
+    const float tilt = uniform_between(random, 0, 1e-3f);
+    const Vec3 near = start + normalized(center - start) * depth;
+    const Vec3 along = normalized(normalized(end - start) + random_direction(random) * tilt);
+    const float before = uniform_between(random, 0.2f, 3) * (random() % 2 ? 1.f : -1.f);
+    return {to_world(solid.pose(), near - along * before), to_world(solid.pose(), near + along * before)};
+}
+
 }
 
 TEST_CASE("bounds hold the whole solid and fit it when it stands straight") {
@@ -833,5 +911,189 @@ TEST_CASE("a ball that only just grazes a solid is stopped within half the round
             REQUIRE(hit->surface.distance - radius <= 0.7f * tolerance);
         }
         CHECK(hits > 50);
+    }
+}
+
+TEST_CASE("a ray almost along an edge of a turned block does not pass through its corner") {
+    std::mt19937 random{19};
+    int through = 0;
+    for (const float far : {0.f, 30.f})
+        for (int i = 0; i < 20000; ++i) {
+            const Vec3 half{1, 1, i % 4 == 0 ? 0.0636738092f : uniform_between(random, 0.05f, 1)};
+            const Vec3 at = random_direction(random) * far;
+            const std::vector solids{Solid{box_block(half), {at, random_rotation(random)}}};
+            const Pose &pose = solids[0].pose();
+            const float rounding = rounding_of(solids, at);
+            const Vec3 edge = std::array{Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, 1}}[random() % 3];
+            const Vec3 corner{random() % 2 ? half.x : -half.x, random() % 2 ? half.y : -half.y,
+                              random() % 2 ? half.z : -half.z};
+            const Vec3 off = random_point(random, {1, 1, 1}, {8, 8, 8}) * rounding;
+            const Vec3 inside = corner - Vec3{std::copysign(off.x, corner.x), std::copysign(off.y, corner.y),
+                                              std::copysign(off.z, corner.z)};
+            const float tilt = uniform_between(random, 0, 3e-4f);
+            const Vec3 along = normalized(edge + random_direction(random) * tilt);
+            const float before = uniform_between(random, -2, 2);
+            const Vec3 from = to_world(pose, inside - along * before);
+            const Vec3 to = to_world(pose, inside + along * before);
+            if (clearance(solids, from) < rounding || clearance(solids, (from + to) / 2) > -rounding)
+                continue;
+            ++through;
+            CAPTURE(far);
+            CAPTURE(i);
+            const SolidScene scene = scene_of(solids);
+            const auto swept = scene.sweep(from, to, 0);
+            const auto seen = scene.cast({from, to - from}, length(to - from));
+            REQUIRE(swept);
+            REQUIRE(seen);
+            CHECK(std::abs(swept->surface.distance) <= rounding);
+            CHECK(std::abs(seen->surface.distance) <= rounding);
+        }
+    CHECK(through > 10000);
+}
+
+TEST_CASE("a ray along a side of a turned block goes on while it is not pressed in") {
+    std::mt19937 random{20};
+    for (int i = 0; i < 2000; ++i) {
+        const Vec3 half{1, 1, uniform_between(random, 0.05f, 1)};
+        const std::vector solids{Solid{box_block(half), {{}, random_rotation(random)}}};
+        const Pose &pose = solids[0].pose();
+        const float rounding = rounding_of(solids, {});
+        const float beside = uniform_between(random, -1.5f, 1.5f);
+        const float above = half.z + rounding * uniform_between(random, 0.5f, 3);
+        CAPTURE(i);
+        const SolidScene scene = scene_of(solids);
+        CHECK(!scene.sweep(to_world(pose, {-2, beside, above}), to_world(pose, {2, beside, above}), 0));
+        CHECK(!scene.sweep(to_world(pose, {beside / 2, 0, above}), to_world(pose, {2, beside, above}), 0));
+    }
+}
+
+TEST_CASE("a ray beside any edge of a slanted block is stopped just when it goes in") {
+    std::mt19937 random{21};
+    const auto blocks = slanted_blocks();
+    for (std::size_t shape = 0; shape < blocks.size(); ++shape)
+        for (const float far : {0.f, 30.f}) {
+            CAPTURE(shape);
+            CAPTURE(far);
+            int in = 0, past = 0;
+            for (int i = 0; i < 6000; ++i) {
+                CAPTURE(i);
+                const Vec3 at = random_direction(random) * far;
+                const std::vector solids{Solid{blocks[shape], {at, random_rotation(random)}}};
+                const auto [from, to] = ray_beside_an_edge(random, solids[0], 15 * rounding_of(solids, at));
+                const float rounding = rounding_of(solids, from);
+                if (clearance(solids, from) < 2 * rounding)
+                    continue;
+                const auto hit = scene_of(solids).sweep(from, to, 0);
+                if (const auto deep = exact_crossing(solids[0], from, to, -rounding)) {
+                    ++in;
+                    REQUIRE(hit);
+                    REQUIRE(hit->distance <= deep->enter + rounding);
+                }
+                const auto reached = exact_crossing(solids[0], from, to, rounding);
+                if (!reached) {
+                    ++past;
+                    REQUIRE(!hit);
+                }
+                if (hit) {
+                    REQUIRE(hit->distance >= reached->enter - rounding);
+                    REQUIRE(std::abs(hit->surface.distance) <= rounding);
+                }
+            }
+            CHECK(in > 1000);
+            CHECK(past > 300);
+        }
+}
+
+TEST_CASE("a ray through the corner of a turned block does not see the block behind it") {
+    std::mt19937 random{22};
+    const auto blocks = slanted_blocks();
+    int through = 0;
+    for (int i = 0; i < 8000; ++i) {
+        CAPTURE(i);
+        const Solid front{blocks[static_cast<std::size_t>(i) % blocks.size()], {{}, random_rotation(random)}};
+        const auto [from, to] = ray_beside_an_edge(random, front, 15 * rounding_of({front}, {}));
+        const Vec3 along = normalized(to - from);
+        const Solid behind{box_block({1, 1, 1}), {to + along * 6, random_rotation(random)}};
+        const float rounding = rounding_of({front, behind}, from);
+        if (clearance({front}, from) < 2 * rounding || !exact_crossing(front, from, to, -rounding))
+            continue;
+        ++through;
+        SolidScene scene;
+        scene.insert(behind);
+        const SolidHandle first = scene.insert(front);
+        const auto hit = scene.cast({from, along});
+        REQUIRE(hit);
+        REQUIRE((hit->solid == first));
+    }
+    CHECK(through > 1000);
+}
+
+TEST_CASE("a ray meets a turned block only when its reach gets there") {
+    std::mt19937 random{23};
+    for (const float far : {0.f, 30.f})
+        for (int i = 0; i < 1000; ++i) {
+            CAPTURE(far);
+            CAPTURE(i);
+            const Vec3 at = random_direction(random) * far;
+            const Solid solid{box_block({1, 0.5f, 0.25f}), {at, random_rotation(random)}};
+            const SolidScene scene = scene_of({solid});
+            const float x = uniform_between(random, -0.9f, 0.9f), y = uniform_between(random, -0.4f, 0.4f);
+            const float height = uniform_between(random, 0.1f, 5);
+            const Vec3 from = to_world(solid.pose(), {x, y, 0.25f + height});
+            const Vec3 down = rotated({0, 0, -1}, solid.pose().rotation);
+            const float rounding = rounding_of({solid}, from);
+            CHECK(!scene.cast({from, down}, height - rounding));
+            CHECK(!scene.cast({from, down}, 0));
+            const auto hit = scene.cast({from, down}, height + rounding);
+            REQUIRE(hit);
+            CHECK(std::abs(hit->distance - height) <= rounding);
+            CHECK(dot(hit->surface.normal, down) == doctest::Approx(-1));
+        }
+}
+
+TEST_CASE("a ray that starts on an edge or corner of a turned block is stopped only on the way in") {
+    std::mt19937 random{24};
+    const Vec3 half{1, 0.5f, 0.25f};
+    for (const float far : {0.f, 30.f})
+        for (int i = 0; i < 2000; ++i) {
+            CAPTURE(far);
+            CAPTURE(i);
+            const Solid solid{box_block(half), {random_direction(random) * far, random_rotation(random)}};
+            const SolidScene scene = scene_of({solid});
+            const float along = i % 2 ? 1.f : uniform_between(random, -0.9f, 0.9f);
+            const Vec3 on = to_world(solid.pose(), {half.x * along, half.y, half.z});
+            const float rounding = rounding_of({solid}, on);
+            const Vec3 tilt = random_point(random, {-1, 0.1f, 0.1f}, {1, 1, 1});
+            const Vec3 out = rotated(tilt, solid.pose().rotation);
+            CHECK(!scene.cast({on, out}));
+            CHECK(!scene.cast({on, rotated({0, 1, 0}, solid.pose().rotation)}));
+            const auto hit = scene.cast({on, solid.pose().position - on});
+            REQUIRE(hit);
+            CHECK(hit->distance <= 8 * rounding);
+        }
+}
+
+TEST_CASE("a ray along a turned floor of blocks passes the seams and meets the wall at its end") {
+    std::mt19937 random{25};
+    for (int i = 0; i < 1000; ++i) {
+        CAPTURE(i);
+        const Pose floor{random_direction(random) * 5, random_rotation(random)};
+        SolidScene scene;
+        std::vector<Solid> solids;
+        for (int tile = 0; tile < 4; ++tile)
+            solids.emplace_back(
+                box_block({0.5f, 0.5f, 0.1f}),
+                Pose{to_world(floor, {static_cast<float>(tile) + 0.5f, 0, -0.1f}), floor.rotation});
+        for (const auto &solid : solids)
+            scene.insert(solid);
+        const Solid wall{box_block({0.1f, 0.5f, 1}), {to_world(floor, {3.9f, 0, 0.5f}), floor.rotation}};
+        const SolidHandle end = scene.insert(wall);
+        const float y = uniform_between(random, -0.45f, 0.45f),
+                    aside = uniform_between(random, -0.45f, 0.45f);
+        const Vec3 from = to_world(floor, {0.1f, y, 0}), to = to_world(floor, {3.8f, aside, 0});
+        const auto hit = scene.cast({from, to - from});
+        REQUIRE(hit);
+        CHECK((hit->solid == end));
+        CHECK(std::abs(hit->distance - length(to - from)) <= 2 * rounding_of({wall}, from));
     }
 }

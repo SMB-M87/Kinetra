@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <variant>
 #include <vector>
@@ -118,6 +119,7 @@ struct EndScreenLayout {
 
 EndScreenLayout end_screen_layout(const Frame &frame, Rect area, const EndScreen &screen);
 
-bool end_screen(Frame &frame, Rect area, const EndScreen &screen, EndScreenState &state);
+bool end_screen(Frame &frame, Rect area, const EndScreen &screen, EndScreenState &state,
+                std::span<const Rect> above = {});
 
 }
