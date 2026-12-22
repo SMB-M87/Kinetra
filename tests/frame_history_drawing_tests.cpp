@@ -2,6 +2,7 @@
 #include <glad/glad.h>
 #include <kinetra/film/gif.h>
 #include <kinetra/runtime/bitmap_text.h>
+#include <kinetra/runtime/detail/frame_history.h>
 #include <kinetra/runtime/engine.h>
 #include <kinetra/runtime/scene.h>
 #include <kinetra/runtime/solids.h>
@@ -133,13 +134,14 @@ TEST_CASE("what is drawn over a frame is on the screen and not in the history") 
     Stage stage(200, 100);
     stage.runtime.history().keep(every_frame);
     int drawn = 0;
-    stage.runtime.draw_over([&] {
+    const auto over = [&] {
         ++drawn;
         const Vec2 size = stage.runtime.camera.viewport / stage.runtime.camera.pixels_per_unit;
         stage.runtime.renderer().box(stage.runtime.camera.position, size, 0, {0, 1, 0});
         draw_text(stage.runtime, "Over", {20, 20}, 2, {0, 1, 0});
-    });
+    };
     for (int step = 0; step < 6; ++step) {
+        stage.runtime.draw_over(over);
         stage.frame({1, 0, 0, 1});
         glFinish();
         CHECK((stage.runtime.reader().frame().pixel(100, 50) == std::array<std::uint8_t, 4>{0, 255, 0, 255}));
@@ -152,11 +154,26 @@ TEST_CASE("what is drawn over a frame is on the screen and not in the history") 
         for (std::size_t i = 0; i < rgba.size(); i += 4)
             REQUIRE((rgba[i] == 255 && rgba[i + 1] == 0));
     }
-    stage.runtime.draw_over({});
+    INFO("a function given to draw_over() is drawn over one frame");
     stage.frame({1, 0, 0, 1});
     CHECK(drawn == 6);
     CHECK((stage.runtime.reader().frame().pixel(100, 50) == std::array<std::uint8_t, 4>{255, 0, 0, 255}));
     CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("a function given to draw_over() never outlives its frame, also when the frame is never ended") {
+    Stage stage(200, 100);
+    const auto held = std::make_shared<int>(0);
+    stage.runtime.draw_over([held] { ++*held; });
+    CHECK(held.use_count() == 2);
+    stage.frame({1, 0, 0, 1});
+    CHECK(*held == 1);
+    CHECK_MESSAGE(held.use_count() == 1, "the frame's end drops it");
+    stage.runtime.draw_over([held] { ++*held; });
+    REQUIRE(stage.runtime.poll());
+    CHECK_MESSAGE(held.use_count() == 1, "the next frame's poll drops it");
+    stage.frame({1, 0, 0, 1});
+    CHECK(*held == 1);
 }
 
 TEST_CASE("drawing over a frame may use an inset, and not a frame of its own") {
@@ -179,7 +196,6 @@ TEST_CASE("drawing over a frame may use an inset, and not a frame of its own") {
         runtime.begin();
         CHECK_THROWS_AS(runtime.end(), std::logic_error);
     }
-    runtime.draw_over({});
     CHECK_NOTHROW(stage.frame({0, 1, 0, 1}));
 }
 
@@ -281,6 +297,13 @@ void APIENTRY watched_framebuffers(GLsizei count, GLuint *names) {
     card.made += count;
     real_framebuffers(count, names);
 }
+void APIENTRY refused_copy(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum) {
+    glEnable(GL_NONE + 1);
+}
+void *APIENTRY refused_map(GLenum, GLintptr, GLsizeiptr, GLbitfield) {
+    glEnable(GL_NONE + 1);
+    return nullptr;
+}
 GLenum APIENTRY refused_framebuffer(GLenum) {
     return GL_FRAMEBUFFER_UNSUPPORTED;
 }
@@ -331,6 +354,34 @@ std::size_t kept_bytes(const KeptFrames &frames) {
         bytes += frame->bytes();
     return bytes;
 }
+}
+
+TEST_CASE("a window without a size adds nothing, so the last seconds stay") {
+    Stage stage(200, 100);
+    Log log{LogLevel::warn};
+    kinetra::detail::FrameHistory history(log);
+    history.keep(three_seconds);
+    const auto frame = [&](int number, int width, int height) {
+        const Color color = numbered(number);
+        glClearColor(color.r, color.g, color.b, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        history.drawn(width, height);
+        history.presented(tick);
+        glFinish();
+    };
+    for (int number = 1; number <= 5; ++number)
+        frame(number, 200, 100);
+    const auto before = history.frames().size();
+    REQUIRE(before >= 3);
+    for (int hidden = 0; hidden < 40; ++hidden)
+        frame(6, 0, 0);
+    CHECK(history.frames().size() == before);
+    for (int number = 7; number <= 9; ++number)
+        frame(number, 200, 100);
+    const auto kept = history.frames();
+    CHECK(first_numbers(kept, 5) == std::vector<int>{1, 2, 3, 4, 5});
+    CHECK_MESSAGE(kept.size() <= 5 + 10 + 3, "the time without a size takes at most one second");
+    CHECK(first_pixel(*kept.back())[0] / 10 >= 7);
 }
 
 TEST_CASE("a slow frame lengthens the picture that stood on the screen before it, not itself") {
@@ -432,15 +483,49 @@ TEST_CASE("a driver that refuses the history costs one warning, and the game goe
     CHECK_MESSAGE(!stage.settled().empty(), "asking again after a stop tries again");
 }
 
+TEST_CASE("a driver that refuses the copy or a reading leaves no OpenGL error behind") {
+    Log log{LogLevel::warn};
+    const auto &records = log.add_sink<RingLogSink>(8);
+    Stage stage(200, 100, &log);
+    stage.runtime.reader().read_back(false);
+    const auto before = records.records().size();
+    auto &history = stage.runtime.history();
+    {
+        const Replaced<PFNGLBLITFRAMEBUFFERPROC> refused{glad_glBlitFramebuffer, refused_copy};
+        history.keep(every_frame);
+        for (int step = 0; step < 6; ++step) {
+            stage.frame({0, 1, 0, 1});
+            glFinish();
+            CHECK(glGetError() == GL_NO_ERROR);
+        }
+    }
+    CHECK(history.frames().empty());
+    REQUIRE(records.records().size() == before + 1);
+    CHECK(records.records().back().category == "runtime.history");
+    history.keep(std::nullopt);
+    history.keep(every_frame);
+    {
+        const Replaced<PFNGLMAPBUFFERRANGEPROC> refused{glad_glMapBufferRange, refused_map};
+        for (int step = 0; step < 6; ++step) {
+            stage.frame({0, 1, 0, 1});
+            glFinish();
+            CHECK(glGetError() == GL_NO_ERROR);
+        }
+        CHECK(history.frames().empty());
+    }
+    CHECK_FALSE(stage.settled().empty());
+}
+
 TEST_CASE("without a history a frame reads nothing back and makes nothing on the graphics card") {
     Stage stage(200, 100);
     stage.runtime.reader().read_back(false);
     const auto shapes = [&] { stage.runtime.renderer().circle(stage.runtime.camera.position, 1, {1, 1, 1}); };
-    stage.runtime.draw_over(shapes);
     stage.frame({1, 0, 0, 1}, shapes);
     const WatchedCard watched;
-    for (int step = 0; step < 5; ++step)
+    for (int step = 0; step < 5; ++step) {
+        stage.runtime.draw_over(shapes);
         stage.frame({1, 0, 0, 1}, shapes);
+    }
     CHECK(card.reads == 0);
     CHECK(card.made == 0);
     stage.runtime.history().keep(every_frame);

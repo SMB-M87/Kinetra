@@ -96,15 +96,17 @@ void FrameHistory::keep(const std::optional<FrameHistorySettings> &settings) {
 void FrameHistory::drawn(int frame_width, int frame_height) {
     if (!ring_ || refused_ || frame_width < 1 || frame_height < 1)
         return;
-    if (ready(frame_width, frame_height))
-        copy();
+    if (!ready(frame_width, frame_height))
+        return;
+    copy();
+    fresh_ = true;
 }
 
 void FrameHistory::presented(double seconds) {
     if (!ring_)
         return;
     ring_->advance(seconds);
-    if (!copied_)
+    if (!std::exchange(fresh_, false))
         return;
     collect();
     const auto slot = ring_->take_due();
@@ -157,6 +159,10 @@ std::string FrameHistory::make_buffers() {
         free_.push_back(buffer);
     }
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    if (copied == GL_FRAMEBUFFER_COMPLETE) {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        copy();
+    }
     if (const GLenum error = glGetError(); error != GL_NO_ERROR)
         return "OpenGL error " + std::to_string(error);
     for (const GLenum status : {copied, shrunk})
@@ -177,6 +183,7 @@ void FrameHistory::free_buffers() {
     glDeleteFramebuffers(1, &copied_);
     glDeleteTextures(1, &copy_);
     shrunk_ = small_ = copied_ = copy_ = 0;
+    fresh_ = false;
 }
 
 void FrameHistory::copy() {
@@ -228,6 +235,8 @@ void FrameHistory::collect() {
         if (whole)
             ring_->add(reading.slot,
                        std::make_shared<const KeptFrame>(shrink_.width, shrink_.height, pixels_));
+        else
+            forget_errors();
     }
 }
 }

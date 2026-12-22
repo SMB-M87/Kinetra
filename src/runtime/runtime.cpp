@@ -90,6 +90,7 @@ bool Runtime::open_file(const FileRequest &request) {
 }
 
 bool Runtime::poll(bool close_on_escape) {
+    impl_->over = nullptr;
     const bool open = impl_->window.poll();
     if (const auto &file = impl_->window.input().file; file && file->outcome == FileOutcome::failed)
         impl_->log.warn("runtime.file_dialog", "The file dialog failed", {{"reason", file->reason}});
@@ -151,7 +152,8 @@ void Runtime::draw_over_frame() {
         explicit Drawing(bool &flag) : on(flag) { on = true; }
         ~Drawing() { on = false; }
     } drawing{impl_->drawing_over};
-    impl_->over();
+    const auto over = std::exchange(impl_->over, nullptr);
+    over();
     if (renderer_.in_scene())
         throw std::logic_error("draw_over() left a scene open");
     impl_->renderer.flush();

@@ -45,6 +45,7 @@ class FrameHistory {
     Log &log_;
     std::optional<FrameRing> ring_;
     int frame_width_{}, frame_height_{};
+    bool fresh_{};
     Shrink shrink_;
     unsigned int program_{}, vao_{};
     int rows_{}, block_{};
