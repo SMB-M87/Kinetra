@@ -69,10 +69,12 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **When Lab `main` moves the pointer while a Lab pull request records its own, merge Kinetra `main` into the Kinetra branch, follow it, and merge Lab `main` before review.**
 - **When a merge moves the pointer after measurements, record the new pointer and the engine changes its range brings, and measure again only what a decision still needs.**
 - **Merge Lab `main` before review when it changed captures or text the branch changes too, and render those captures again on the merged head.**
+- **When a Kinetra goal names a Lab test, run it in Lab with the branch in `external/Kinetra` and record it**: CI's `lab` job builds Lab but runs none of its tests.
 
 ## Code and tests
 
 - **Run every check that can throw before the first change of a function that promises to throw before changing anything.**
+- **When a function starts to hand out a reference into an object, call each function that changes that object with an argument taken through that reference**: it can clear the argument before it reads it.
 - **Trial: when a recorder leaves out what it judges unchanged, list the state its comparison does not see (a clock's remainder, the camera) and test a run where that state moves**: a fingerprint does not cover everything that shapes the next frame (case: SMB-M87/Kinetra#580; look again at the v0.3.0 retro).
 - **Trial: refuse before the action what a hook would refuse, or call the hook inside the action's error handling**: a hook that throws after the action leaves it done but not recorded (case: SMB-M87/Kinetra#580; look again at the v0.3.0 retro).
 - **Derive a remedy from the detector's output**, or carry every condition that ends that output into the remedy's contract.
@@ -88,8 +90,8 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **Record a characterization constant only from results that round alike on every toolchain** (no C library `sinf`, `cosf`, `expf`), or name the toolchains it holds on.
 - **State the floating-point flags a determinism helper needs, and check the generated code under them.**
 - **Pass every input of a C-library test through a run-time value**: constant arguments test the compiler's folding.
-- **Test a nearest-point query at each shape's own center, axis and middle line, and just beside them, at offsets below the code's tolerance and below 1e-22**: a skipped candidate or an underflowed length gives infinity or NaN there, and random points never land on it.
 - **Trial: when a new type joins the overloads of an existing function, compile the existing braced calls, Lab's included, with its header forced in** (`g++ -fsyntax-only -include <header>`): a type that can be made from fewer values than it has members makes them ambiguous, and CI stays green until something includes the header (case: SMB-M87/Kinetra#677; look again at the v0.3.0 retro).
+- **Test a nearest-point query at each shape's own center, axis and middle line, and just beside them, at offsets below the code's tolerance and below 1e-22**: a skipped candidate or an underflowed length gives infinity or NaN there, and random points never land on it.
 - **Test extracted geometry under translation and another scale of world units.**
 - **Keep assertion operands printable** when replacing scalar checks with value types, so failures show values.
 - **Compare a text file a test reads by its content, never its bytes**: Windows writes `\r\n`.

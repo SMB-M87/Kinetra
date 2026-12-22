@@ -43,6 +43,7 @@ add_library(kinetra_simulation
     src/simulation/physics.cpp
     src/simulation/progress_windows.cpp
     src/simulation/pursuit_game.cpp
+    src/simulation/random.cpp
     src/simulation/reservations.cpp
     src/simulation/roadmap.cpp
     src/simulation/slot_tracking.cpp
@@ -91,6 +92,13 @@ if(WIN32)
 endif()
 set_target_properties(kinetra_control PROPERTIES CXX_EXTENSIONS OFF)
 
+add_library(kinetra_film src/film/gif.cpp)
+add_library(Kinetra::Film ALIAS kinetra_film)
+target_compile_features(kinetra_film PUBLIC cxx_std_20)
+target_include_directories(kinetra_film PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include)
+set_target_properties(kinetra_film PROPERTIES CXX_EXTENSIONS OFF)
+
 if(KINETRA_BUILD_RUNTIME)
     if(NOT EMSCRIPTEN)
         find_package(SDL2 2.0.18 REQUIRED)
@@ -118,7 +126,6 @@ if(KINETRA_BUILD_RUNTIME)
         src/runtime/ui/explain_mode.cpp
         src/runtime/ui/grip.cpp
         src/runtime/ui/touch_controls.cpp
-        src/runtime/ui/time_controls.cpp
         src/runtime/ui/minimap.cpp
         src/runtime/ui/cards.cpp
         src/runtime/ui/end_screen.cpp
@@ -183,6 +190,8 @@ if(BUILD_TESTING)
         SOURCES tests/log_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_snapshot_tests PREFIX kinetra_snapshot
         SOURCES tests/snapshot_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_random_tests PREFIX kinetra_random
+        SOURCES tests/random_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_state_tests PREFIX kinetra_state
         SOURCES tests/state_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_debug_steer_tests PREFIX kinetra_debug_steer
@@ -349,6 +358,8 @@ if(BUILD_TESTING)
         SOURCES tests/statistics_tests.cpp LIBRARIES Kinetra::Experiment)
     kinetra_add_doctest(kinetra_cma_es_tests PREFIX kinetra_cma_es
         SOURCES tests/cma_es_tests.cpp LIBRARIES Kinetra::Experiment)
+    kinetra_add_doctest(kinetra_film_tests PREFIX kinetra_film
+        SOURCES tests/film_tests.cpp LIBRARIES Kinetra::Film)
     kinetra_add_doctest(kinetra_tests PREFIX kinetra_behavior
         SOURCES tests/simulation_tests.cpp LIBRARIES Kinetra::Simulation)
 endif()

@@ -152,6 +152,25 @@ template <class Move> bool same(const AlphaBetaResult<Move> &a, const AlphaBetaR
            a.table_hits == b.table_hits;
 }
 
+template <class Move> bool same_root_values(const AlphaBetaResult<Move> &a, const AlphaBetaResult<Move> &b) {
+    return std::equal(a.root_values.begin(), a.root_values.end(), b.root_values.begin(), b.root_values.end(),
+                      [](const RootValue<Move> &x, const RootValue<Move> &y) {
+                          return x.move == y.move && x.value == y.value;
+                      });
+}
+
+template <class Move> bool same_in_full(const AlphaBetaResult<Move> &a, const AlphaBetaResult<Move> &b) {
+    return same(a, b) && same_root_values(a, b);
+}
+
+std::vector<AlphaBetaSettings> every_way(std::size_t max_depth, std::uint64_t node_budget) {
+    std::vector<AlphaBetaSettings> ways;
+    for (const bool prune : {true, false})
+        for (const bool root_values : {false, true})
+            ways.push_back(AlphaBetaSettings{max_depth, node_budget, 6, prune, root_values});
+    return ways;
+}
+
 struct Nim {
     struct State {
         std::array<int, 3> heaps{};
@@ -245,6 +264,11 @@ static_assert(!RankedGame<RoundGraphGame> && !RankedGame<TicTacToe>);
 static_assert(RankedGame<RankedGraphGame> && RankedGame<RankedTicTacToe>);
 
 template <class Game>
+concept StartsOnTemporary =
+    requires(AlphaBetaSearch<Game> &search, const typename Game::State &root) { search.start(Game{}, root); };
+static_assert(!StartsOnTemporary<TicTacToe>);
+
+template <class Game>
 void check_root_values(const Game &game, const typename Game::State &root,
                        const AlphaBetaResult<typename Game::Move> &result) {
     std::vector<typename Game::Move> moves;
@@ -293,6 +317,117 @@ RankedGraphGame random_ranked_dag(std::mt19937 &random, std::size_t n, bool roun
         game.ranks.push_back(small_value(random));
     return game;
 }
+
+struct WatchedGame : RankedGraphGame {
+    struct Failure {};
+    mutable std::uint64_t looks = 0;
+    std::uint64_t failing_look = 0;
+
+    std::optional<GameValue> terminal_value(State s) const {
+        if (++looks == failing_look)
+            throw Failure{};
+        return RankedGraphGame::terminal_value(s);
+    }
+};
+
+WatchedGame random_watched_dag(std::mt19937 &random, std::size_t n, bool rounds) {
+    WatchedGame game;
+    static_cast<RankedGraphGame &>(game) = random_ranked_dag(random, n, rounds);
+    return game;
+}
+
+template <class Move> bool same_answer(const AlphaBetaResult<Move> &a, const AlphaBetaResult<Move> &b) {
+    return a.value == b.value && a.principal_variation == b.principal_variation && a.depth == b.depth &&
+           a.solved == b.solved && same_root_values(a, b);
+}
+
+struct CopyLimitedGame {
+    struct Failure {};
+    struct Move {
+        std::size_t to;
+        std::uint64_t *copies_left;
+
+        Move(std::size_t target, std::uint64_t *left) : to(target), copies_left(left) {}
+        Move(const Move &other) : to(other.to), copies_left(other.copies_left) { count(); }
+        Move &operator=(const Move &other) {
+            to = other.to;
+            copies_left = other.copies_left;
+            count();
+            return *this;
+        }
+        ~Move() = default;
+        bool operator==(const Move &other) const { return to == other.to; }
+        void count() const {
+            if (*copies_left > 0 && --*copies_left == 0)
+                throw Failure{};
+        }
+    };
+    using State = std::size_t;
+
+    GraphGame graph;
+    mutable std::uint64_t copies_left = 0;
+
+    bool maximizing(State s) const { return graph.maximizing(s); }
+    void moves(State s, std::vector<Move> &out) const {
+        for (const std::size_t to : graph.vertices[s].next)
+            out.emplace_back(to, &copies_left);
+    }
+    State apply(State, const Move &move) const { return move.to; }
+    std::optional<GameValue> terminal_value(State s) const { return graph.terminal_value(s); }
+    GameValue evaluate(State s) const { return graph.evaluate(s); }
+    std::uint64_t hash(State s) const { return graph.hash(s); }
+};
+
+struct FragileStateGame {
+    struct Failure {};
+    struct State {
+        std::size_t at;
+        const bool *failing;
+
+        State(std::size_t vertex, const bool *fails) : at(vertex), failing(fails) {}
+        State(const State &other) : at(other.at), failing(other.failing) {
+            if (*failing)
+                throw Failure{};
+        }
+        State &operator=(const State &) = default;
+        ~State() = default;
+    };
+    using Move = std::size_t;
+
+    GraphGame graph;
+
+    bool maximizing(const State &s) const { return graph.maximizing(s.at); }
+    void moves(const State &s, std::vector<Move> &out) const { graph.moves(s.at, out); }
+    State apply(const State &s, Move m) const { return State(m, s.failing); }
+    std::optional<GameValue> terminal_value(const State &s) const { return graph.terminal_value(s.at); }
+    GameValue evaluate(const State &s) const { return graph.evaluate(s.at); }
+    std::uint64_t hash(const State &s) const { return graph.hash(s.at); }
+};
+
+struct HistoryGame {
+    using Move = int;
+    using State = std::vector<Move>;
+
+    bool maximizing(const State &s) const { return s.size() % 2 == 0; }
+    void moves(const State &, std::vector<Move> &out) const { out.insert(out.end(), {1, 2, 3}); }
+    State apply(State s, Move m) const {
+        s.push_back(m);
+        return s;
+    }
+    std::optional<GameValue> terminal_value(const State &) const { return std::nullopt; }
+    GameValue evaluate(const State &s) const {
+        GameValue value = 1000 * static_cast<GameValue>(s.size());
+        for (std::size_t i = 0; i < s.size(); ++i)
+            value += s[i] * static_cast<GameValue>(i % 3 + 1);
+        return value;
+    }
+    std::uint64_t hash(const State &s) const {
+        std::uint64_t h = 1;
+        for (const Move m : s)
+            h = 4 * h + static_cast<std::uint64_t>(m);
+        return h;
+    }
+};
 
 struct TreeSize {
     std::uint64_t positions{};
@@ -525,10 +660,7 @@ TEST_CASE("a game's move ranks change the counts and never the result") {
     std::mt19937 random(1302);
     bool differs = false;
     for (int trial = 0; trial < 200; ++trial) {
-        RankedGraphGame ranked;
-        static_cast<RoundGraphGame &>(ranked) = random_dag(random, 10 + random() % 30, trial % 2 == 1);
-        for (std::size_t i = 0; i < ranked.vertices.size(); ++i)
-            ranked.ranks.push_back(small_value(random));
+        const RankedGraphGame ranked = random_ranked_dag(random, 10 + random() % 30, trial % 2 == 1);
         const RoundGraphGame &unranked = ranked;
         for (std::size_t depth = 1; depth <= 6; ++depth) {
             AlphaBetaSettings settings = to_depth(depth);
@@ -786,12 +918,7 @@ TEST_CASE("one search object reports each search on its own") {
             for (const std::size_t root : {std::size_t{0}, end, std::size_t{1}}) {
                 const auto reused = search.search(game, root);
                 const auto fresh = alpha_beta_search(game, root, settings);
-                CHECK(same(reused, fresh));
-                REQUIRE(reused.root_values.size() == fresh.root_values.size());
-                for (std::size_t i = 0; i < fresh.root_values.size(); ++i) {
-                    CHECK(reused.root_values[i].move == fresh.root_values[i].move);
-                    CHECK(reused.root_values[i].value == fresh.root_values[i].value);
-                }
+                CHECK(same_in_full(reused, fresh));
                 if (game.terminal_value(root)) {
                     CHECK(reused.solved);
                     CHECK(reused.depth == 0);
@@ -803,6 +930,441 @@ TEST_CASE("one search object reports each search on its own") {
             }
         }
     }
+}
+
+TEST_CASE("a sliced search equals the uninterrupted one for every slice size") {
+    std::mt19937 random(702);
+    int slices = 0;
+    for (int trial = 0; trial < 60; ++trial) {
+        const RankedGraphGame game = random_ranked_dag(random, 8 + random() % 14, trial % 2 == 1);
+        for (const std::uint64_t budget : {std::uint64_t{0}, std::uint64_t{90}, unlimited})
+            for (const AlphaBetaSettings &settings : every_way(no_depth_limit, budget)) {
+                const auto whole = alpha_beta_search(game, std::size_t{0}, settings);
+                AlphaBetaSearch<RankedGraphGame> search(settings);
+                for (const std::uint64_t slice : {1u, 2u, 7u, 64u}) {
+                    search.start(game, 0);
+                    std::uint64_t calls = 0;
+                    bool full_slices = true;
+                    while (!search.done()) {
+                        const std::uint64_t before = search.result().nodes;
+                        const bool finished = search.advance(slice);
+                        ++calls;
+                        const std::uint64_t used = search.result().nodes - before;
+                        full_slices = full_slices && finished == search.done() && used <= slice &&
+                                      (finished || used == slice);
+                    }
+                    CHECK(full_slices);
+                    CHECK(same_in_full(search.result(), whole));
+                    if (!game.terminal_value(0))
+                        CHECK(calls == (whole.nodes + slice - 1) / slice);
+                    slices += static_cast<int>(calls);
+                }
+            }
+    }
+    CHECK(slices > 1000);
+}
+
+TEST_CASE("a sliced search reports the last completed depth at any moment") {
+    const TicTacToe game;
+    const TicTacToe::State root = board("X   O    ", true);
+    for (const AlphaBetaSettings &settings : every_way(5, unlimited)) {
+        std::vector<AlphaBetaResult<int>> to(1);
+        for (std::size_t depth = 1; depth <= 5; ++depth) {
+            AlphaBetaSettings shallow = settings;
+            shallow.max_depth = depth;
+            to.push_back(alpha_beta_search(game, root, shallow));
+        }
+        AlphaBetaSearch<TicTacToe> search(settings);
+        search.start(game, root);
+        std::uint64_t nodes = 0;
+        std::set<std::size_t> depths;
+        for (bool finished = false; !finished; finished = search.advance(1), ++nodes) {
+            const auto &result = search.result();
+            REQUIRE(result.depth < to.size());
+            const auto &complete = to[result.depth];
+            CHECK(result.nodes == nodes);
+            CHECK(result.nodes >= complete.nodes);
+            CHECK(result.value == complete.value);
+            CHECK(result.solved == complete.solved);
+            CHECK(result.principal_variation == complete.principal_variation);
+            CHECK(same_root_values(result, complete));
+            depths.insert(result.depth);
+        }
+        CHECK(depths == std::set<std::size_t>{0, 1, 2, 3, 4});
+        CHECK(same(search.result(), to.back()));
+    }
+}
+
+TEST_CASE("an abandoned search leaves nothing behind for the next one") {
+    std::mt19937 random(70202);
+    for (const AlphaBetaSettings &settings : every_way(8, 400)) {
+        AlphaBetaSearch<RankedGraphGame> search(settings);
+        for (int trial = 0; trial < 60; ++trial) {
+            const RankedGraphGame left = random_ranked_dag(random, 40, trial % 2 == 1);
+            const RankedGraphGame next = random_ranked_dag(random, 10 + random() % 30, trial % 2 == 0);
+            search.start(left, 0);
+            search.advance(1 + random() % 60);
+            const std::size_t root = random() % next.vertices.size();
+            const auto fresh = alpha_beta_search(next, root, settings);
+            if (trial % 3 == 0) {
+                CHECK(same(search.search(next, root), fresh));
+            } else {
+                search.start(next, root);
+                while (!search.advance(5))
+                    continue;
+            }
+            CHECK(search.done());
+            CHECK(same_in_full(search.result(), fresh));
+        }
+    }
+}
+
+TEST_CASE("a search without work is done") {
+    const TicTacToe game;
+    AlphaBetaSearch<TicTacToe> search(to_depth(3));
+    CHECK(search.done());
+    CHECK(search.advance(10));
+    CHECK(search.result().depth == 0);
+    CHECK(search.result().nodes == 0);
+    CHECK(search.result().principal_variation.empty());
+
+    search.start(game, TicTacToe::State{});
+    CHECK_FALSE(search.done());
+    CHECK_FALSE(search.advance(0));
+    CHECK(search.result().nodes == 0);
+    CHECK(search.advance(unlimited));
+    const auto finished = search.result();
+    CHECK(finished.depth == 3);
+    CHECK(search.advance(10));
+    CHECK(same(search.result(), finished));
+
+    search.start(game, board("XXXOO    ", false));
+    CHECK(search.done());
+    CHECK(search.result().value == 1);
+    CHECK(search.result().solved);
+    CHECK(search.result().nodes == 1);
+}
+
+TEST_CASE("a game that throws ends its sliced search at the last completed depth") {
+    GraphGame game;
+    game.vertices.resize(3);
+    game.vertices[0].next = {1};
+    game.vertices[1].next = {2};
+    game.vertices[1].estimate = 3;
+    game.vertices[2].value = game_value_limit;
+    game.keys = ZobristKeys(3);
+    AlphaBetaSearch<GraphGame> search(to_depth(4));
+    search.start(game, 0);
+    CHECK_FALSE(search.advance(2));
+    CHECK_FALSE(search.advance(2));
+    CHECK_THROWS_AS(search.advance(1), std::invalid_argument);
+    CHECK(search.done());
+    CHECK(search.result().depth == 1);
+    CHECK(search.result().value == 3);
+
+    game.vertices[2].value = 7;
+    CHECK(same(search.search(game, 0), alpha_beta_search(game, std::size_t{0}, to_depth(4))));
+}
+
+TEST_CASE("the size of a slice may change from call to call") {
+    std::mt19937 random(70601);
+    for (int trial = 0; trial < 40; ++trial) {
+        const RankedGraphGame game = random_ranked_dag(random, 25, trial % 2 == 1);
+        for (const AlphaBetaSettings &settings : every_way(9, 500)) {
+            const auto whole = alpha_beta_search(game, std::size_t{0}, settings);
+            AlphaBetaSearch<RankedGraphGame> search(settings);
+            search.start(game, 0);
+            std::uint64_t asked = 0;
+            bool exact = true;
+            for (int call = 0; call < 12; ++call) {
+                const std::uint64_t slice = random() % 9;
+                asked += slice;
+                search.advance(slice);
+                exact = exact && search.result().nodes == std::min(asked, whole.nodes);
+            }
+            CHECK(exact);
+            CHECK(search.advance(unlimited));
+            CHECK(same_in_full(search.result(), whole));
+        }
+    }
+}
+
+TEST_CASE("a search that is started again reports nothing until its first depth completes") {
+    std::mt19937 random(70602);
+    const RankedGraphGame game = random_ranked_dag(random, 40, true);
+    for (const AlphaBetaSettings &settings : every_way(6, 0)) {
+        AlphaBetaSettings one_deep = settings;
+        one_deep.max_depth = 1;
+        const auto first = alpha_beta_search(game, std::size_t{0}, one_deep);
+        REQUIRE(first.nodes > 2);
+        AlphaBetaSearch<RankedGraphGame> search(settings);
+        search.search(game, 1);
+        REQUIRE(search.result().depth == 1);
+        search.start(game, 0);
+        for (std::uint64_t nodes = 0; nodes < first.nodes; ++nodes) {
+            const auto &result = search.result();
+            CHECK_FALSE(search.done());
+            CHECK(result.nodes == nodes);
+            CHECK(result.depth == 0);
+            CHECK(result.value == 0);
+            CHECK_FALSE(result.solved);
+            CHECK(result.principal_variation.empty());
+            CHECK(result.root_values.empty());
+            search.advance(1);
+        }
+        CHECK(search.done());
+        CHECK(same_in_full(search.result(), first));
+    }
+}
+
+TEST_CASE("a search keeps its own root, and asks a game nothing once it is done or dropped") {
+    const Nim nim;
+    Nim::State root{{3, 2, 2}, true};
+    const auto whole = alpha_beta_search(nim, root, to_depth(5));
+    AlphaBetaSearch<Nim> sliced(to_depth(5));
+    sliced.start(nim, root);
+    root = Nim::State{{1, 0, 0}, false};
+    while (!sliced.advance(3))
+        continue;
+    CHECK(same(sliced.result(), whole));
+
+    std::mt19937 random(70603);
+    const WatchedGame dropped = random_watched_dag(random, 40, true);
+    const WatchedGame next = random_watched_dag(random, 40, true);
+    AlphaBetaSearch<WatchedGame> search(to_depth(6));
+    search.start(dropped, 0);
+    search.advance(20);
+    REQUIRE_FALSE(search.done());
+    const std::uint64_t before = dropped.looks;
+    search.advance(0);
+    CHECK(dropped.looks == before);
+    search.start(next, 0);
+    search.advance(unlimited);
+    CHECK(dropped.looks == before);
+    const std::uint64_t after = next.looks;
+    CHECK(search.advance(unlimited));
+    CHECK(next.looks == after);
+}
+
+TEST_CASE("searches that take turns do not disturb each other") {
+    std::mt19937 random(70604);
+    for (int trial = 0; trial < 30; ++trial) {
+        const RankedGraphGame game = random_ranked_dag(random, 40, trial % 2 == 1);
+        for (const AlphaBetaSettings &settings : every_way(7, 600)) {
+            AlphaBetaSearch<RankedGraphGame> one(settings);
+            AlphaBetaSearch<RankedGraphGame> other(settings);
+            one.start(game, 0);
+            other.start(game, 1);
+            while (!one.done() || !other.done()) {
+                one.advance(3);
+                other.advance(2);
+            }
+            CHECK(same_in_full(one.result(), alpha_beta_search(game, std::size_t{0}, settings)));
+            CHECK(same_in_full(other.result(), alpha_beta_search(game, std::size_t{1}, settings)));
+        }
+    }
+}
+
+TEST_CASE("a copy of a halfway search goes on by itself") {
+    std::mt19937 random(70605);
+    for (int trial = 0; trial < 30; ++trial) {
+        const RankedGraphGame game = random_ranked_dag(random, 40, trial % 2 == 1);
+        for (const AlphaBetaSettings &settings : every_way(7, 600)) {
+            const auto whole = alpha_beta_search(game, std::size_t{0}, settings);
+            AlphaBetaSearch<RankedGraphGame> search(settings);
+            search.start(game, 0);
+            search.advance(whole.nodes / 2);
+            AlphaBetaSearch<RankedGraphGame> copy = search;
+            const auto halfway = copy.result();
+            search.advance(unlimited);
+            CHECK(same_in_full(search.result(), whole));
+            CHECK_FALSE(copy.done());
+            CHECK(same_in_full(copy.result(), halfway));
+            search.search(game, 1);
+            copy.advance(unlimited);
+            CHECK(same_in_full(copy.result(), whole));
+        }
+    }
+}
+
+TEST_CASE("wherever a game throws, its search ends at the last completed depth and can start again") {
+    std::mt19937 random(70606);
+    std::set<std::size_t> depths;
+    for (int trial = 0; trial < 6; ++trial) {
+        WatchedGame game = random_watched_dag(random, 14, trial % 2 == 1);
+        if (game.terminal_value(0))
+            continue;
+        for (const AlphaBetaSettings &settings : every_way(5, 200)) {
+            game.looks = 0;
+            const auto whole = alpha_beta_search(game, std::size_t{0}, settings);
+            const std::uint64_t looks = game.looks;
+            AlphaBetaSearch<WatchedGame> search(settings);
+            for (std::uint64_t failing = 2; failing <= looks; ++failing) {
+                game.looks = 0;
+                game.failing_look = failing;
+                search.start(game, 0);
+                CHECK_THROWS_AS(search.advance(unlimited), WatchedGame::Failure);
+                game.failing_look = 0;
+                CHECK(search.done());
+                const auto ended = search.result();
+                REQUIRE(ended.nodes > 0);
+                CHECK(search.advance(unlimited));
+                CHECK(same_in_full(search.result(), ended));
+
+                AlphaBetaSearch<WatchedGame> sound(settings);
+                sound.start(game, 0);
+                sound.advance(ended.nodes - 1);
+                CHECK(same_answer(ended, sound.result()));
+                depths.insert(ended.depth);
+
+                search.start(game, 0);
+                while (!search.advance(4))
+                    continue;
+                CHECK(same_in_full(search.result(), whole));
+            }
+        }
+    }
+    CHECK(depths.contains(0));
+    CHECK(depths.size() > 3);
+}
+
+TEST_CASE("a start that ends or fails at once still drops the search that was running") {
+    GraphGame game;
+    game.vertices.resize(5);
+    game.vertices[0].next = {1};
+    game.vertices[1].next = {2};
+    game.vertices[2].next = {3};
+    game.vertices[0].estimate = game.vertices[1].estimate = game.vertices[2].estimate = 4;
+    game.vertices[3].value = 9;
+    game.vertices[4].value = game_value_limit;
+    game.keys = ZobristKeys(5);
+    AlphaBetaSearch<GraphGame> search(to_depth(3));
+
+    search.start(game, 0);
+    CHECK_FALSE(search.advance(3));
+    REQUIRE(search.result().depth == 1);
+    search.start(game, 3);
+    CHECK(search.done());
+    CHECK(search.result().value == 9);
+    CHECK(search.result().depth == 0);
+    CHECK(search.result().nodes == 1);
+    CHECK(search.result().principal_variation.empty());
+
+    search.start(game, 0);
+    CHECK_FALSE(search.advance(3));
+    CHECK_THROWS_AS(search.start(game, 4), std::invalid_argument);
+    CHECK(search.done());
+    CHECK(search.result().depth == 0);
+    CHECK(search.result().value == 0);
+    CHECK(search.result().principal_variation.empty());
+    CHECK(search.advance(unlimited));
+    CHECK(search.result().nodes == 0);
+}
+
+TEST_CASE("a search can start from a move read out of its own result") {
+    std::mt19937 random(706);
+    int followed = 0;
+    for (int trial = 0; trial < 40; ++trial) {
+        const RankedGraphGame game = random_ranked_dag(random, 20, trial % 2 == 1);
+        if (game.terminal_value(0))
+            continue;
+        for (const AlphaBetaSettings &settings : every_way(4, 200)) {
+            AlphaBetaSearch<RankedGraphGame> search(settings);
+            const auto first = search.search(game, 0);
+            const std::size_t next = first.principal_variation.front();
+            const auto fresh = alpha_beta_search(game, next, settings);
+
+            search.start(game, search.result().principal_variation.front());
+            search.advance(unlimited);
+            CHECK(same_in_full(search.result(), fresh));
+
+            search.search(game, 0);
+            CHECK(same_in_full(search.search(game, search.result().principal_variation.front()), fresh));
+            ++followed;
+        }
+    }
+    CHECK(followed > 50);
+}
+
+TEST_CASE("a search can start from the whole line of its own result") {
+    const HistoryGame game;
+    for (const AlphaBetaSettings &settings : every_way(3, unlimited)) {
+        AlphaBetaSearch<HistoryGame> search(settings);
+        const HistoryGame::State line = search.search(game, {}).principal_variation;
+        REQUIRE(line.size() == 3);
+        const auto fresh = alpha_beta_search(game, line, settings);
+        CHECK(fresh.value > 6000);
+
+        search.start(game, search.result().principal_variation);
+        search.advance(unlimited);
+        CHECK(same_in_full(search.result(), fresh));
+
+        search.search(game, {});
+        CHECK(same_in_full(search.search(game, search.result().principal_variation), fresh));
+    }
+}
+
+TEST_CASE("a move whose copy throws never leaves a result of two depths") {
+    std::mt19937 random(70607);
+    std::set<std::size_t> depths;
+    for (int trial = 0; trial < 6; ++trial) {
+        CopyLimitedGame game;
+        game.graph = random_tree(random, 4);
+        if (game.terminal_value(0))
+            continue;
+        for (const AlphaBetaSettings &settings : every_way(4, unlimited)) {
+            std::vector<AlphaBetaResult<CopyLimitedGame::Move>> to(1);
+            for (std::size_t depth = 1; depth <= 4 && !to.back().solved; ++depth) {
+                AlphaBetaSettings shallow = settings;
+                shallow.max_depth = depth;
+                to.push_back(alpha_beta_search(game, std::size_t{0}, shallow));
+            }
+            AlphaBetaSearch<CopyLimitedGame> search(settings);
+            bool threw = true;
+            for (std::uint64_t limit = 1; threw; ++limit) {
+                search.start(game, 0);
+                game.copies_left = limit;
+                try {
+                    search.advance(unlimited);
+                    threw = false;
+                } catch (const CopyLimitedGame::Failure &) {
+                    threw = true;
+                }
+                game.copies_left = 0;
+                REQUIRE(search.done());
+                REQUIRE(search.result().depth < to.size());
+                CHECK(same_answer(search.result(), to[search.result().depth]));
+                depths.insert(search.result().depth);
+            }
+            CHECK(same_in_full(search.result(), to.back()));
+        }
+    }
+    CHECK(depths.contains(0));
+    CHECK(depths.size() > 3);
+}
+
+TEST_CASE("a start whose root cannot be copied leaves no result of the search before it") {
+    std::mt19937 random(70608);
+    FragileStateGame game;
+    do
+        game.graph = random_tree(random, 4);
+    while (game.graph.terminal_value(0));
+    bool failing = false;
+    const FragileStateGame::State root(0, &failing);
+    for (const AlphaBetaSettings &settings : every_way(4, unlimited))
+        for (const std::uint64_t slice : {std::uint64_t{0}, std::uint64_t{9}, unlimited}) {
+            AlphaBetaSearch<FragileStateGame> search(settings);
+            const auto whole = search.search(game, root);
+            CHECK(whole.depth > 1);
+            search.start(game, root);
+            search.advance(slice);
+            failing = true;
+            CHECK_THROWS_AS(search.start(game, root), FragileStateGame::Failure);
+            failing = false;
+            CHECK(search.done());
+            CHECK(same_in_full(search.result(), AlphaBetaResult<std::size_t>{}));
+            CHECK(same_in_full(search.search(game, root), whole));
+        }
 }
 
 TEST_CASE("the same search gives the same result twice") {

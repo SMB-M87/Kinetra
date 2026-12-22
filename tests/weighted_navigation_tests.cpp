@@ -119,6 +119,59 @@ TEST_CASE("a weighted grid keeps the cell size it was built with") {
     CHECK(grid.width() == 5);
 }
 
+TEST_CASE("a point one float inside the far border is in the last column and the last row") {
+    const float size = 0.1f;
+    const float border = 9 * size;
+    const float inside = std::nextafter(border, 0.f);
+    REQUIRE(int(inside / size) == 9);
+
+    const WeightedGrid wide({border, 2 * size}, {size, size});
+    REQUIRE(wide.width() == 9);
+    REQUIRE(wide.height() == 2);
+    CHECK(wide.cell({inside, 0.05f}) == 8);
+    CHECK(wide.cell({inside, 0.15f}) == 17);
+    CHECK(wide.cell({border, 0.05f}) == -1);
+
+    const WeightedGrid tall({2 * size, border}, {size, size});
+    REQUIRE(tall.width() == 2);
+    REQUIRE(tall.height() == 9);
+    CHECK(tall.cell({0.05f, inside}) == 16);
+    CHECK(tall.cell({0.15f, inside}) == 17);
+    CHECK(tall.cell({0.05f, border}) == -1);
+}
+
+TEST_CASE("a blocked first cell of the next row does not close the far border of a row") {
+    const float inside = std::nextafter(9 * 0.1f, 0.f);
+    WeightedGrid grid({9 * 0.1f, 0.2f}, {0.1f, 0.1f});
+    const Vec2 start{inside, 0.05f};
+    const Vec2 goal{0.05f, 0.05f};
+    grid.block(9);
+    CHECK(grid.clear(start, start));
+    const auto route = grid.path(start, goal);
+    REQUIRE_FALSE(route.empty());
+    CHECK(route.back() == goal);
+    grid.block(8);
+    CHECK_FALSE(grid.clear(start, start));
+}
+
+TEST_CASE("a leg along the far border is stopped by a blocked cell of the last column or row") {
+    const float border = 9 * 0.1f;
+    const float inside = std::nextafter(border, 0.f);
+    WeightedGrid wide({border, 3 * 0.1f}, {0.1f, 0.1f});
+    REQUIRE(wide.width() == 9);
+    REQUIRE(wide.height() == 3);
+    CHECK(wide.clear({inside, 0.05f}, {inside, 0.25f}));
+    wide.block(17);
+    CHECK_FALSE(wide.clear({inside, 0.05f}, {inside, 0.25f}));
+
+    WeightedGrid tall({3 * 0.1f, border}, {0.1f, 0.1f});
+    REQUIRE(tall.width() == 3);
+    REQUIRE(tall.height() == 9);
+    CHECK(tall.clear({0.05f, inside}, {0.25f, inside}));
+    tall.block(25);
+    CHECK_FALSE(tall.clear({0.05f, inside}, {0.25f, inside}));
+}
+
 TEST_CASE("a free weighted path ends exactly at the goal") {
     const auto route = corridor_grid().path({5, 15}, {45, 15});
     REQUIRE(route.size() == 4u);
