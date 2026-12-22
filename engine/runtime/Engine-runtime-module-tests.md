@@ -55,7 +55,7 @@ Which level you need for which change is in [testing](Tools-testing), and how a 
 
 | Suite | Guards |
 | --- | --- |
-| `kinetra_launcher` | The menu's pages, focus and overlay, the host and its requests, previews, the fade, and clicks in the debug menu |
+| `kinetra_launcher` | The menu's pages, focus and overlay, the host and its requests, previews, the fade, clicks in the debug menu, and the [scenes over an untouched menu](Engine-launcher-overlays-loop#when-nobody-touches-the-menu) |
 | `kinetra_settings_view` | The settings panel: layout, keys, Ctrl and Ctrl with Shift, fingers, and a toolbar without time controls |
 | `kinetra_presentation` | Fonts and wrapping, zooming, the frame limiter, debug rows, the inspector, arrows, trails, pausing and slow motion |
 

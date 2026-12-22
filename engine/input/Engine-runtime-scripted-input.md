@@ -27,6 +27,7 @@ overlay.update(keys.release(Key::control).next_frame(), camera); // released: th
 | --- | --- | --- |
 | `press(key)`, `press_button(button)` | Pressed and held | Held until you release it |
 | `tap(key)`, `click(button)` | Pressed, and already up again | Nothing |
+| `press_other()` | A key or button without a name in `Key` was pressed | Nothing |
 | `move_to(position)` | The pointer is there | It stays there |
 | `scroll(notches)`, `type(text)` | The wheel turned, the text arrived | Nothing |
 | `touch_down`, `touch_move`, `touch_up` | A finger does that | Down until it lifts |

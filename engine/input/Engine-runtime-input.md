@@ -34,6 +34,7 @@ Most code should not look at keys at all but at [actions](Engine-runtime-actions
 ## What is in it
 
 - **Keys.** Only the keys that some application uses exist in `Key`. Both Shift keys are one, and both Ctrl keys too. Holding a key down is one press, not many.
+- **Any other press.** `other_pressed` says that a key, mouse button or controller button without a name here went down. It does not say which; it is there for "press any key".
 - **Mouse.** The position in window pixels, y down, with the left and right button. The wheel counts notches, positive away from you. A touchpad gives fractions.
 - **Typed text.** `text` holds letters as the keyboard layout makes them, so Shift and accents are already applied. Use it for text fields. Enter and Backspace are keys and not text.
 - **Fingers.** Every finger on the screen, as [touch](Engine-runtime-touch) explains.
