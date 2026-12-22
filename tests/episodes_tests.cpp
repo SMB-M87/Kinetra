@@ -16,6 +16,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -628,4 +629,171 @@ TEST_CASE("a run without branches, or one that answers none, says so") {
     kinetra::run_episode(walks(), policy, 4, {.tick_cap = 1});
     kinetra::run_episode([](std::uint64_t) { return std::make_unique<NoBranch>(); }, policy, 1,
                          {.tick_cap = 1});
+}
+
+namespace {
+
+struct Scout final : kinetra::EpisodeRun {
+    enum class Lacks { nothing, outcome, tick, time };
+
+    Scout(std::uint64_t start, std::shared_ptr<int> all, Lacks missing = Lacks::nothing)
+        : counter(start, 1000), alive(std::move(all)), branch_lacks(missing) {
+        ++*alive;
+    }
+    ~Scout() override { --*alive; }
+
+    Counter counter;
+    std::shared_ptr<int> alive;
+    Lacks branch_lacks{}, lacks{};
+
+    kinetra::ControlTarget target() override {
+        auto target = counter.target();
+        target.commands.push_back(
+            {.name = "clock", .query = [this](std::span<const std::string_view>) -> kinetra::ControlValue {
+                 return kinetra::ControlObject{{"paused", counter.time.paused()}};
+             }});
+        if (lacks == Lacks::outcome)
+            target.outcome = {};
+        if (lacks == Lacks::tick)
+            target.tick = {};
+        if (lacks == Lacks::time)
+            target.time = nullptr;
+        return target;
+    }
+    void frame() override { counter.frame(); }
+    std::uint64_t fingerprint() const override { return counter.fingerprint(); }
+    kinetra::RunRecord header() const override { return counter.header(); }
+    std::unique_ptr<kinetra::EpisodeRun> branch(std::uint64_t) const override {
+        auto copy = std::make_unique<Scout>(counter.ticks, alive, branch_lacks);
+        copy->counter.value = counter.value;
+        copy->counter.rate = counter.rate;
+        copy->lacks = branch_lacks;
+        return copy;
+    }
+};
+
+std::int64_t value_of(kinetra::EpisodeChannel &channel) {
+    return channel.ask("peek").at("data").at("value").integer();
+}
+
+}
+
+TEST_CASE("a branch plays on after the branch it came from and the episode are gone, and frees its run") {
+    const auto alive = std::make_shared<int>(0);
+    std::unique_ptr<kinetra::EpisodeChannel> kept;
+    const auto policy = [&](std::uint64_t) {
+        return [&](kinetra::EpisodeChannel &channel) {
+            if (kept)
+                return;
+            channel.ask("rate 2");
+            auto first = channel.branch(1);
+            first->ask("step 3");
+            kept = first->branch(2);
+            CHECK(*alive == 3);
+            first.reset();
+            CHECK(*alive == 2);
+        };
+    };
+    const auto result =
+        kinetra::run_episode([&](std::uint64_t) { return std::make_unique<Scout>(10, alive); }, policy, 42,
+                             {.tick_cap = 20, .decision_ticks = 5});
+    CHECK(result.ticks == 20);
+    REQUIRE(kept);
+    REQUIRE(*alive == 1);
+    CHECK(kept->seed() == 42);
+    CHECK(kept->tick() == 13);
+    CHECK(value_of(*kept) == 6);
+    kept->ask("step 4");
+    CHECK(kept->tick() == 17);
+    CHECK(value_of(*kept) == 14);
+    kept.reset();
+    CHECK(*alive == 0);
+}
+
+TEST_CASE("a branch without an outcome, a tick or a time control is refused, and the episode plays on") {
+    for (const auto lacks : {Scout::Lacks::outcome, Scout::Lacks::tick, Scout::Lacks::time}) {
+        CAPTURE(static_cast<int>(lacks));
+        const auto alive = std::make_shared<int>(0);
+        const auto policy = [&](std::uint64_t) {
+            return [&](kinetra::EpisodeChannel &channel) {
+                CHECK_THROWS_AS(channel.branch(1), std::invalid_argument);
+                CHECK(*alive == 1);
+            };
+        };
+        const auto result =
+            kinetra::run_episode([&](std::uint64_t) { return std::make_unique<Scout>(0, alive, lacks); },
+                                 policy, 1, {.tick_cap = 3});
+        CHECK(result.ticks == 3);
+        CHECK(result.decisions == 3);
+    }
+}
+
+TEST_CASE("a branch starts paused, runs to a tick past the episode's cap, and ends for itself only") {
+    const auto alive = std::make_shared<int>(0);
+    const auto policy = [&](std::uint64_t) {
+        return [](kinetra::EpisodeChannel &channel) {
+            channel.ask("rate 1");
+            const auto branch = channel.branch(1);
+            CHECK(branch->ask("clock").at("data").at("paused").boolean());
+            const auto answer = branch->ask("run-to 50");
+            CHECK(answer.at("tick").integer() == 50);
+            CHECK(branch->tick() == 50);
+            CHECK(value_of(*branch) == 50);
+            CHECK_THROWS_WITH_AS(branch->ask("rate"), "usage: rate <n>", std::runtime_error);
+            branch->ask("rate 1000");
+            branch->ask("step 9");
+            CHECK(branch->tick() == 51);
+            CHECK(branch->ask("outcome").at("ended").boolean());
+            CHECK_FALSE(channel.ask("outcome").at("ended").boolean());
+        };
+    };
+    const auto result = kinetra::run_episode([&](std::uint64_t) { return std::make_unique<Scout>(0, alive); },
+                                             policy, 1, {.tick_cap = 8, .decision_ticks = 4});
+    CHECK(result.capped);
+    CHECK(result.ticks == 8);
+    CHECK(result.decisions == 2);
+    CHECK(result.outcome.number("value") == 8.0);
+}
+
+TEST_CASE("episodes that choose by looking ahead are the same on several threads, and replay") {
+    const auto chooser = [](std::uint64_t seed) {
+        return [seed](kinetra::EpisodeChannel &channel) {
+            std::int64_t best = 0, nearest = 1000;
+            for (std::int64_t move = -4; move <= 0; ++move) {
+                const auto branch = channel.branch(seed * 1000 + channel.tick());
+                branch->ask("go " + std::to_string(move));
+                branch->ask("step 6");
+                const auto position = position_of(*branch);
+                const auto away = position < 0 ? -position : position;
+                if (away < nearest) {
+                    nearest = away;
+                    best = move;
+                }
+            }
+            channel.ask("go " + std::to_string(best));
+        };
+    };
+    const kinetra::EpisodeSettings one{
+        .seeds = {1, 2, 3, 4, 5, 6}, .tick_cap = 60, .decision_ticks = 6, .checkpoint_ticks = 5};
+    auto many = one;
+    many.jobs = 4;
+    const auto alone = kinetra::run_episodes(dice_walks(), chooser, one);
+    CHECK(alone == kinetra::run_episodes(dice_walks(), chooser, many));
+    for (const auto &each : alone) {
+        CAPTURE(each.seed);
+        std::istringstream in(each.record);
+        const auto record = kinetra::read_run_record(in, "dice-walk");
+        CHECK(record.commands.size() == each.decisions * 2);
+        DiceWalk fresh(record.seed);
+        fresh.time.set_paused(true);
+        kinetra::ControlInterpreter interpreter(fresh.target());
+        const auto replay =
+            kinetra::replay(record, {.interpreter = &interpreter,
+                                     .frame = [&fresh](std::uint64_t) { fresh.frame(); },
+                                     .tick = [&fresh] { return fresh.ticks; },
+                                     .fingerprint = [&fresh] { return fresh.fingerprint(); }});
+        CHECK(replay.passed());
+        CHECK(replay.reached.tick == each.ticks);
+        CHECK(replay.reached.fingerprint == each.fingerprint);
+    }
 }
