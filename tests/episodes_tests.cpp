@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <random>
 #include <span>
 #include <sstream>
 #include <stdexcept>
@@ -486,4 +487,145 @@ TEST_CASE("each episode gets a policy made for its seed, and its channel names t
     made.clear();
     CHECK(kinetra::run_episodes(counters, policy, {.tick_cap = 100, .jobs = 3}).empty());
     CHECK(made.empty());
+}
+
+namespace {
+
+struct DiceWalk final : kinetra::EpisodeRun {
+    explicit DiceWalk(std::uint64_t dice) : random(dice) {}
+    DiceWalk(const DiceWalk &from, std::uint64_t dice)
+        : random(dice), ticks(from.ticks), position(from.position), velocity(from.velocity) {}
+
+    std::mt19937_64 random;
+    kinetra::TimeControl time;
+    std::uint64_t ticks{};
+    std::int64_t position{}, velocity{};
+
+    kinetra::ControlTarget target() override {
+        kinetra::ControlTarget target{.time = &time, .tick = [this] { return ticks; }};
+        target.commands.push_back({"go", [this](std::span<const std::string_view> words) {
+                                       velocity = std::stoll(std::string(words[0]));
+                                   }});
+        target.commands.push_back(
+            {.name = "observe", .query = [this](std::span<const std::string_view>) -> kinetra::ControlValue {
+                 return kinetra::ControlObject{{"position", position}};
+             }});
+        target.outcome = [this] {
+            return kinetra::ControlOutcome{.ended = position <= -1000 || position >= 1000, .reason = "edge"};
+        };
+        return target;
+    }
+    void frame() override {
+        if (time.mode() == RunMode::single_tick) {
+            position += velocity + static_cast<std::int64_t>(random() % 5);
+            ++ticks;
+        }
+    }
+    std::uint64_t fingerprint() const override {
+        kinetra::Fingerprint hash;
+        hash.add(ticks);
+        hash.add(position);
+        hash.add(velocity);
+        return hash.value();
+    }
+    kinetra::RunRecord header() const override {
+        kinetra::RunRecord record;
+        record.kind = "dice-walk";
+        record.version = 1;
+        return record;
+    }
+    std::unique_ptr<kinetra::EpisodeRun> branch(std::uint64_t dice) const override {
+        return std::make_unique<DiceWalk>(*this, dice);
+    }
+};
+
+kinetra::EpisodeFactory dice_walks() {
+    return [](std::uint64_t seed) { return std::make_unique<DiceWalk>(seed); };
+}
+
+std::int64_t position_of(kinetra::EpisodeChannel &channel) {
+    return channel.ask("observe").at("data").at("position").integer();
+}
+
+}
+
+TEST_CASE("a branch starts where the episode stands and plays on without touching it") {
+    const auto plain = [](std::uint64_t) {
+        return [](kinetra::EpisodeChannel &channel) { channel.execute("go 2"); };
+    };
+    const auto looking = [](std::uint64_t) {
+        return [](kinetra::EpisodeChannel &channel) {
+            channel.execute("go 2");
+            const auto tick = channel.tick();
+            const auto position = position_of(channel);
+            const auto branch = channel.branch(7);
+            CHECK(branch->tick() == tick);
+            CHECK(branch->seed() == channel.seed());
+            CHECK(position_of(*branch) == position);
+            branch->ask("go -3");
+            branch->ask("step 20");
+            CHECK(branch->tick() == tick + 20);
+            CHECK(channel.tick() == tick);
+            CHECK(position_of(channel) == position);
+        };
+    };
+    const kinetra::EpisodeSettings settings{.seeds = {1, 2}, .tick_cap = 60, .decision_ticks = 6};
+    const auto expected = kinetra::run_episodes(dice_walks(), plain, settings);
+    CHECK(kinetra::run_episodes(dice_walks(), looking, settings) == expected);
+}
+
+TEST_CASE("a branch rolls the dice it is given, and a branch of a branch does too") {
+    const auto policy = [](std::uint64_t) {
+        return [](kinetra::EpisodeChannel &channel) {
+            const auto played = [](kinetra::EpisodeChannel &from, std::uint64_t dice) {
+                const auto branch = from.branch(dice);
+                branch->ask("step 30");
+                return position_of(*branch);
+            };
+            CHECK(played(channel, 7) == played(channel, 7));
+            CHECK(played(channel, 7) != played(channel, 8));
+            const auto branch = channel.branch(7);
+            branch->ask("step 5");
+            const auto tick = branch->tick();
+            CHECK(played(*branch, 9) == played(*branch, 9));
+            CHECK(played(*branch, 9) != played(*branch, 10));
+            CHECK(branch->tick() == tick);
+        };
+    };
+    kinetra::run_episode(dice_walks(), policy, 1, {.tick_cap = 1});
+}
+
+TEST_CASE("a branch stops at its end, and its commands stay out of the episode's record") {
+    const auto policy = [](std::uint64_t) {
+        return [](kinetra::EpisodeChannel &channel) {
+            channel.execute("go 3");
+            const auto branch = channel.branch(1);
+            branch->ask("go 400");
+            branch->ask("step 50");
+            CHECK(branch->ask("outcome").at("ended").boolean());
+            CHECK(branch->tick() < channel.tick() + 5);
+        };
+    };
+    const auto result = kinetra::run_episode(dice_walks(), policy, 1, {.tick_cap = 12, .decision_ticks = 6});
+    CHECK(result.record.find("go 3") != std::string::npos);
+    CHECK(result.record.find("go 400") == std::string::npos);
+    CHECK(result.ticks == 12);
+}
+
+TEST_CASE("a run without branches, or one that answers none, says so") {
+    struct NoBranch final : kinetra::EpisodeRun {
+        DiceWalk walk{1};
+        kinetra::ControlTarget target() override { return walk.target(); }
+        void frame() override { walk.frame(); }
+        std::uint64_t fingerprint() const override { return walk.fingerprint(); }
+        kinetra::RunRecord header() const override { return walk.header(); }
+        std::unique_ptr<kinetra::EpisodeRun> branch(std::uint64_t) const override { return nullptr; }
+    };
+    const auto policy = [](std::uint64_t) {
+        return
+            [](kinetra::EpisodeChannel &channel) { CHECK_THROWS_AS(channel.branch(1), std::runtime_error); };
+    };
+    kinetra::run_episode(walks(), policy, 4, {.tick_cap = 1});
+    kinetra::run_episode([](std::uint64_t) { return std::make_unique<NoBranch>(); }, policy, 1,
+                         {.tick_cap = 1});
 }

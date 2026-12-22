@@ -24,6 +24,7 @@ class EpisodeRun {
     virtual void frame() = 0;
     virtual std::uint64_t fingerprint() const = 0;
     virtual RunRecord header() const = 0;
+    virtual std::unique_ptr<EpisodeRun> branch(std::uint64_t dice) const;
 };
 
 class EpisodeChannel {
@@ -35,6 +36,7 @@ class EpisodeChannel {
 
     virtual std::uint64_t seed() const = 0;
     virtual std::uint64_t tick() const = 0;
+    virtual std::unique_ptr<EpisodeChannel> branch(std::uint64_t dice) const = 0;
 };
 
 using EpisodeFactory = std::function<std::unique_ptr<EpisodeRun>(std::uint64_t seed)>;
