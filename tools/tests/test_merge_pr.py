@@ -379,6 +379,19 @@ class TrainStep(unittest.TestCase):
         gate = {"id": 9, "name": mp.GATE, "status": "completed", "conclusion": "success"}
         self.assertEqual(run(self.fake("main", train_step() + [gate]))[0], 0)
 
+    def test_an_old_step_gate_does_not_count_after_a_run_for_main(self):
+        gate = {"id": 9, "name": mp.GATE, "status": "completed", "conclusion": "success"}
+        for conclusion in ("cancelled", "failure"):
+            with self.subTest(conclusion):
+                runs = train_step(conclusion) + [gate]
+                self.assertEqual(run(self.fake("main", runs), *USAGE)[0], 0)
+                self.assertEqual(run(self.fake("integration/views", runs))[0], 1)
+                self.assertEqual(run(self.fake("main", train_step(conclusion) + [{**gate, "conclusion": "failure"}]))[0], 1)
+
+    def test_a_docs_only_run_for_main_makes_a_moved_step_docs_only(self):
+        gate = {"id": 9, "name": mp.GATE, "status": "completed", "conclusion": "success"}
+        self.assertEqual(run(self.fake("main", train_step() + [gate], [RED]))[0], 0)
+
     def test_a_step_is_not_docs_only_on_a_red_main(self):
         self.assertTrue(mp.docs_only(skipped_builds()))
         self.assertFalse(mp.docs_only(train_step()))

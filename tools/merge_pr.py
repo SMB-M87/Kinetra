@@ -20,8 +20,9 @@ passed and skipped every ``linux`` and ``windows`` job; and a pointer-only one, 
 POINTER. Neither of the last two can make ``main`` redder.
 A train step, a pull request into ``integration/*``, skips the builds too, and its gate is named
 TRAIN_STEP instead of GATE (SMB-M87/Kinetra#741). It merges into its integration branch on its
-light checks and never counts as docs-only. After a move to another base, such as ``main``, its
-head still has no build, so it is refused until a run for that base has given it GATE. With usage numbers, it replaces the last ``Effort: counted by the orchestrator at the merge``
+light checks, once one of the two gates is there, and never counts as docs-only. After a move to
+another base, such as ``main``, its head still has no build, so it is refused until a run for that
+base has given it GATE; from then on the old TRAIN_STEP does not count. With usage numbers, it replaces the last ``Effort: counted by the orchestrator at the merge``
 in the description with the effort line and its hidden usage block (https://github.com/SMB-M87/Kinetra/wiki/Work-usage#the-effort-line).
 ``--step-model`` adds the family of the model a step subagent built the pull request with
 (SMB-M87/Kinetra#560).
@@ -157,12 +158,27 @@ def has_run(runs: list[dict], name: str) -> bool:
     return any(run.get("name") == name for run in runs)
 
 
-def unbuilt(base: str, runs: list[dict]) -> bool:
-    return not base.startswith(TRAINS) and has_run(runs, TRAIN_STEP) and not has_run(runs, GATE)
+def only_train_step(runs: list[dict]) -> bool:
+    return has_run(runs, TRAIN_STEP) and not has_run(runs, GATE)
+
+
+def gate_problem(base: str, runs: list[dict]) -> str | None:
+    if base.startswith(TRAINS):
+        if has_run(runs, TRAIN_STEP) or has_run(runs, GATE):
+            return None
+        return f"no '{TRAIN_STEP}' on the head yet"
+    if only_train_step(runs):
+        return ("CI ran only the light checks of a train step on this head, not the builds; "
+                f"merge {base} into the branch and push")
+    return None
+
+
+def superseded(base: str, runs: list[dict]) -> tuple[str, ...]:
+    return (TRAIN_STEP,) if not base.startswith(TRAINS) and has_run(runs, GATE) else ()
 
 
 def docs_only(runs: list[dict]) -> bool:
-    if has_run(runs, TRAIN_STEP):
+    if only_train_step(runs):
         return False
     builds = [run for run in runs if is_build(str(run.get("name", "")))]
     return (any(run.get("name") == "changes" and run.get("conclusion") == "success" for run in runs)
@@ -231,13 +247,13 @@ def merge(args: argparse.Namespace, api: Api = gh_api,
     runs = check_runs(api, args.repo, args.sha)
     filled = f'"session":"{args.session}"' in (pull.get("body") or "") if args.session else False
     edits = bool(args.session) and not filled and not args.dry_run
-    bad = failed_checks(runs, RESTARTED if edits else ())
+    base = (pull.get("base") or {}).get("ref") or ""
+    bad = failed_checks(runs, superseded(base, runs) + (RESTARTED if edits else ()))
     if bad:
         return False, f"not merged {name}: checks {', '.join(bad)}"
-    base = (pull.get("base") or {}).get("ref") or ""
-    if unbuilt(base, runs):
-        return False, (f"not merged {name}: CI ran only the light checks of a train step on this head, not the builds; "
-                       f"merge {base} into the branch and push")
+    problem = gate_problem(base, runs)
+    if problem:
+        return False, f"not merged {name}: {problem}"
     current = pull.get("body") or ""
     blocked = red_main(api, args.repo, args.pr, current, runs)
     if blocked:
@@ -253,7 +269,7 @@ def merge(args: argparse.Namespace, api: Api = gh_api,
         if not args.dry_run:
             api("PATCH", f"repos/{args.repo}/pulls/{args.pr}", {"body": body})
             runs = wait_for_restart(api, args.repo, args.sha, restarted_ids(runs), args.wait, sleep)
-            bad = failed_checks(runs)
+            bad = failed_checks(runs, superseded(base, runs))
             if bad:
                 return False, f"not merged {name}: after the effort line, checks {', '.join(bad)}"
 
