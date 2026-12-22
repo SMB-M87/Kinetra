@@ -238,9 +238,8 @@ if(BUILD_TESTING)
     kinetra_add_doctest(kinetra_presentation_tests PREFIX kinetra_presentation
         SOURCES tests/presentation_tests.cpp tests/slowdown_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_ui_layout_tests PREFIX kinetra_ui_layout
-        SOURCES tests/ui_layout_tests.cpp tests/color_vision_tests.cpp LIBRARIES Kinetra::Simulation)
-    kinetra_add_doctest(kinetra_ui_tree_rows_tests PREFIX kinetra_ui_tree_rows
-        SOURCES tests/ui_tree_rows_tests.cpp LIBRARIES Kinetra::Simulation)
+        SOURCES tests/ui_layout_tests.cpp tests/ui_tree_rows_tests.cpp tests/color_vision_tests.cpp
+        LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_motion_tests PREFIX kinetra_motion
         SOURCES tests/motion_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_particles_tests PREFIX kinetra_particles
