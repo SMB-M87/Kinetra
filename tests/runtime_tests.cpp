@@ -3925,6 +3925,48 @@ TEST_CASE("the launcher fades a started application in from its background, and 
     }
 }
 
+TEST_CASE("an application started from a menu at rest fades in, and calm mode shows it at once") {
+    for (const bool calm : {false, true}) {
+        CAPTURE(calm);
+        Runtime runtime("Kinetra launcher", 160, 120);
+        ScriptedApplication application;
+        std::vector<float> opacity;
+        application.on_render = [&](Runtime &drawing) { opacity.push_back(drawing.renderer().opacity()); };
+        LauncherBindings bindings;
+        bindings.accessibility = std::make_shared<const Accessibility>(Accessibility{.calm = calm});
+        press(SDLK_RETURN);
+        CHECK(run_launcher(runtime, application.registrations(), std::nullopt, 1, bindings) == 1);
+        REQUIRE_MESSAGE(application.created == 1, "Enter did not start the application from the menu");
+        CHECK(opacity == std::vector<float>{calm ? 1.f : 0.f});
+    }
+}
+
+TEST_CASE("the menu fades in when an application returns to it, and calm mode shows it at once") {
+    const auto drawn_pixels = [](bool calm, int frames) {
+        Runtime runtime("Kinetra launcher", 640, 400);
+        runtime.reader().read_back(true);
+        ScriptedApplication application;
+        application.request = SessionRequest::menu;
+        application.request_at = 1;
+        application.on_request = [] { SDL_Delay(int(screen_fade_seconds * 1000) + 20); };
+        LauncherBindings bindings;
+        bindings.accessibility = std::make_shared<const Accessibility>(Accessibility{.calm = calm});
+        REQUIRE(run_launcher(runtime, application.registrations(), LaunchSelection{}, frames, bindings) ==
+                frames);
+        REQUIRE_MESSAGE(application.destroyed == 1, "the application did not return to the menu");
+        const FramePixels &frame = runtime.reader().frame();
+        const auto background = frame.pixel(0, 0);
+        int drawn = 0;
+        for (int y = 0; y < frame.height; ++y)
+            for (int x = 0; x < frame.width; ++x)
+                drawn += frame.pixel(x, y) != background;
+        return drawn;
+    };
+    CHECK_MESSAGE(drawn_pixels(false, 1) == 0, "the frame of the switch shows only the background");
+    CHECK_MESSAGE(drawn_pixels(false, 2) > 0, "the menu is there after the fade's time");
+    CHECK_MESSAGE(drawn_pixels(true, 1) > 0, "calm mode shows the menu at once");
+}
+
 TEST_CASE("a full field of 4,096 particles updates and draws, and reports what that costs") {
     Runtime runtime("Particle cost", 640, 400);
     REQUIRE(runtime.poll());
