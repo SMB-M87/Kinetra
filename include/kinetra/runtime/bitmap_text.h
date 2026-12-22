@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <stdexcept>
 #include <string_view>
 #include <vector>
 
@@ -125,6 +126,8 @@ inline void draw_glyph(Runtime &runtime, const Glyph &rows, Vec2 origin, float s
 }
 
 inline void draw_bitmap_text(Runtime &runtime, std::string_view text, Vec2 origin, float scale, Color color) {
+    if (runtime.renderer().in_scene())
+        throw std::logic_error("Text belongs on the screen, after the scene");
     for (std::size_t column = 0; column < text.size(); ++column)
         draw_glyph(runtime, glyph(text[column]), origin + Vec2{static_cast<float>(column * 6) * scale, 0},
                    scale, color);

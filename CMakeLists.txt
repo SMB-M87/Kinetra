@@ -105,7 +105,11 @@ if(KINETRA_BUILD_RUNTIME)
         src/runtime/inspector_view.cpp
         src/runtime/renderer.cpp
         src/runtime/runtime.cpp
+        src/runtime/scene.cpp
         src/runtime/session.cpp
+        src/runtime/shader_program.cpp
+        src/runtime/solid_renderer.cpp
+        src/runtime/solids.cpp
         src/runtime/settings_view.cpp
         src/runtime/ui/draw.cpp
         src/runtime/ui/explain_mode.cpp
