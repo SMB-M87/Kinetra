@@ -71,7 +71,7 @@ A test that cannot fail approves the code instead of testing it. For each test, 
 
 ## 5. Commit, push and report
 
-- Run the [verification block](../worker/SKILL.md#verification-blocks) the prompt names for your test targets; clang-format and the docs checks must pass.
+- Run the [verification block](../worker/SKILL.md#verification-blocks) the prompt names for your test targets; clang-format and the docs checks must pass. On a train step (base `integration/*`) CI builds nothing: the local runs, the worker's in *Verification* and yours in your comment, are the only build evidence, so give the commands and results.
 - Commit on the worker's branch, after `git pull` of it, in commits `test(<scope>): <summary>`, and push. The worker pushes nothing while you work, so your push does not conflict.
 - **Push failing tests too:** a test that fails on the worker's code is a finding, not a mistake. Never weaken, skip or disable a test to get green; CI being red on your push is expected, and the worker does not count it as a red round.
 - Post one comment on the pull request: per test the behaviour it protects and the mutation that made it fail, then the findings, each with the failing test that shows it, or as a point without a test where none could be written. End it with the [effort line](https://github.com/SMB-M87/Kinetra/wiki/Work-usage#the-effort-line) and the usage block as the worker skill says, with `"role":"tester"` and `"found":<number of findings>` (in a later round, only the new ones).
