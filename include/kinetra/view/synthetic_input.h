@@ -31,6 +31,11 @@ class SyntheticInput {
 
     SyntheticInput &tap(Key key) { return press(key).release(key); }
 
+    SyntheticInput &press_other() {
+        input_.other_pressed = true;
+        return *this;
+    }
+
     SyntheticInput &press_button(MouseButton button) {
         bool &down = this->down(button);
         if (down)
@@ -109,6 +114,7 @@ class SyntheticInput {
         input_.text.clear();
         input_.dropped.clear();
         input_.focus_lost = false;
+        input_.other_pressed = false;
         return frame;
     }
 
