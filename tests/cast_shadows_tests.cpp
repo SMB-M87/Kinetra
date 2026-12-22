@@ -153,6 +153,19 @@ GLenum APIENTRY unsupported_framebuffer(GLenum) {
     return GL_FRAMEBUFFER_UNSUPPORTED;
 }
 
+int widest_map;
+void APIENTRY small_driver(GLenum name, GLint *value) {
+    real_get_integer(name, value);
+    if (name == GL_MAX_TEXTURE_SIZE)
+        *value = 64;
+}
+void APIENTRY measured_tex_image(GLenum target, GLint level, GLint format, GLsizei across, GLsizei up,
+                                 GLint border, GLenum layout, GLenum type, const void *data) {
+    if (format == GL_DEPTH_COMPONENT16)
+        widest_map = std::max({widest_map, across, up});
+    real_tex_image(target, level, format, across, up, border, layout, type, data);
+}
+
 struct Counted {
     Counted() { fixed_draws = moving_draws = questions = maps_made = 0; }
 
@@ -487,4 +500,267 @@ TEST_CASE("the map of a scene no longer drawn leaves the graphics card") {
     stage.frame([] {});
     stage.frame([] {});
     CHECK(living_framebuffers() == before);
+}
+
+TEST_CASE("a place in shadow gets the light of a day without sun, also under two shadows at once") {
+    Stage stage;
+    const EyeView view = eye_at({0, -4, 14}, {});
+    const LitPiece low{block({2, -1, 3}, {4, 1, 3.2f}), {grey}},
+        high{block({3, -1, 4}, {5, 1, 4.2f}), {grey}};
+    LitScene scene = plain_day();
+    scene.fixed = {ground()};
+    scene.light.sun_strength = 0;
+    stage.picture(scene, view);
+    const int without_sun = stage.at(view, {0, 0, 0});
+    scene.light.sun_strength = plain_day().light.sun_strength;
+    stage.picture(scene, view);
+    REQUIRE(stage.at(view, {0, 0, 0}) - without_sun > shaded);
+    for (const bool low_moves : {false, true})
+        for (const bool high_moves : {false, true}) {
+            LitScene both = scene;
+            (low_moves ? both.moving : both.fixed).push_back(low);
+            (high_moves ? both.moving : both.fixed).push_back(high);
+            stage.picture(both, view);
+            CHECK(std::abs(stage.at(view, {0, 0, 0}) - without_sun) <= 3);
+        }
+}
+
+TEST_CASE("leaving out one kind of shadow keeps the other") {
+    Stage stage;
+    const EyeView view = eye_at({0, -4, 14}, {});
+    const auto roof = block({-0.8f, -0.8f, 1}, {0.8f, 0.8f, 1.2f});
+    LitScene scene = plain_day();
+    scene.fixed = {ground(), {roof, {grey}, {{-2, 0, 0}, {}}}};
+    scene.moving = {{roof, {grey}, {{3, 0, 0}, {}}}};
+    const Vec3 under_fixed{-3.4f, 0, 0}, under_moving{1.6f, 0, 0}, open{0, -3, 0};
+    for (const Shadows kinds : {Shadows{1024, 0}, Shadows{0, 1024}, Shadows{1024, 1024}, Shadows{0, 0}}) {
+        scene.shadows = kinds;
+        stage.picture(scene, view);
+        const int sunny = stage.at(view, open);
+        CHECK((sunny - stage.at(view, under_fixed) > shaded) == (kinds.fixed_pixels > 0));
+        CHECK((sunny - stage.at(view, under_moving) > shaded) == (kinds.moving_pixels > 0));
+    }
+}
+
+TEST_CASE("a piece whose mesh lies away from the place it turns about casts its shadow from where it is") {
+    Stage stage;
+    const EyeView view = eye_at({0, -4, 14}, {});
+    const auto arm = block({3, -0.5f, 1}, {4, 0.5f, 1.2f});
+    for (const bool moves : {false, true})
+        for (int step = 0; step < 4; ++step) {
+            const Quaternion turn = rotation_about({0, 0, 1}, static_cast<float>(step) * half_turn / 2);
+            LitScene scene = plain_day();
+            scene.fixed = {ground()};
+            (moves ? scene.moving : scene.fixed).push_back({arm, {grey}, {{}, turn}});
+            stage.picture(scene, view);
+            const Vec3 middle = rotated({3.5f, 0, 0}, turn);
+            const int open = stage.at(view, {0, 0, 0});
+            CHECK(open - stage.at(view, middle + Vec3{-1.1f, 0, 0}) > shaded);
+            CHECK(std::abs(open - stage.at(view, middle + Vec3{-2.2f, 0, 0})) <= 3);
+        }
+}
+
+TEST_CASE("the shadow of a roof stays in its place while the sun passes straight overhead") {
+    Stage stage;
+    const EyeView view = eye_at({0, -9, 9}, {});
+    const auto roof = block({-0.5f, -0.5f, 2}, {0.5f, 0.5f, 2.1f});
+    for (const bool moves : {false, true})
+        for (int step = -4; step <= 4; ++step)
+            for (const Vec3 across : {Vec3{1, 0, 0}, Vec3{0, 1, 0}}) {
+                const Vec3 lean = across * (static_cast<float>(step) * 0.05f);
+                LitScene scene = plain_day(lean + Vec3{0, 0, 1});
+                scene.fixed = {ground()};
+                (moves ? scene.moving : scene.fixed).push_back({roof, {grey}});
+                stage.picture(scene, view);
+                const Vec3 middle = lean * -2;
+                const int open = stage.at(view, {3, 0, 0});
+                for (const Vec3 side : {Vec3{1, 0, 0}, Vec3{-1, 0, 0}, Vec3{0, -1, 0}}) {
+                    CHECK(open - stage.at(view, middle + side * 0.35f) > shaded);
+                    CHECK(std::abs(open - stage.at(view, middle + side * 0.75f)) <= 3);
+                }
+            }
+}
+
+TEST_CASE("shadows far from the middle of the world fall as they do in the middle") {
+    Stage stage;
+    const auto tower = block({-1, -1, 0}, {1, 1, 2});
+    for (const bool moves : {false, true})
+        for (const Vec3 far : {Vec3{800, -600, 0}, Vec3{-900, 900, 0}}) {
+            const EyeView view = eye_at(far + Vec3{0, -4, 14}, far);
+            LitScene scene = plain_day();
+            scene.fixed = {ground()};
+            (moves ? scene.moving : scene.fixed).push_back({tower, {grey}, {far, {}}});
+            stage.picture(scene, view);
+            const int open = stage.at(view, far + Vec3{1.6f, 0, 0});
+            CHECK(open - stage.at(view, far + Vec3{-2, 0, 0}) > shaded);
+            CHECK(std::abs(open - stage.at(view, far + Vec3{-3.3f, 0, 0})) <= 3);
+        }
+}
+
+TEST_CASE("a single sheet casts a shadow, whichever side the sun is on") {
+    Stage stage;
+    const EyeView view = eye_at({0, -4, 14}, {});
+    const auto sheet = [](bool up) {
+        const float side = up ? 1.f : -1.f;
+        const Vec3 normal{0, 0, side};
+        return lit({{{{-1, -side, 2}, normal},
+                     {{1, -side, 2}, normal},
+                     {{1, side, 2}, normal},
+                     {{-1, side, 2}, normal}},
+                    {0, 1, 2, 0, 2, 3}});
+    };
+    for (const bool up : {true, false})
+        for (const bool moves : {false, true}) {
+            LitScene scene = plain_day();
+            scene.fixed = {ground()};
+            (moves ? scene.moving : scene.fixed).push_back({sheet(up), {grey}});
+            stage.picture(scene, view);
+            CHECK(stage.at(view, {-4, 0, 0}) - stage.at(view, {-2, 0, 0}) > shaded);
+        }
+}
+
+TEST_CASE("a picture with shadows depends on its scene alone, not on the frames before it") {
+    const EyeView view = eye_at({0, -4, 14}, {});
+    const auto tower = block({-1, -1, 0}, {1, 1, 2}), slab = block({-1, -1, 0}, {1, 1, 0.5f});
+    const auto park = [&](const std::shared_ptr<const LitMesh> &left,
+                          const std::shared_ptr<const LitMesh> &right) {
+        LitScene scene = plain_day();
+        scene.fixed = {ground(),
+                       {left, {grey}, {{-2, 0, 0}, {}}},
+                       {right, {grey}, {{4, 0, 0}, {}}},
+                       {block({-7, -1, 0}, {-6.8f, 1, 3}), {grey}},
+                       {block({6.8f, -1, 0}, {7, 1, 3}), {grey}}};
+        return scene;
+    };
+    std::vector<LitScene> scenes{park(tower, slab), park(slab, tower), park(tower, slab)};
+    scenes[2].moving = {{tower, {grey}, {{1, -2, 1}, {}}}};
+    scenes.push_back(scenes[1]);
+    scenes.back().light.toward_sun = {-1, 0.5f, 1};
+    scenes.push_back(scenes[0]);
+    scenes.back().shadows = {256, 256};
+    scenes.push_back(without_shadows(scenes[0]));
+    scenes.push_back(plain_day());
+    std::vector<Picture> expected;
+    for (const LitScene &scene : scenes) {
+        Stage fresh;
+        expected.push_back(fresh.picture(scene, view));
+    }
+    REQUIRE(expected[0] != expected[1]);
+    REQUIRE(expected[0] != expected[2]);
+    Stage stage;
+    for (std::size_t before = 0; before < scenes.size(); ++before)
+        for (std::size_t now = 0; now < scenes.size(); ++now) {
+            stage.picture(scenes[before], view);
+            CHECK_MESSAGE(stage.picture(scenes[now], view) == expected[now], "scene ", now, " after ",
+                          before);
+        }
+}
+
+TEST_CASE("one park under two suns in one frame shows each part its own shadow") {
+    const EyeView view = eye_at({0, -4, 14}, {});
+    const auto cube = block({-1, -1, 0}, {1, 1, 2});
+    LitScene morning = plain_day({1, 0, 1}), evening = plain_day({-1, 0, 1});
+    morning.fixed = evening.fixed = {ground(), {cube, {grey}}};
+    morning.moving = {{cube, {grey}, {{3, 3, 1}, {}}}};
+    evening.moving = {{cube, {grey}, {{-3, -2, 1}, {}}}};
+    const auto parts = [&](const LitScene *left, const LitScene *right) {
+        Stage stage;
+        return stage.frame([&] {
+            float x = 0;
+            for (const LitScene *scene : {left, right}) {
+                Camera2D part;
+                part.viewport = {160, 240};
+                if (scene)
+                    stage.runtime.draw_into({{x, 0}, {160, 240}}, part, [&] {
+                        stage.runtime.begin({});
+                        stage.runtime.draw(*scene, EyeCamera{view, part.viewport});
+                        stage.runtime.end();
+                    });
+                x += 160;
+            }
+        });
+    };
+    const Picture left = parts(&morning, nullptr), right = parts(nullptr, &evening);
+    const Picture both = parts(&morning, &evening);
+    bool equal = true;
+    for (std::size_t i = 0; i < both.size(); ++i)
+        equal = equal && both[i] == (i / 4 % width < 160 ? left : right)[i];
+    CHECK(equal);
+}
+
+TEST_CASE("a scene with shadows fades as one picture") {
+    Stage stage;
+    const EyeView view = eye_at({0, -4, 14}, {});
+    const auto cube = block({-1, -1, 0}, {1, 1, 2});
+    LitScene scene = plain_day();
+    scene.fixed = {ground(), {cube, {grey}}};
+    scene.moving = {{cube, {grey}, {{3, 2, 1}, {}}}};
+    const Picture whole = stage.picture(scene, view);
+    const Picture half = stage.frame([&] {
+        const ScopedOpacity faded(stage.runtime.renderer(), 0.5f);
+        stage.runtime.draw(scene, stage.eye(view));
+    });
+    int most = 0;
+    for (std::size_t i = 0; i < whole.size(); ++i)
+        if (i % 4 != 3)
+            most = std::max(most, std::abs(int(whole[i]) - 2 * int(half[i])));
+    CHECK(most <= 3);
+}
+
+TEST_CASE("the shadow of a board at rest does not crawl while another board moves") {
+    Stage stage;
+    const EyeView view = eye_at({-1, -2, 4}, {-1, 0, 0});
+    const auto deck = block({-0.4f, -0.1f, 0}, {0.4f, 0.1f, 0.05f});
+    LitScene scene = plain_day({1, 0.3f, 1});
+    scene.fixed = {ground()};
+    scene.moving = {{deck, {grey}, {{0, 0, 1}, rotation_about({0, 0, 1}, 0.4f)}},
+                    {deck, {grey}, {{0, 11, 1}, {}}}};
+    const Picture first = stage.picture(scene, view);
+    REQUIRE(first != stage.picture(without_shadows(scene), view));
+    for (int step = 0; step < 20; ++step) {
+        scene.moving[1].pose.position.y += 0.013f;
+        CHECK(most_apart(first, stage.picture(scene, view)) <= 4);
+    }
+}
+
+TEST_CASE("a map larger than the driver can make becomes the largest it can, and still shades") {
+    Stage stage;
+    const EyeView view = eye_at({0, -4, 14}, {});
+    LitScene scene = plain_day();
+    const auto tower = block({-1, -1, 0}, {1, 1, 2});
+    scene.fixed = {ground(), {tower, {grey}}};
+    scene.moving = {{tower, {grey}, {{0, 4, 0}, {}}}};
+    widest_map = 0;
+    const Replaced limit{glad_glGetIntegerv, small_driver, real_get_integer};
+    const Replaced image{glad_glTexImage2D, measured_tex_image, real_tex_image};
+    stage.picture(scene, view);
+    CHECK(widest_map == 64);
+    CHECK(stage.at(view, {1.8f, 0, 0}) - stage.at(view, {-2, 0, 0}) > shaded);
+    CHECK(stage.at(view, {1.8f, 0, 0}) - stage.at(view, {-2, 4, 0}) > shaded);
+    CHECK(stage.warnings.records().empty());
+}
+
+TEST_CASE(
+    "a hill of the wide ground shades the pieces next to it, as the same hill in a piece of its own does") {
+    Stage stage;
+    const EyeView view = eye_at({0, -4, 14}, {});
+    const LitPiece cliff{block({6, -5, 0}, {7, 5, 8}), {grey}},
+        kerb{block({-3, -1, 0}, {3, 1, 0.3f}), {grey}};
+    Mesh land = ground().mesh->mesh();
+    const auto start = land.vertices.size();
+    const Mesh &hill = cliff.mesh->mesh();
+    land.vertices.insert(land.vertices.end(), hill.vertices.begin(), hill.vertices.end());
+    for (const std::uint16_t index : hill.indices)
+        land.indices.push_back(static_cast<std::uint16_t>(start + index));
+    LitScene apart = plain_day(), joined = plain_day();
+    apart.fixed = {ground(), cliff, kerb};
+    joined.fixed = {{lit(std::move(land)), {grey}}, kerb};
+    const Vec3 kerb_top{0, 0, 0.3f};
+    stage.picture(without_shadows(apart), view);
+    const int open = stage.at(view, kerb_top);
+    stage.picture(apart, view);
+    const int dark = stage.at(view, kerb_top);
+    REQUIRE(open - dark > shaded);
+    stage.picture(joined, view);
+    CHECK(std::abs(stage.at(view, kerb_top) - dark) <= 3);
 }
