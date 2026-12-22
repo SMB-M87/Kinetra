@@ -100,6 +100,13 @@ bool near(Rgba pixel, Color color, int tolerance = 2) {
     return true;
 }
 
+bool alike(Rgba a, Rgba b) {
+    for (std::size_t i = 0; i < 3; ++i)
+        if (std::abs(int(a[i]) - int(b[i])) > 1)
+            return false;
+    return true;
+}
+
 bool only(Rgba pixel, std::size_t channel) {
     for (std::size_t i = 0; i < 3; ++i)
         if ((pixel[i] > 0) != (i == channel))
@@ -570,4 +577,394 @@ TEST_CASE("labels and tags stand at the height of their object") {
         CHECK(labels.stack().placed().empty());
     });
     CHECK_FALSE(stage.inked());
+}
+
+TEST_CASE("the light stays with the world: a side keeps its color when the view turns") {
+    Stage stage;
+    const auto front_of_box = [&](float turn, Vec2 facing) {
+        const SceneView view = angled(turn);
+        stage.scene_frame(view, [&] { stage.runtime.solids().box({0, 0}, {1, 1}, 0, {0, 2}, white); });
+        return stage.at(*stage.eye(view).screen(at_height(facing, 1)));
+    };
+    const Vec2 south{0, -1}, east{1, 0}, west{-1, 0}, north{0, 1};
+    const Rgba south_side = front_of_box(0, south);
+    CHECK(alike(front_of_box(20, south), south_side));
+    CHECK(alike(front_of_box(-45, south), south_side));
+    CHECK(alike(front_of_box(45, east), front_of_box(70, east)));
+    CHECK(alike(front_of_box(-45, west), front_of_box(-70, west)));
+    CHECK(alike(front_of_box(180, north), front_of_box(135, north)));
+    CHECK_FALSE_MESSAGE(alike(front_of_box(45, south), front_of_box(45, east)),
+                        "two visible sides stay apart");
+    CHECK_FALSE_MESSAGE(alike(front_of_box(-45, south), front_of_box(-45, west)),
+                        "two visible sides stay apart");
+}
+
+TEST_CASE("a side is as dark as its direction says, whatever the size, height or shape of the solid") {
+    Stage stage;
+    stage.runtime.camera.pixels_per_unit = 20;
+    const Color color = bytes(240, 200, 120);
+    for (const SceneView &view : tilted_views)
+        for (const float skew : {0.f, 0.6f, -0.5f}) {
+            CAPTURE(int(view.mode));
+            CAPTURE(view.turn);
+            CAPTURE(skew);
+            const float angle = view.turn + skew;
+            const Vec2 centers[]{{-4, 0}, {0, 0}, {4, 0}};
+            const Vec2 sizes[]{{1, 1}, {1.6f, 0.3f}, {0.3f, 1.6f}};
+            const float heights[]{2, 1, 3};
+            std::array<Rgba, 4> sides{};
+            const auto side_of = [&](std::size_t i) {
+                const Vec2 middle = centers[i] + rotated({0, -sizes[i].y}, angle);
+                return stage.at(*stage.eye(view).screen(at_height(middle, heights[i] / 2)));
+            };
+            for (std::size_t i = 0; i < 3; ++i) {
+                stage.scene_frame(view, [&] {
+                    stage.runtime.solids().box(centers[i], sizes[i], angle, {0, heights[i]}, color);
+                });
+                sides[i] = side_of(i);
+            }
+            std::vector<Vec2> outline;
+            for (const Vec2 corner :
+                 {Vec2{-1.6f, -0.3f}, Vec2{1.6f, -0.3f}, Vec2{1.6f, 0.3f}, Vec2{-1.6f, 0.3f}})
+                outline.push_back(centers[1] + rotated(corner, angle));
+            stage.scene_frame(view, [&] { stage.runtime.solids().polygon(outline, {0, heights[1]}, color); });
+            sides[3] = side_of(1);
+            REQUIRE(sides[0][0] > 0);
+            for (const Rgba &side : sides)
+                CHECK(alike(side, sides[0]));
+        }
+}
+
+TEST_CASE("an outline in either direction gives the same prism") {
+    Stage stage;
+    const auto outline = pentagon_at({0.3f, 0.2f});
+    const std::vector<Vec2> backward(outline.rbegin(), outline.rend());
+    for (const SceneView &view : tilted_views) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.turn);
+        const SceneCamera eye = stage.eye(view);
+        for (const auto &points : {outline, backward}) {
+            stage.scene_frame(view, [&] { stage.runtime.solids().polygon(points, {0, 1}, red); }, blue);
+            CHECK(stage.at(*eye.screen({0.3f, 0.2f, 1})) == solid_pixel(red));
+            const Vec2 front = Vec2{0.3f, 0.2f} + toward_viewer(view, 0.6f);
+            CHECK(stage.at(*eye.screen(at_height(front, 0.5f)))[2] == 0);
+        }
+    }
+}
+
+TEST_CASE("solids keep the camera their scene started with, zoom included") {
+    Stage stage;
+    std::vector<SceneView> views(tilted_views.begin(), tilted_views.end());
+    views.push_back({});
+    const auto draw = [&] {
+        stage.runtime.renderer().circle({-2, 1}, 1, green);
+        stage.runtime.solids().box({0, 0}, {1, 0.5f}, 0.3f, {0, 1}, red);
+        stage.runtime.solids().circle({2, 1}, 0.7f, {0.5f, 1}, {0, 0, 1, 0.5f});
+        stage.runtime.solids().polygon(pentagon_at({3, -1}), {0, 2}, white);
+    };
+    for (const SceneView &view : views) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.turn);
+        stage.scene_frame(view, draw);
+        const auto still = stage.pixels();
+        const Camera2D camera = stage.runtime.camera;
+        stage.scene_frame(view, [&] {
+            stage.runtime.camera.position = {40, -3};
+            stage.runtime.camera.pixels_per_unit = camera.pixels_per_unit * 3;
+            draw();
+            stage.runtime.camera = camera;
+        });
+        CHECK(stage.pixels() == still);
+    }
+}
+
+TEST_CASE("a translucent solid hides the translucent ones behind it, whatever the shapes and the order") {
+    Stage stage;
+    using Draw = std::function<void(Vec2, Color)>;
+    const Solids solids = stage.runtime.solids();
+    for (const SceneView &view : tilted_views) {
+        const std::array<Draw, 3> shapes{
+            [&](Vec2 at, Color color) { solids.box(at, {0.8f, 0.8f}, view.turn, {0, 2}, color); },
+            [&](Vec2 at, Color color) { solids.circle(at, 0.8f, {0, 2}, color); },
+            [&](Vec2 at, Color color) { solids.polygon(pentagon_at(at), {0, 2}, color); },
+        };
+        const Color near_color{1, 0, 0, 0.5f}, far_color{0, 1, 0, 0.5f};
+        const Vec2 near_center = toward_viewer(view, 1.2f), far_center = toward_viewer(view, -1.2f);
+        const Vec2 overlap = *stage.eye(view).screen(at_height(near_center, 1.9f));
+        for (std::size_t front = 0; front < shapes.size(); ++front) {
+            stage.scene_frame(view, [&] { shapes[front](near_center, near_color); });
+            const Rgba alone = stage.at(overlap);
+            REQUIRE(only(alone, 0));
+            for (std::size_t back = 0; back < shapes.size(); ++back) {
+                stage.scene_frame(view, [&] { shapes[back](far_center, far_color); });
+                REQUIRE_MESSAGE(only(stage.at(overlap), 1), "the far solid lies behind this pixel");
+                for (const bool near_first : {true, false}) {
+                    CAPTURE(int(view.mode));
+                    CAPTURE(view.turn);
+                    CAPTURE(front);
+                    CAPTURE(back);
+                    CAPTURE(near_first);
+                    stage.scene_frame(view, [&] {
+                        if (near_first)
+                            shapes[front](near_center, near_color);
+                        shapes[back](far_center, far_color);
+                        if (!near_first)
+                            shapes[front](near_center, near_color);
+                    });
+                    CHECK(stage.at(overlap) == alone);
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("an opaque solid shows through a translucent one of the same run") {
+    Stage stage;
+    for (const SceneView &view : tilted_views)
+        for (const bool glass_first : {true, false}) {
+            CAPTURE(int(view.mode));
+            CAPTURE(view.turn);
+            CAPTURE(glass_first);
+            const auto glass = [&] {
+                stage.runtime.solids().box({0, 0}, {1, 1}, view.turn, {1, 0}, {1, 0, 0, 0.5f});
+            };
+            stage.scene_frame(view, [&] {
+                if (glass_first)
+                    glass();
+                stage.runtime.solids().circle({0, 0}, 4, {0, 0}, blue);
+                if (!glass_first)
+                    glass();
+            });
+            CHECK(near(stage.at(*stage.eye(view).screen({0, 0, 1})), {0.5f, 0, 0.5f}));
+            stage.scene_frame(
+                view,
+                [&] {
+                    const ScopedOpacity fade(stage.runtime.renderer(), 0.5f);
+                    glass();
+                },
+                blue);
+            CHECK_MESSAGE(near(stage.at(*stage.eye(view).screen({0, 0, 1})), {0.25f, 0, 0.75f}),
+                          "the color's own alpha counts next to the fading");
+        }
+}
+
+TEST_CASE("a picture is the same in other world units") {
+    Stage stage;
+    const float zoom = stage.runtime.camera.pixels_per_unit;
+    for (const SceneView &view : tilted_views) {
+        std::vector<std::uint8_t> first;
+        for (const float scale : {1.f, 64.f, 1.f / 64}) {
+            CAPTURE(int(view.mode));
+            CAPTURE(view.turn);
+            CAPTURE(scale);
+            stage.runtime.camera.position = Vec2{1.5f, -0.75f} * scale;
+            stage.runtime.camera.pixels_per_unit = zoom / scale;
+            auto outline = pentagon_at({3, 1});
+            for (Vec2 &point : outline)
+                point = point * scale;
+            stage.scene_frame(view, [&] {
+                stage.runtime.renderer().box(Vec2{0, 0}, Vec2{3, 2} * scale, 0, green);
+                stage.runtime.solids().box(Vec2{1, -1} * scale, Vec2{1, 0.25f} * scale, 0.4f,
+                                           {0, 1.5f * scale}, red);
+                stage.runtime.solids().circle(Vec2{0, 0.5f} * scale, 0.75f * scale, {0, scale}, blue);
+                stage.runtime.solids().polygon(outline, {0.5f * scale, scale}, {1, 1, 1, 0.5f});
+            });
+            if (first.empty())
+                first = stage.pixels();
+            const auto now = stage.pixels();
+            REQUIRE(now.size() == first.size());
+            std::size_t changed = 0;
+            for (std::size_t i = 0; i < now.size(); ++i)
+                changed += std::abs(int(now[i]) - int(first[i])) > 2;
+            CHECK(changed <= now.size() / 1000);
+        }
+    }
+}
+
+TEST_CASE("a view from straight above shows the 2D picture") {
+    Stage stage;
+    SceneView above = angled_view;
+    above.tilt = 0;
+    const auto draw = [&] {
+        stage.runtime.renderer().box({0, 0}, {4.03f, 2.03f}, 0, green);
+        stage.runtime.renderer().line({-3, -1}, {3, 1}, 0.41f, white);
+        stage.runtime.solids().box({1, -1}, {1.03f, 0.53f}, 0, {0, 2}, red);
+        stage.runtime.solids().polygon(pentagon_at({-2, 1}), {0, 1}, blue);
+    };
+    stage.scene_frame({}, draw);
+    const auto flat = stage.pixels();
+    stage.scene_frame(above, draw);
+    const auto tilted = stage.pixels();
+    REQUIRE(stage.inked());
+    std::size_t changed = 0;
+    for (std::size_t i = 0; i < flat.size(); ++i)
+        changed += flat[i] != tilted[i];
+    CHECK(changed <= flat.size() / 2000);
+}
+
+TEST_CASE("thousands of solids of every shape in one run are all drawn, frame after frame") {
+    Stage stage;
+    const SceneView view = angled(20);
+    constexpr int columns = 60, rows = 40;
+    stage.runtime.camera.pixels_per_unit = 4;
+    const auto center = [](int column, int row) {
+        return Vec2{float(column - columns / 2), float(row - rows / 2)} + pixel_center;
+    };
+    for (const int count : {columns * rows, 3, columns * rows}) {
+        CAPTURE(count);
+        stage.scene_frame(view, [&] {
+            for (int i = 0; i < count; ++i) {
+                const Vec2 at = center(i % columns, i / columns);
+                if (i % 3 == 0)
+                    stage.runtime.solids().box(at, {0.5f, 0.5f}, 0, {0, 0}, red);
+                else if (i % 3 == 1)
+                    stage.runtime.solids().circle(at, 0.5f, {0, 0}, green);
+                else
+                    stage.runtime.solids().polygon(
+                        std::array<Vec2, 4>{at + Vec2{-0.5f, -0.5f}, at + Vec2{0.5f, -0.5f},
+                                            at + Vec2{0.5f, 0.5f}, at + Vec2{-0.5f, 0.5f}},
+                        {0, 0}, blue);
+            }
+        });
+        const SceneCamera eye = stage.eye(view);
+        int missing = 0;
+        for (int i = 0; i < columns * rows; ++i) {
+            const Vec2 pixel = *eye.screen(at_height(center(i % columns, i / columns), 0));
+            if (pixel.x < 1 || pixel.y < 1 || pixel.x > 319 || pixel.y > 239)
+                continue;
+            const Rgba wanted = i >= count   ? solid_pixel(black)
+                                : i % 3 == 0 ? solid_pixel(red)
+                                : i % 3 == 1 ? solid_pixel(green)
+                                             : solid_pixel(blue);
+            missing += stage.at(pixel) != wanted;
+        }
+        CHECK(missing == 0);
+    }
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("solids without width draw no garbage, and a wall without thickness still stands") {
+    Stage stage;
+    for (const SceneView &view : tilted_views) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.turn);
+        stage.scene_frame(view, [&] {
+            stage.runtime.solids().box({0, 0}, {0, 0}, 0, {0, 0}, white);
+            stage.runtime.solids().circle({2, 0}, 0, {0, 0}, white);
+        });
+        CHECK_FALSE(stage.inked());
+        stage.scene_frame(view,
+                          [&] { stage.runtime.solids().box({0, 0}, {2, 0}, view.turn, {0, 2}, white); });
+        const Rgba wall = stage.at(*stage.eye(view).screen({0, 0, 1}));
+        CHECK(wall[0] > 64);
+        CHECK(wall[0] < 255);
+    }
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("a frame keeps the order of 2D drawing, scenes, text and images") {
+    Stage stage;
+    const Rgba yellow{255, 255, 0, 255};
+    const auto image = std::make_shared<const RgbaImage>(1, 1, yellow);
+    const auto screen_box = [&](Vec2 pixel, Color color) {
+        stage.runtime.renderer().box(stage.runtime.camera.screen_to_world(pixel), {0.5f, 0.5f}, 0, color);
+    };
+    for (const SceneView &view : tilted_views) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.turn);
+        const Vec2 middle{160.5f, 120.5f}, corner{30.5f, 30.5f}, other{290.5f, 30.5f};
+        stage.frame([&] {
+            stage.runtime.renderer().image(image, stage.runtime.camera.screen_to_world({280, 20}), {1, 1});
+            screen_box(middle, white);
+            screen_box(corner, white);
+            {
+                const auto scene = stage.runtime.scene(view);
+                stage.runtime.solids().box({0, 0}, {0.5f, 0.5f}, 0, {0, 0}, red);
+            }
+            {
+                const auto scene = stage.runtime.scene(view);
+                stage.runtime.solids().circle({0, 0}, 0.4f, {0, 0}, green);
+            }
+        });
+        CHECK_MESSAGE(stage.at(middle) == solid_pixel(green), "the later scene lies over the earlier");
+        CHECK_MESSAGE(stage.at(corner) == solid_pixel(white), "2D drawing before a scene stays in place");
+        CHECK(stage.at(other) == yellow);
+        stage.frame([&] {
+            {
+                const auto scene = stage.runtime.scene(view);
+                stage.runtime.solids().box({0, 0}, {1, 1}, 0, {0, 1}, red);
+            }
+            stage.runtime.renderer().image(image, stage.runtime.camera.screen_to_world({150, 110}), {2, 2});
+        });
+        CHECK_MESSAGE(stage.at(middle) == yellow, "an image covers the scene before it");
+    }
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("an exception from a scene in draw_into leaves the window's own scene as it was") {
+    Stage stage;
+    Camera2D inner = stage.runtime.camera;
+    inner.position = {50, 50};
+    const SceneView view = angled(20);
+    const auto window_scene = [&] {
+        const auto scene = stage.runtime.scene(view);
+        stage.runtime.solids().box({0, 0}, {9, 9}, 0, {-2, 1}, blue);
+        stage.runtime.solids().circle({0, 0}, 1, {0, 1}, red);
+    };
+    stage.frame(window_scene);
+    const auto alone = stage.pixels();
+    stage.frame([&] {
+        CHECK_THROWS_AS(stage.runtime.draw_into({{40, 40}, {240, 160}}, inner,
+                                                [&] {
+                                                    stage.runtime.begin(black);
+                                                    const auto scene = stage.runtime.scene(view);
+                                                    stage.runtime.solids().box({50, 50}, {9, 9}, 0, {0, 9},
+                                                                               white);
+                                                    throw std::runtime_error("drawing failed");
+                                                }),
+                        std::runtime_error);
+        CHECK_FALSE(stage.runtime.renderer().in_scene());
+        stage.runtime.renderer().box(stage.runtime.camera.position, {30, 30}, 0, black);
+        window_scene();
+    });
+    CHECK(stage.pixels() == alone);
+}
+
+TEST_CASE("a refused call leaves the rest of the scene as it was") {
+    Stage stage;
+    const std::array<Vec2, 4> dented{Vec2{0, 0}, Vec2{2, 0}, Vec2{0.5f, 0.5f}, Vec2{0, 2}};
+    for (const SceneView &view : {angled(20), SceneView{}, perspective_view}) {
+        CAPTURE(int(view.mode));
+        const auto draw = [&](bool with_mistakes) {
+            stage.runtime.solids().box({-1, 0}, {1, 1}, 0, {0, 1}, red);
+            if (with_mistakes) {
+                CHECK_THROWS_AS(stage.runtime.solids().polygon(dented, {0, 1}, green), std::invalid_argument);
+                CHECK_THROWS_AS(draw_text(stage.runtime, "NO", {10, 10}, 1, white), std::logic_error);
+                CHECK_THROWS_AS((void)stage.runtime.scene(angled(45)), std::logic_error);
+            }
+            stage.runtime.renderer().circle({-1, 0}, 0.4f, green);
+            stage.runtime.solids().circle({1, 0}, 0.7f, {0, 1}, {0, 0, 1, 0.5f});
+        };
+        stage.scene_frame(view, [&] { draw(false); });
+        const auto wanted = stage.pixels();
+        stage.scene_frame(view, [&] { draw(true); });
+        CHECK(stage.pixels() == wanted);
+    }
+}
+
+TEST_CASE("in 2D a label with a height stands where the 2D label stands") {
+    Stage stage;
+    const SceneCamera eye = stage.eye({});
+    const Vec2 at{1.3f, -0.7f};
+    stage.frame([&] {
+        draw_debug_label(stage.runtime, at, "CRATE", white);
+        DebugLabels(stage.runtime).add("MOVER", {-2, 1});
+    });
+    const auto flat = stage.pixels();
+    REQUIRE(stage.inked());
+    stage.frame([&] {
+        draw_debug_label(stage.runtime, eye, at_height(at, 4), "CRATE", white);
+        DebugLabels(stage.runtime).add("MOVER", eye, {-2, 1, 3});
+    });
+    CHECK(stage.pixels() == flat);
 }
