@@ -1,4 +1,4 @@
-# Steering to a target
+# Steering a mover to its target
 
 A route says where to go. Steering says how to push the body this very moment: speed up, turn, slow down before the goal, and dodge what comes in the way. This page explains the simplest steering of the engine, which looks a short time ahead and swerves around the first thing it would hit.
 

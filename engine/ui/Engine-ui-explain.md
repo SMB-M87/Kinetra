@@ -1,4 +1,4 @@
-# Explain mode
+# Explain mode: cards that tell what you see
 
 A simulation shows many things that a newcomer cannot name: a colored line, a ring around a body, a button with three letters. Click the question mark in the toolbar, rest the pointer on something, and a card beside it tells what it is, why it is there and what you could try. The game keeps running meanwhile. This page explains how to give your own controls and objects such a card, and how the mode finds the right one.
 

@@ -1,4 +1,4 @@
-# Control
+# Control: driving a game with lines of text
 
 How does a program play a game? It could look at the screen, but reading pixels is slow and easily goes wrong. Here it talks to the game instead: it sends a line of text such as "pause" or "run ten ticks", and gets a line back that tells what happened. The same lines can be written down and played again, and a computer player can use them to play thousands of rounds.
 

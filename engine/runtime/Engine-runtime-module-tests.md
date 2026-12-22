@@ -1,4 +1,4 @@
-# Tests of the runtime, kit and launcher
+# Testing the runtime, UI kit and launcher
 
 Nearly everything about menus, buttons and input can be tested without opening a window: a test presses pretend keys and looks at what happens. Only for the pixels themselves is a real drawing needed. This page tells which group of tests guards what, and how you run them.
 

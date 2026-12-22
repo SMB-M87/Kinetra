@@ -1,4 +1,4 @@
-# Who owns what
+# Who owns which object in Kinetra
 
 Every object in C++ needs an owner that frees it. This page draws who owns whom in Kinetra: first the window and everything that draws, then the games and the worlds they hold. Read it before you store a pointer or a reference to something from the engine. The [architecture](Engine-architecture) has the short version.
 

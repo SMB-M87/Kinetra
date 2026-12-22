@@ -1,4 +1,4 @@
-# Bodies
+# What a physics body holds
 
 A ball, a crate and a wall are all the same kind of thing to the physics: a shape at a place, with a speed and a weight. This page describes what such a thing holds, what makes it move or stay put, and which values are refused.
 

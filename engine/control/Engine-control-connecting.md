@@ -1,4 +1,4 @@
-# Connecting a run
+# Connecting a running game to Control
 
 How does a line of text reach a game that is running? The game hands over the parts that may be operated, calls one function per frame, and opens a port if somebody from outside should be able to join. This page is for whoever wants to make a new game or tool controllable.
 

@@ -1,4 +1,4 @@
-# From frame time to ticks
+# From frame time to simulation ticks
 
 A screen shows 60 pictures per second, or 144, or fewer when the computer is busy. A simulation must not care: the same run has to give the same result on every computer. So the time that passed is cut into equal steps, called *ticks*, and only whole ticks are computed. This page explains how that is counted and how the picture stays smooth.
 

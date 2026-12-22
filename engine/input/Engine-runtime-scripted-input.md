@@ -1,4 +1,4 @@
-# Scripted input
+# Testing with scripted input
 
 How do you test that Ctrl opens a panel only when it is *released*? You could fill in an input by hand for each frame, but it is easy to forget to release a key, or to report the same press twice. Kinetra has a pretend keyboard, mouse and touch screen that behaves like the real one and makes such mistakes impossible.
 

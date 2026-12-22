@@ -1,4 +1,4 @@
-# Bodies in a world
+# Keeping many bodies in one physics world
 
 A world holds all bodies of a scene and moves them together. That raises two questions this page answers. How do you keep hold of one body while others come and go? And how do you leave most of a large world alone, so that only the part around the player costs time?
 

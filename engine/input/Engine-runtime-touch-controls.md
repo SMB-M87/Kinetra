@@ -1,4 +1,4 @@
-# On-screen controls
+# On-screen sticks and buttons for touch
 
 A game that is played with keys cannot be played on a phone, unless there are sticks and buttons on the screen. Kinetra draws them and reads them, in one style for every game. The game only says which of its actions it wants to see, and in which corner.
 

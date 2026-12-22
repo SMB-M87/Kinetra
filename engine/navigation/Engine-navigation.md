@@ -1,4 +1,4 @@
-# Navigation and steering
+# Navigation: how a mover gets from here to there
 
 How does a mover get from here to there without walking through walls or into others? That is really four questions: which way around the walls, how to keep to that way, how to dodge the others, and what to do when it gets stuck. The engine has an answer to each, and a game picks the ones it needs. None of it opens a window, so it works the same in a test as on the screen.
 

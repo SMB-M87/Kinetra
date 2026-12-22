@@ -1,4 +1,4 @@
-# Smoothing a route
+# Smoothing the corners of a route
 
 A route over a grid has corners, and a mover that follows it exactly looks like a robot. Smoothing turns the corners into something a body can walk at speed: a tighter line, a curve, or an arc. This page compares the ways to do it, explains why a smoothed route never cuts through a wall, and shows how to steer along the result.
 

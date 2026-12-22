@@ -1,4 +1,4 @@
-# Theme, calm mode and colors
+# Theme, calm mode and colors of the interface
 
 Every button, panel and text in Kinetra takes its looks from one place. Change that one value and the launcher, the settings panel and a game's own screens change together. The same value says how much may move, so a player who gets dizzy from shaking screens can switch all of it off at once.
 

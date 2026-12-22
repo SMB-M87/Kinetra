@@ -1,4 +1,4 @@
-# The pursuit game
+# The pursuit game: hunters chase a fugitive
 
 A few hunters chase one fugitive through a maze. When should a hunter run straight at him, and when should it cut off the way out? This page describes that chase as a game with turns, so that a search can answer the question. It works on any set of places with links between them: a maze, a street map, a graph.
 

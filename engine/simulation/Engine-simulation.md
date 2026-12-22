@@ -1,4 +1,4 @@
-# Simulation
+# The simulation library: the half that computes
 
 This is the half of Kinetra that computes. It moves bodies, lets them collide, finds routes, keeps agents out of each other's way and can think a few moves ahead in a game. It never opens a window. So a game can use it, but a test or an experiment that plays a thousand rounds overnight can too.
 

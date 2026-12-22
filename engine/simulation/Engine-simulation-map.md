@@ -1,4 +1,4 @@
-# Where to find a mechanism
+# Finding a mechanism in the simulation library
 
 Before you write something yourself, look whether it is already here. This page goes through the simulation by question: what do you want to do, which file does it, and which page explains it.
 

@@ -1,4 +1,4 @@
-# Searching a game
+# Searching a game for the best move
 
 Tic-tac-toe is easy for a computer: try every move, every answer, every answer to that, and pick the move that turns out best. For larger games the possibilities explode, and the search has to be clever or stop early. This page describes how Kinetra searches a game, how you describe your own game to it, and how it finds the best move within a fixed amount of work.
 

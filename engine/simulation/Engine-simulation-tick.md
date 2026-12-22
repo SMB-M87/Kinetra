@@ -1,4 +1,4 @@
-# Building a tick
+# Building a simulation tick
 
 A simulation moves on in small equal steps, called *ticks*. In each of them a lot happens in a fixed order: decide, steer, move, collide, count the points. This page describes the parts with which you put a tick together, so that the order can be read in one place, and so that you always know which part sees what.
 

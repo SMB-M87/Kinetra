@@ -1,4 +1,4 @@
-# Math and physics
+# Math and physics: how bodies move and collide
 
 A ball falls, rolls against a crate and pushes it into a wall. Kinetra's physics makes that happen, without knowing whether it is for a game, a factory or a test. It is the part of the [simulation](Engine-simulation) that knows shapes, speeds and collisions, and it never draws anything.
 

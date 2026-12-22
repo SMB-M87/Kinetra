@@ -1,4 +1,4 @@
-# Settings panel
+# The settings panel every game shares
 
 Tap Ctrl or click SETTINGS, and the game stops behind a panel with switches, sliders and help. The panel looks the same in every application. Kinetra draws it and handles the clicks; the application says which rows there are, and keeps the values itself.
 

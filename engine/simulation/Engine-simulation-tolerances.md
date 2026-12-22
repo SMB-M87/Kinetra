@@ -1,4 +1,4 @@
-# Tolerances and exact signs
+# Rounding errors, tolerances and exact signs
 
 A computer that calculates with floats is almost right, all the time. Usually that is fine. It goes wrong when a decision hangs on it: are these two points the same, is this one left or right of the line? This page describes the two tools Kinetra has for that, and when you should switch them on.
 

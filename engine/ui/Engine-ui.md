@@ -1,4 +1,4 @@
-# UI kit
+# The UI kit: shared buttons, panels and text
 
 Buttons, sliders, panels and texts look and work the same in every application of Kinetra. They come from one kit. It draws the controls and answers the mouse, the keys and the finger; what a control means, and every word on it, belongs to the application. This page shows how a screen is made and where each part is explained.
 

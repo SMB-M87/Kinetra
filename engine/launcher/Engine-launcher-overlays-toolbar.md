@@ -1,4 +1,4 @@
-# Toolbar, shortcuts and panel layout
+# The toolbar, its shortcuts and the panel layout
 
 In the top left corner of every game are two or three small buttons, and two key combinations do the same. This page explains how they work together with the settings panel and the debug menu, and how a test or a tool clicks on a panel without knowing its measurements.
 

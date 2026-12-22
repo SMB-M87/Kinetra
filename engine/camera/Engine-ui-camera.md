@@ -1,4 +1,4 @@
-# Camera and debug drawing
+# The camera, and debug drawing over the world
 
 The world is measured in its own units, the screen in pixels, and the camera translates between the two. Once you have it you can zoom, pan and draw helpful things over the world: the outline of a body, the route it follows, an arrow for its speed, a name above it. This page covers both.
 

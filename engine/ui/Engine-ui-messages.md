@@ -1,4 +1,4 @@
-# Statistics, messages and errors
+# Showing statistics, messages and errors
 
 A running game has things to say: how fast it runs, that a file was saved, that something went wrong. Each kind needs its own place and its own voice. A number must be there without shouting, a message must go away by itself, and an error must stay until someone has read it.
 

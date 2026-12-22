@@ -1,4 +1,4 @@
-# Shared UI in GIFs
+# Filming the shared menu and panels
 
 Five short films show the menu and the panels that all applications share. This page is for whoever has to make them again after a change. It tells which film a change makes out of date, how to record it, and what to look at before you commit it.
 

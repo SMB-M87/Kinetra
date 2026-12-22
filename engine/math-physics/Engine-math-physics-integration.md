@@ -1,4 +1,4 @@
-# Moving with time
+# Moving a body forward in time
 
 A computer cannot let time flow; it can only jump ahead in small steps. This page tells how Kinetra turns an acceleration into a speed and a speed into a new place, how large the error of that is, and what to do when something must react faster than one step.
 

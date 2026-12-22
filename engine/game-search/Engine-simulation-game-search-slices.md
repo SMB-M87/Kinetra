@@ -1,4 +1,4 @@
-# Searching over several frames
+# Spreading a game search over several frames
 
 A game that runs on one thread has to draw a frame about every 16 milliseconds. An opponent that thinks for half a second in one go freezes the picture for that long. This page describes how to spread one search over many frames, what you can read from it halfway, and why the opponent still plays exactly the move it would have played without the pauses.
 

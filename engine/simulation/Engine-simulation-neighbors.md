@@ -1,4 +1,4 @@
-# Points near each other
+# Finding points near each other
 
 In a flock every bird looks at the birds around it. With a thousand birds you cannot compare each with all the others many times per second. This page describes an index that finds the neighbors of points quickly, and a function that tells which points together form a group.
 

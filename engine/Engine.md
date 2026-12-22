@@ -1,4 +1,4 @@
-# Engine
+# The parts of the Kinetra engine
 
 Every 2D game needs the same things below its rules: bodies that move and collide, a way around obstacles, a window to draw in, a menu. Kinetra is those things, without a game on top. These pages explain how it is built and how each part works, for someone who wants to use it or change it.
 

@@ -1,4 +1,4 @@
-# The libraries
+# Kinetra's six libraries and what they link to
 
 Kinetra is built as six libraries, so that a program links only what it needs. The split follows one question: does this code need a screen? This page tells what each library links to, which parts are headers you only include, and the rules that keep the graphics code in one place. The [architecture](Engine-architecture) introduces the six.
 

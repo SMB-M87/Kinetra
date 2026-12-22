@@ -1,4 +1,4 @@
-# Commands and answers
+# Control's commands and their answers
 
 A program that drives a run sends one line of text per command, and gets one line of JSON back. This page lists the commands, shows what the answers look like, and explains how a game adds commands of its own, so that an agent can not only operate the game but also play it.
 

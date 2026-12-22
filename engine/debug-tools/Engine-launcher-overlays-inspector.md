@@ -1,4 +1,4 @@
-# Agent inspector
+# Inspecting one agent in a crowd
 
 One agent in a crowd does something strange. Click it, and a panel at the top right shows what is going on inside it: its state, its speed, its goal. The numbers change along while the simulation runs. The application decides what is shown; Kinetra shows it.
 

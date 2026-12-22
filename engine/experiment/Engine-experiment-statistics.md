@@ -1,4 +1,4 @@
-# Is the candidate better?
+# Is the new version better, or just lucky?
 
 You changed something and the score went up. Is the game better now, or were you lucky with these rounds? This page shows how to answer that with numbers: play the same seeds with the old and the new version, look at the differences, and ask how sure you can be. It starts with one comparison from beginning to end, and explains each step after that.
 

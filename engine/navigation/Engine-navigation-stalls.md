@@ -1,4 +1,4 @@
-# Noticing a stuck mover
+# Noticing that a mover is stuck
 
 A mover that stands still is not always stuck. It may have arrived, be waiting its turn, or be held by the game. And a mover that is stuck does not always stand still: it may dance back and forth forever. This page explains how the engine tells the difference, how it finds the cause, and how it measures the time that movers lose.
 

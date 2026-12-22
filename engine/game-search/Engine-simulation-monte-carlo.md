@@ -1,4 +1,4 @@
-# Monte Carlo tree search
+# Choosing a move with Monte Carlo tree search
 
 Sometimes a position has so many moves that looking at all of them is out of the question. Then you can do what a gambler would do: play a lot of games from here, and see which first move wins most often. This page describes how Kinetra does that, and how something so full of chance still gives the same answer every time.
 

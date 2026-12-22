@@ -1,4 +1,4 @@
-# Widgets
+# The widgets: buttons, sliders, lists and more
 
 A widget is one control on the screen: a button, a slider, a list. Kinetra has about a dozen. Each is one function that you call every frame, that draws the control, answers the player and tells you whether something changed. This page goes through them by what you want to do.
 

@@ -1,4 +1,4 @@
-# Actions and bindings
+# Binding keys and buttons to a game's actions
 
 "Space goes down" is what the keyboard knows. "The player wants to jump" is what the game needs. Between the two lies a small translation. Because of it the same game can be played with other keys, a controller or a finger, without a change in the game itself.
 

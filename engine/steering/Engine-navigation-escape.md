@@ -1,4 +1,4 @@
-# The bounded escape
+# The bounded escape: getting movers moving again
 
 Two movers meet in a corridor. One has a wall on its left, the other a parked mover on its right, and both have goals close by. Simple swerving makes them shiver, or stand there forever. The bounded escape is a set of rules that gets them moving again: slide instead of overshoot, go around, back off, step aside. This page walks through those rules, from the simple to the odd.
 

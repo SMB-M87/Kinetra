@@ -1,4 +1,4 @@
-# Changing rows from a program
+# Changing debug menu rows from a program
 
 You found out by clicking that a crowd flows better with one system switched off. Now you want a script to do the same a hundred times, and a log that says afterwards what was changed and when. For that the rows of the debug menu have lasting names, and every change can be written down.
 

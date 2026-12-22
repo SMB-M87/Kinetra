@@ -1,4 +1,4 @@
-# Cells and chunks
+# Dividing a world into cells and chunks
 
 Not everything in a world is a body. Grass covers the whole ground, and terrain goes on for as far as you care to walk. This page describes two ways to divide a world into squares: one that keeps an amount in every small square, and one that makes large squares only where someone is looking.
 

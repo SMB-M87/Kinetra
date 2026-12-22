@@ -1,4 +1,4 @@
-# Contacts and sweeps
+# Do two shapes touch, and what is hit first?
 
 Do these two shapes touch, and if so, where and how deep? And if this one moves over there, what does it hit first? Those are the two questions behind every collision. This page describes the functions that answer them for one pair at a time, so you can also use them without a world.
 

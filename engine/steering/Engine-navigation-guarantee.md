@@ -1,4 +1,4 @@
-# Guaranteed avoidance
+# Guaranteed avoidance: always able to stop in time
 
 Ordinary avoidance does its best. In a crowd that is too dense it picks the least bad velocity, and movers may touch. Sometimes that is not good enough: on a factory floor a touch is an accident. The guaranteed mode keeps movers apart by a simple idea. Nobody may drive so fast that they could no longer stop in time.
 

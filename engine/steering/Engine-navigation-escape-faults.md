@@ -1,4 +1,4 @@
-# Why the escape has these rules
+# Why the bounded escape has its rules
 
 The bounded escape has many rules, and some look odd until you know what happened without them. Each one answers a fault that was seen in i4sim, a simulation of movers on a factory floor, or in small encounters taken from it. Before you simplify a rule, read here which fault comes back.
 

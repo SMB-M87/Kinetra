@@ -1,4 +1,4 @@
-# Distance and time of impact
+# Distance between shapes and time of impact
 
 Two shapes do not touch. How far apart are they? Two others overlap: which shortest push separates them? And two that both move and turn: when do they meet? This page explains three methods that answer these questions for every convex shape, with the same code for a circle, a tilted box and a polygon.
 

@@ -1,4 +1,4 @@
-# Planning on a weighted grid
+# Planning a route on a weighted grid
 
 Some worlds are grids to begin with: a maze, a factory floor. There a cell is free or a wall, and some free cells are worse than others, because they are crowded or dangerous. A weighted grid finds the cheapest way through such a world. It can also look for a place without knowing where it is, such as the nearest spot to hide.
 

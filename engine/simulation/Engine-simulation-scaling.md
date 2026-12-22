@@ -1,4 +1,4 @@
-# Scaling a scene
+# The same behavior in millimeters and in meters
 
 Does a simulation behave the same in millimeters as in meters? It should: the choice of a unit is not a law of nature. Yet many programs contain a small number, such as 0.001, that is "almost nothing" in one unit and quite a lot in another. This page tells what you must scale along when you make a scene larger or smaller, and how the tests catch a forgotten number.
 

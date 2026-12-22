@@ -1,4 +1,4 @@
-# Vectors, angles and aiming
+# Calculating with vectors, angles and aim
 
 Everything in a simulated world has a place, a direction and a speed, and all three are pairs of numbers. This page describes the small functions that calculate with those pairs, from the length of a route to the point where an archer must aim to hit a moving target. Most are ordinary school geometry. The interesting part is where ordinary code would go slightly wrong.
 

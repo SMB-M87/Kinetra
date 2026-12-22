@@ -1,4 +1,4 @@
-# What happens in a step
+# What happens in one physics step
 
 Sixty or a hundred times per second a world is asked to move on a little. In that short time balls fly, crates slide, and some of them hit each other halfway. This page follows one such step from beginning to end, and shows how it keeps a fast ball from jumping through a thin wall.
 

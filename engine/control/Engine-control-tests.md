@@ -1,4 +1,4 @@
-# Changing and testing Control
+# Changing and testing the Control library
 
 Agents and scripts read the answers of this library, and committed recordings depend on every detail of a frame. A small change can therefore break things far away. This page tells what to keep in mind when you change something, and which test guards what.
 

@@ -1,4 +1,4 @@
-# Looking at a paused simulation
+# Looking inside a paused simulation
 
 You see an agent do something odd. You pause, click on it, and want to see the arrows that push it around. But the program had not recorded those arrows for this agent, and a paused simulation computes nothing new. This page describes how the arrows still appear, exactly as they were in the last tick.
 

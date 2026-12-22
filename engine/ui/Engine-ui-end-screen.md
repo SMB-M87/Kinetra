@@ -1,4 +1,4 @@
-# End screen
+# The end screen after a round
 
 A round is over. The player wants to know what happened and how to go on. The end screen shows both on a card over the frozen picture: a title, some figures, perhaps a graph, and one button. A game uses it for its result, a simulation for its report.
 

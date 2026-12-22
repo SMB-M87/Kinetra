@@ -1,4 +1,4 @@
-# Panels a player moves
+# Panels a player can move and fold
 
 A minimap in the corner is useful until the thing you want to see lies behind it. So a player can take a panel by a small handle, drop it somewhere else, fold it, or make it see-through, in the middle of a game and without a special edit mode. This page explains how a panel is dragged and how its place survives when the window changes size.
 

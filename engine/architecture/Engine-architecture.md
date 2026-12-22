@@ -1,4 +1,4 @@
-# Architecture
+# The architecture of the Kinetra engine
 
 Kinetra is a small 2D game engine. It moves bodies, finds their way around obstacles, opens a window and draws in it. It holds no game: the games, called labs, live in a second repository, Kinetra-Lab, and use Kinetra as a library. This page shows how the engine fits together: its parts, what happens in one frame, who owns what, and where the engine stops and a game begins.
 

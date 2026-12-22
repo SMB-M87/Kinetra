@@ -1,4 +1,4 @@
-# Searching for good settings
+# Letting the computer search for good settings
 
 Dotio's computer player has fourteen numbers that decide how it plays. Which values are best? You cannot compute that, and trying them all takes forever. You can let the computer search: try some, look which ones do well, and try new ones nearby. This page explains the search method the engine has for that, how to use it, and when it stops.
 

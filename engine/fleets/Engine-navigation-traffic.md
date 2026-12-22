@@ -1,4 +1,4 @@
-# Who goes first
+# Deciding which mover goes first
 
 Steering keeps movers from bumping into each other, but it cannot decide a dispute. Two movers want the same place, or one is parked where the other must pass, or five want to cross the same junction. Somebody has to go first. The engine has a rule for each of these three cases.
 

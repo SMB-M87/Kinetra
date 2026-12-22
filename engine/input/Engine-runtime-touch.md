@@ -1,4 +1,4 @@
-# Fingers and gestures
+# Telling a finger's gestures apart
 
 A finger does everything that a mouse does with several buttons: it selects, it pushes the view, and with a second finger it zooms. Which of these is meant shows only from how it moves. This page explains how Kinetra tells them apart, and how a long press works.
 

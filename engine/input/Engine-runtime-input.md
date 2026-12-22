@@ -1,4 +1,4 @@
-# Keyboard, mouse and controller
+# Reading the keyboard, mouse and controller
 
 In one frame a player may press a key, let it go again and move the mouse. The runtime collects all of that and hands it to you as one plain value. This page explains how to read it, and how to prevent two parts of a program from reacting to the same key.
 

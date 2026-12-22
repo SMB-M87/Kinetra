@@ -1,4 +1,4 @@
-# Runtime and rendering
+# The runtime: window, input, drawing and sound
 
 This is the half of Kinetra that you see and hear. It opens a window, tells you what the player does, draws your shapes and plays your sounds. It hides the libraries that do the hard work, so a game never touches them. This page follows one frame from beginning to end and shows where each part is explained.
 

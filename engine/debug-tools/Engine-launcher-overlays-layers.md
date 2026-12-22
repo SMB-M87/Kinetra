@@ -1,4 +1,4 @@
-# Debug layers
+# Debug layers: drawing what a simulation thinks
 
 A simulation can draw its own thinking over the picture: speeds as arrows, routes as lines, the areas that are being computed. All at once would be a mess, so each is a layer that you switch on and off. This page explains how an application keeps track of them.
 

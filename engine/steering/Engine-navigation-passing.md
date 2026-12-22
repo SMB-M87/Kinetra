@@ -1,4 +1,4 @@
-# Passing head-on
+# Agreeing on a side when two movers meet
 
 Two movers drive toward each other in the same lane. Dodging at the last moment looks clumsy, and in a narrow place it fails. It goes better when they agree beforehand: you keep left, I keep left, and we both know where the other will be. This page explains how the engine makes such an agreement, watches over it, and ends it.
 

@@ -1,4 +1,4 @@
-# Dividing work and finding deadlocks
+# Dividing work in a fleet and finding deadlocks
 
 With one vehicle the only question is how to get there. With twenty, two new ones appear: who takes which job, and what if four of them wait for each other in a circle? This page describes one function for each. Both know nothing about vehicles; they work on plain numbers.
 

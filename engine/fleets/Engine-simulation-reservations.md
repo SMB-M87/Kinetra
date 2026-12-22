@@ -1,4 +1,4 @@
-# Planning in space and time
+# Planning routes in space and time
 
 Two vehicles must cross the same spot. A route on a map does not help them, because both routes are fine; they are only not fine *at the same moment*. This page describes how to plan a route that also knows when: the first vehicle books its path through space and time, and the next plans around the bookings, waiting a second where that is faster than going around.
 

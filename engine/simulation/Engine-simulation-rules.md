@@ -1,4 +1,4 @@
-# Rules and open points
+# The simulation library's rules and open points
 
 The parts of the simulation are very different, but they keep to the same few rules. If you know those, a new part holds few surprises. This page lists them, tells what to think of when you change something, and says honestly what does not work yet.
 

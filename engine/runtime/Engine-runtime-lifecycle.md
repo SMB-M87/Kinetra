@@ -1,4 +1,4 @@
-# Opening, closing and the inside
+# Opening and closing the window
 
 Opening a window can fail: there is no screen, the graphics driver is too old, a second window already exists. This page explains what happens from the first line until the window is gone, which failures end the program and which are only noted, and how the inside is divided so that each part can be changed by itself.
 

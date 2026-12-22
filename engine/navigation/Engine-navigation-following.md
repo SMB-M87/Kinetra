@@ -1,4 +1,4 @@
-# Following a route
+# Following a route and asking for a new one
 
 A route is a list of points. Somebody has to remember which ones are still ahead, notice when the mover has arrived, and ask for a new route now and then, because the world changes. That is the follower. It remembers all of this for one mover and leaves the decisions to the game.
 

@@ -1,4 +1,4 @@
-# Moving boxes yourself
+# Moving boxes that stop instead of bounce
 
 Some programs do not want bodies that bounce. The transport movers in i4sim glide over a floor and should simply stop in time, a hair's breadth from their neighbor, and slide along it if they can. This page describes the two functions that shorten the move of an upright box so that it keeps such a gap.
 

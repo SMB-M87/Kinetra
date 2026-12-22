@@ -1,4 +1,4 @@
-# Same seed, same run
+# Why the same seed gives the same run
 
 Start a simulation twice with the same seed and the same input, and you get the same run, to the last bit. That sounds obvious, but it is not: compilers, operating systems and libraries each round a little differently, and one bit is enough to send a crowd another way. This page tells why Kinetra cares, where the differences come from, and what you must not do if you want to keep it that way.
 

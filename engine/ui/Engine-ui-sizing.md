@@ -1,4 +1,4 @@
-# Layout, fingers and screen density
+# Layout for small windows, fingers and dense screens
 
 A screen has to work in a small window, on a phone and on a monitor where everything is drawn at double size. That takes three things: cutting the window into rectangles, making small buttons easy to hit with a finger, and growing with the desktop. All three are plain calculations that need no window.
 

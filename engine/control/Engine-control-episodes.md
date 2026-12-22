@@ -1,4 +1,4 @@
-# Playing many runs
+# Playing many rounds to compare players
 
 Is one computer player better than another? One round says nothing: it may have had luck. You need many rounds, each with another seed, all played to the end, with the score of each. The episode runner does that. You bring the game and the player; it plays the rounds, several at once, and keeps a recording of each.
 

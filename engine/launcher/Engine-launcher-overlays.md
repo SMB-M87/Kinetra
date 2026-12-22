@@ -1,4 +1,4 @@
-# Launcher, sessions and overlays
+# The launcher and the panels every game shares
 
 Every game built on Kinetra starts from the same menu, has the same settings panel, and can be opened up with the same debug tools. A game gets all of that for free and adds only its own rows and texts. This page shows the parts, how a game uses them, and who is responsible for what.
 

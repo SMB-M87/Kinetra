@@ -1,4 +1,4 @@
-# Crowds, formations and flocks
+# Moving crowds, formations and flocks
 
 One mover with one route is simple. A hundred that all go to the same gate are not: a hundred searches for nearly the same route is a waste. This page shows three ways to move many at once: a field that everybody can read, places in a formation, and the rules by which birds fly together.
 

@@ -1,4 +1,4 @@
-# A body that must turn
+# Steering a body that must turn first
 
 A fish does not swim sideways. To go somewhere else it has to turn first, and while it turns it drifts on a little in its old direction. This page describes a small model for things that move like that: they push forward, turn at a limited rate, and slip less sideways than forward.
 

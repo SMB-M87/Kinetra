@@ -1,4 +1,4 @@
-# Finding what may touch
+# Finding quickly which bodies may touch
 
 A thousand bodies make half a million pairs, and almost none of them touch. Testing all of them closely, many times per second, is hopeless. So a cheap first look throws out nearly everything, and only what is left gets the careful test. That first look is called the *broad phase*. This page describes the tools for it, and the one for walls drawn on a grid.
 

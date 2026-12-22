@@ -1,4 +1,4 @@
-# Sessions and their host
+# Game sessions and their host
 
 A game starts from a menu, runs, and brings the player back to the menu. The next game may start only when the first is really gone. A *session* is one such game while it runs, and its *host* is what starts it, keeps it going and cleans it up. This page describes what each may expect from the other.
 

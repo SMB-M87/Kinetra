@@ -1,4 +1,4 @@
-# Debug menu
+# Changing a running simulation in the debug menu
 
 What happens to the crowd at the door if everybody walks twice as fast? The debug menu lets you try it while the simulation runs: change a number, switch a layer on, choose another method. An application describes the menu as a list of rows. Kinetra draws them and handles the clicks and the typing.
 

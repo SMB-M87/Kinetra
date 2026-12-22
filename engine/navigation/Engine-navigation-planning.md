@@ -1,4 +1,4 @@
-# Finding a route
+# Finding a route around walls
 
 A mover wants to go from here to there, and walls stand in between. The planner lays a grid over the world, searches it for the shortest way, and pulls the result straight, so that the mover does not walk in steps of the grid. This page tells how that works, what the planner does when the start or the goal lies in a bad place, and which limits it has.
 

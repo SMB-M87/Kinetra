@@ -1,4 +1,4 @@
-# Drawing and reading frames back
+# Drawing shapes and reading frames back
 
 Drawing means telling the graphics card which triangles go where, thousands of times per frame. Kinetra hides that behind a few shapes: a circle, a box, a line, a polygon, an image and text. This page explains how to use them, how a whole element can fade, how one frame is drawn inside another, and how a program gets a finished picture back.
 

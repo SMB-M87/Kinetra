@@ -1,4 +1,4 @@
-# Solving a game backwards
+# Solving a small game backwards
 
 A search looks forward from one position and has to stop somewhere. But when a game is small enough, you can do something better: start at the positions where it is over, and work back to every other. At the end you know for each position who wins and how many moves it takes. No estimate, no depth limit.
 

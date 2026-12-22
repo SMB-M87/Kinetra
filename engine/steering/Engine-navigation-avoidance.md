@@ -1,4 +1,4 @@
-# Reciprocal avoidance
+# Reciprocal avoidance: each mover does half
 
 Two people walk toward each other in a hallway. If both step aside as if the other were a statue, they step too far, or both to the same side. It goes well when each does half. Reciprocal avoidance gives movers that habit. It is the steering for crowds, in which everybody moves and everybody pays attention.
 

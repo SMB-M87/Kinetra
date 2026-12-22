@@ -1,4 +1,4 @@
-# Experiment
+# Experiment: measuring whether a game got better
 
 A recording can tell that a game has changed, but not whether it became better. For that you have to play many rounds with the old and the new version and compare the scores. This part of the engine does the three things you need for it: play many rounds at once, judge the difference fairly, and search for better settings by itself.
 

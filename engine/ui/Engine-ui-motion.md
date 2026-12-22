@@ -1,4 +1,4 @@
-# Motion and feedback
+# Motion helpers: slide, shake, flash and pulse
 
 A game feels alive when a hit shakes the screen, a pickup glows and a panel slides open. The same effects can make a player sick, or run at a different speed on another computer. Kinetra's motion helpers avoid both: they run on real time, look the same at every frame rate, and all obey calm mode.
 

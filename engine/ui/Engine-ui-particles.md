@@ -1,4 +1,4 @@
-# Particles and effects
+# Particles for explosions and other effects
 
 An explosion is a handful of small squares that fly apart, slow down and fade. Kinetra keeps and moves those squares for you. This page explains how to set them off, why they look the same on every computer, and how to draw them and the other effects.
 

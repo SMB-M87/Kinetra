@@ -1,4 +1,4 @@
-# Run records and replay
+# Recording a run and replaying it
 
 An agent sees a fault, and then the run is gone. What did it do to get there? A run record writes that down: which commands came in which frame, and what state each frame ended in. With it you can play the run again, stop just before the fault, and look. And if the game has changed since, the replay tells where the two runs part.
 

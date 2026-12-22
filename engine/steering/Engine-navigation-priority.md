@@ -1,4 +1,4 @@
-# Priority and tangent steering
+# Priority steering for boxes in narrow lanes
 
 Picture a factory floor: square movers, straight walls, narrow lanes. Here a circle around a mover wastes too much space. Priority steering works with the boxes themselves. It obeys the most urgent push and ignores the rest, and it keeps the mover out of the walls by braking in time. The page ends with a second, experimental way of steering for the same floor.
 

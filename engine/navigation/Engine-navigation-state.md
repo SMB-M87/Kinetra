@@ -1,4 +1,4 @@
-# Moving the origin and saving
+# Moving the origin and saving navigation state
 
 Two things happen to a running world from outside. It may be moved as a whole, because numbers far from zero become coarse. And it may be saved and loaded. The parts that remember something between steps must take part in both. This page tells which parts can, and what to do about the others.
 

@@ -1,4 +1,4 @@
-# Frame times and pacing
+# Frame pacing: why a game looks smooth or jerky
 
 A game can run at 60 frames per second on average and still look jerky. What matters is not only how many frames there are, but whether they come at equal distances. This page explains who decides when the next frame appears, how you see that something is off, and how a player picks a frame rate.
 

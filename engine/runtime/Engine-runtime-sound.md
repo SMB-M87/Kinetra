@@ -1,4 +1,4 @@
-# Sound
+# Making sounds without sound files
 
 A click, a hit, a pickup: Kinetra plays them without a single sound file. Each sound is described by a few numbers and computed while it plays. That leaves nothing to record, to license or to ship, and a sound can be tested like any other code.
 

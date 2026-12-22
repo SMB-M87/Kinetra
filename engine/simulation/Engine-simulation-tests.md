@@ -1,4 +1,4 @@
-# Simulation tests
+# How the simulation library is tested
 
 How do you know that a ball does not pass through a wall, that a search finds the best move, or that a crowd never gets stuck? There are 51 test suites that check such things, without a window and most of them in a moment. This page tells which suite guards what, so that you know which to run after a change and where a new case belongs.
 

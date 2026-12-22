@@ -1,4 +1,4 @@
-# One frame of widgets
+# How a widget works within one frame
 
 A button on the screen has to be drawn, has to notice the pointer, and has to know what it means. Many toolkits keep an object for every button that remembers all this. Kinetra does not: every frame you call the button again, and it does those three things in that one call. This page explains what that asks of you, and where the few things live that must outlast a frame.
 
