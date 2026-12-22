@@ -65,20 +65,29 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 
 ## Kinetra and Lab
 
+- **Trial: ask whether the change adds to Lab something an engine could own, or repeats what another lab has.** What can be shared is made generic in Kinetra, and Lab stays an application of the engine. A finding becomes a Kinetra issue and does not block the pull request, unless the change itself is the duplicate (decided with the user on 2026-12-22, SMB-M87/Kinetra#669; the v0.3.0 retro counts the issues it gave).
 - **When Lab `main` moves the pointer while a Lab pull request records its own, merge Kinetra `main` into the Kinetra branch, follow it, and merge Lab `main` before review.**
 - **When a merge moves the pointer after measurements, record the new pointer and the engine changes its range brings, and measure again only what a decision still needs.**
 - **Merge Lab `main` before review when it changed captures or text the branch changes too, and render those captures again on the merged head.**
+- **When an application builds a second `ui::Frame` with a changed theme to bend a Kinetra widget, add the missing option to the widget in Kinetra**: the second frame has its own state and no longer sees what is active in the first.
+- **When a Kinetra goal names a Lab test, run it in Lab with the branch in `external/Kinetra` and record it**: CI's `lab` job builds Lab but runs none of its tests.
 
 ## Code and tests
 
 - **Run every check that can throw before the first change of a function that promises to throw before changing anything.**
+- **When a function starts to hand out a reference into an object, call each function that changes that object with an argument taken through that reference**: it can clear the argument before it reads it.
 - **Trial: when a recorder leaves out what it judges unchanged, list the state its comparison does not see (a clock's remainder, the camera) and test a run where that state moves**: a fingerprint does not cover everything that shapes the next frame (case: SMB-M87/Kinetra#580; look again at the v0.3.0 retro).
 - **Trial: refuse before the action what a hook would refuse, or call the hook inside the action's error handling**: a hook that throws after the action leaves it done but not recorded (case: SMB-M87/Kinetra#580; look again at the v0.3.0 retro).
+- **Bound every text a shared file supplies where the file is read, before layout or drawing code loops over it**: `ui::elided` costs the square of the length, so one long field stops the screen.
 - **Derive a remedy from the detector's output**, or carry every condition that ends that output into the remedy's contract.
 - **When a fix resets one piece of state a call depends on, reset its whole group** (all pack parameters, not one).
 - **Save and restore OpenGL state with the object it belongs to bound** (`GL_READ_BUFFER` belongs to the read framebuffer).
 - **Size a spatial grid's cells from the widest query that runs on it, and test the tuning that widens that query most.**
 - **Count the total cells visited when a query repeats along a route**: a sweep per waypoint can turn cubic.
+- **Trial: when a constant-time check becomes a loop, find its most frequent caller and measure there** (case: SMB-M87/Kinetra#718, where every flat shape asked whether solids wait; look again at the v0.3.0 retro).
+- **Trial: test a margin that is a constant step in window depth at the nearest and the farthest depth the view allows**, with low and high tops (case: SMB-M87/Kinetra#721; look again at the v0.3.0 retro).
+- **Trial: when drawing branches on a value that should be constant or only rise along a shape, test a shape where it is constant (a circle) with the threshold exactly on it** (case: SMB-M87/Kinetra#735, where rounding flipped the branch; look again at the v0.3.0 retro).
+- **Trial: let a benchmark count the work of each case (draw calls, bytes sent) next to its time**: a case that draws nothing only looks fast (case: SMB-M87/Kinetra#739; look again at the v0.3.0 retro).
 - **When a change adds a second path (a storage, a fast path), check which path each existing test now takes, and keep a test on the old one.**
 - **When a policy gates a transition, gate every code path that performs it**: search every caller that sets the goal.
 - **Check a grid id before indexing per-cell data with it**: `WeightedGrid::cell` returns `-1` off the grid.
@@ -87,7 +96,12 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **Record a characterization constant only from results that round alike on every toolchain** (no C library `sinf`, `cosf`, `expf`), or name the toolchains it holds on.
 - **State the floating-point flags a determinism helper needs, and check the generated code under them.**
 - **Pass every input of a C-library test through a run-time value**: constant arguments test the compiler's folding.
+- **Trial: when a new type joins the overloads of an existing function, compile the existing braced calls, Lab's included, with its header forced in** (`g++ -fsyntax-only -include <header>`): a type that can be made from fewer values than it has members makes them ambiguous, and CI stays green until something includes the header (case: SMB-M87/Kinetra#677; look again at the v0.3.0 retro).
+- **Test a nearest-point query at each shape's own center, axis and middle line, and just beside them, at offsets below the code's tolerance and below 1e-22**: a skipped candidate or an underflowed length gives infinity or NaN there, and random points never land on it.
+- **When a contact is corrected by dividing by the approach speed, test paths that only just graze**: the correction grows without bound there, and random paths almost never graze.
+- **When a query steps along a path, prove the whole step free, not only the place it lands on**: a check at the end alone lets a shallow path jump over a thin part.
 - **Test extracted geometry under translation and another scale of world units.**
+- **Trial: when an exact geometric check guards a call made every frame, test it on a valid shape after turning it and moving it far from the origin**: rounding can break a property that the caller's own data has (case: SMB-M87/Kinetra#700; look again at the v0.3.0 retro).
 - **Keep assertion operands printable** when replacing scalar checks with value types, so failures show values.
 - **Compare a text file a test reads by its content, never its bytes**: Windows writes `\r\n`.
 - **After a layout change, assert the content whose position must change**, not a control that responds anyway.

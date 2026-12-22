@@ -2,6 +2,7 @@
 
 #include <kinetra/runtime/hud_text.h>
 #include <kinetra/runtime/overlay_style.h>
+#include <kinetra/runtime/ui/status_strip.h>
 #include <kinetra/view/actions.h>
 
 #include <algorithm>
@@ -14,7 +15,9 @@ namespace {
 constexpr float title_height = 24;
 constexpr float padding = 8;
 constexpr float close_size = 18;
-constexpr std::string_view title = "ERROR";
+constexpr float mark_size = 20;
+constexpr float title_left = padding + mark_size + padding;
+constexpr std::string_view title = "Error";
 constexpr float min_text_width = 24 * hud::text_scale;
 constexpr double lines_per_notch = 1;
 
@@ -106,12 +109,18 @@ ErrorPanelInput update(const Input &input, std::string_view message, Vec2 viewpo
 
 void draw(Runtime &runtime, std::string_view message, Vec2 pointer, std::optional<Aabb> keep_clear,
           double first_line) {
+    runtime.renderer().require_screen("An error");
     const auto panel = layout(message, runtime.camera.viewport, keep_clear);
     if (panel.lines.empty())
         return;
     const Vec2 corner = panel.bounds.min;
     const Vec2 size = panel.bounds.max - corner;
-    overlay::draw_panel(runtime, corner, size, title_height, title, {}, 1);
+    const auto &theme = ui::overlay_theme(runtime);
+    ui::draw_frame(runtime, {corner, size}, ui::panel_frame(theme), 1);
+    ui::draw_message_mark(runtime, theme, {corner + Vec2{padding, padding / 2}, {mark_size, mark_size}});
+    draw_text(runtime, title,
+              overlay::snapped(corner + Vec2{title_left, (title_height - 7 * hud::text_scale) / 2 + 2}),
+              hud::text_scale, theme.colors.bright);
     overlay::draw_sign_button(runtime, panel.close_origin(), {close_size, close_size}, 'X', 1,
                               contains(panel.close_bounds(), pointer));
     const auto first = static_cast<std::size_t>(
@@ -120,7 +129,7 @@ void draw(Runtime &runtime, std::string_view message, Vec2 pointer, std::optiona
     for (std::size_t i = 0; i < panel.visible; ++i) {
         const float top = title_height + padding / 2 + static_cast<float>(i) * hud::line_height + inset;
         draw_text(runtime, panel.lines[first + i], overlay::snapped(corner + Vec2{padding, top}),
-                  hud::text_scale, hud::error_color);
+                  hud::text_scale, theme.colors.text);
     }
     if (panel.visible < panel.lines.size()) {
         const float track = size.y - title_height - padding;
@@ -130,7 +139,7 @@ void draw(Runtime &runtime, std::string_view message, Vec2 pointer, std::optiona
             (track - thumb) * static_cast<float>(first) / static_cast<float>(panel.last_first());
         overlay::draw_rectangle(runtime,
                                 {panel.bounds.max.x - 4, corner.y + title_height + padding / 2 + offset},
-                                {2, thumb}, ui::overlay_theme(runtime).colors.dim);
+                                {2, thumb}, theme.colors.dim);
     }
 }
 }

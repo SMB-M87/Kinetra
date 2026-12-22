@@ -1,3 +1,4 @@
+#include <kinetra/runtime/inspector_layout.h>
 #include <kinetra/runtime/ui/explain_mode.h>
 #include <kinetra/runtime/ui/touch_controls.h>
 #include <kinetra/runtime/ui/widgets.h>
@@ -506,4 +507,128 @@ TEST_CASE("at display density 2 the help button's finger target doubles, and a m
     device.move_to({76, 50}).click();
     CHECK_FALSE(press(2));
     CHECK(explain.on);
+}
+
+namespace {
+struct ExpectedCard {
+    std::string card;
+    ui::Rect rect;
+};
+
+struct InspectorScreen {
+    Vec2 viewport{};
+    bool menu{};
+    bool frame_times{true};
+    bool selected{true};
+    Vec2 menu_origin{8, 8};
+
+    std::vector<ui::ExplainEntry> explained() const {
+        const kinetra::InspectorSnapshot snapshot{
+            "AGENT", {{"MOTION", {{"SPEED", "1.5"}, {"GOAL", "2, 3"}}}}, true};
+        const kinetra::InspectorView view;
+        kinetra::DebugMenu debug;
+        debug.visible = menu;
+        debug.screen_origin = menu_origin;
+        SyntheticInput device;
+        const Input input = device.next_frame();
+        ui::FrameState state{};
+        ui::Frame frame(input, theme, 1, state);
+        kinetra::explain_inspector(frame, debug, viewport, &view, selected ? &snapshot : nullptr, frame_times,
+                                   30, {.panel = "panel", .close = "close", .lock = "lock"}, "frame_times");
+        return frame.explained().entries();
+    }
+};
+
+void check_cards(const std::vector<ui::ExplainEntry> &entries, const std::vector<ExpectedCard> &expected) {
+    REQUIRE(entries.size() == expected.size());
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        CAPTURE(expected[i].card);
+        CHECK(entries[i].card == expected[i].card);
+        CHECK(entries[i].rect.corner.x == doctest::Approx(expected[i].rect.corner.x));
+        CHECK(entries[i].rect.corner.y == doctest::Approx(expected[i].rect.corner.y));
+        CHECK(entries[i].rect.size.x == doctest::Approx(expected[i].rect.size.x));
+        CHECK(entries[i].rect.size.y == doctest::Approx(expected[i].rect.size.y));
+    }
+}
+}
+
+TEST_CASE("explain_inspector gives the inspector's parts and the frame graph below it their cards") {
+    const std::vector<ExpectedCard> wide{{"panel", {{928, 8}, {344, 71}}},
+                                         {"close", {{1251, 11}, {18, 18}}},
+                                         {"lock", {{1193, 11}, {54, 18}}},
+                                         {"frame_times", {{1024, 87}, {248, 92}}}};
+    check_cards(InspectorScreen{.viewport = {1280, 800}}.explained(), wide);
+    check_cards(InspectorScreen{.viewport = {1280, 800}, .menu = true}.explained(), wide);
+    check_cards(InspectorScreen{.viewport = {240, 600}}.explained(),
+                {{"panel", {{8, 8}, {224, 71}}},
+                 {"close", {{211, 11}, {18, 18}}},
+                 {"lock", {{153, 11}, {54, 18}}},
+                 {"frame_times", {{8, 87.3934402f}, {223.606552f, 82.9508209f}}}});
+}
+
+TEST_CASE("explain_inspector leaves out what draw_inspector does not draw") {
+    check_cards(InspectorScreen{.viewport = {1280, 800}, .selected = false}.explained(),
+                {{"frame_times", {{1024, 4}, {248, 92}}}});
+    check_cards(InspectorScreen{.viewport = {1280, 800}, .frame_times = false}.explained(),
+                {{"panel", {{928, 8}, {344, 71}}},
+                 {"close", {{1251, 11}, {18, 18}}},
+                 {"lock", {{1193, 11}, {54, 18}}}});
+    check_cards(InspectorScreen{.viewport = {400, 600}, .menu = true}.explained(),
+                {{"frame_times", {{304, 6.62295055f}, {85.3770523f, 31.6721325f}}}});
+    check_cards(InspectorScreen{.viewport = {1280, 60}}.explained(),
+                {{"frame_times", {{1024, 4}, {248, 92}}}});
+    check_cards(InspectorScreen{.viewport = {1280, 800}, .menu = true, .menu_origin = {1000, 8}}.explained(),
+                {});
+}
+
+TEST_CASE("the frame graph's card shrinks with a narrow window and is gone where no room is left") {
+    const auto explained = [](float width) {
+        return InspectorScreen{.viewport = {width, 600}, .selected = false}.explained();
+    };
+    check_cards(explained(142), {{"frame_times", {{8, 6}, {124, 46}}}});
+    check_cards(explained(20), {});
+    check_cards(explained(10), {});
+}
+
+TEST_CASE("the cards of a full inspector and the graph below it end at the space the caller keeps free") {
+    constexpr Vec2 viewport{1280, 240};
+    kinetra::InspectorGroup group{"MOTION", {}};
+    for (int i = 0; i < 40; ++i)
+        group.rows.push_back({"SPEED", "1.5"});
+    const kinetra::InspectorSnapshot snapshot{"AGENT", {group}};
+    const kinetra::InspectorView view;
+    const kinetra::DebugMenu menu;
+    SyntheticInput device;
+    const Input input = device.next_frame();
+    const auto lowest = [&](bool frame_times, float bottom_space) {
+        ui::FrameState state{};
+        ui::Frame frame(input, theme, 1, state);
+        kinetra::explain_inspector(frame, menu, viewport, &view, &snapshot, frame_times, bottom_space,
+                                   {.panel = "panel", .close = "close", .lock = "lock"}, "frame_times");
+        const auto &entries = frame.explained().entries();
+        REQUIRE_FALSE(entries.empty());
+        CHECK(entries.front().card == "panel");
+        CHECK((entries.back().card == "frame_times") == frame_times);
+        return frame_times ? entries.back().rect.bottom() : entries.front().rect.bottom();
+    };
+    const auto fills_up_to = [](float bottom, float limit) {
+        constexpr float text_line = 13;
+        CHECK(bottom <= limit);
+        CHECK(bottom > limit - text_line);
+    };
+    fills_up_to(lowest(true, 60), 180);
+    fills_up_to(lowest(true, 40), 200);
+    fills_up_to(lowest(false, 150), 90);
+    fills_up_to(lowest(false, 0), viewport.y / 2 - kinetra::inspector_margin);
+}
+
+TEST_CASE("without an inspector view the frame graph keeps its card in the corner") {
+    const kinetra::InspectorSnapshot snapshot{"AGENT", {}};
+    const kinetra::DebugMenu menu;
+    SyntheticInput device;
+    const Input input = device.next_frame();
+    ui::FrameState state{};
+    ui::Frame frame(input, theme, 1, state);
+    kinetra::explain_inspector(frame, menu, {1280, 800}, nullptr, &snapshot, true, 30, {}, "frame_times");
+    check_cards(frame.explained().entries(), {{"frame_times", {{1024, 4}, {248, 92}}}});
 }

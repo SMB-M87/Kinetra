@@ -1,6 +1,7 @@
 #include <kinetra/experiment/cma_es.h>
 #include <kinetra/experiment/runner.h>
 #include <kinetra/experiment/statistics.h>
+#include <kinetra/film/gif.h>
 #include <kinetra/simulation/avoidance.h>
 #include <kinetra/simulation/box_route.h>
 #include <kinetra/simulation/broad_phase.h>
@@ -29,16 +30,21 @@
 #include <kinetra/view/camera.h>
 #include <kinetra/view/label_stack.h>
 #include <kinetra/view/layer_set.h>
+#include <kinetra/view/mesh.h>
 #include <kinetra/view/modal_pause.h>
 #include <kinetra/view/motion.h>
+#include <kinetra/view/scene_camera.h>
 #include <kinetra/view/synthetic_input.h>
 #include <kinetra/view/timing.h>
+#include <kinetra/view/view_switch.h>
 #include <kinetra/view/zoom_control.h>
 
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <random>
 #include <span>
+#include <sstream>
 #include <vector>
 
 #ifdef CONSUMER_GRAPHICS
@@ -53,14 +59,23 @@
 #include <kinetra/runtime/inspector_view.h>
 #include <kinetra/runtime/launcher.h>
 #include <kinetra/runtime/renderer.h>
+#include <kinetra/runtime/scene.h>
 #include <kinetra/runtime/session.h>
 #include <kinetra/runtime/settings_view.h>
+#include <kinetra/runtime/solids.h>
+#include <kinetra/view/solid_picker.h>
 auto consumer_run_launcher = &kinetra::run_launcher;
 auto consumer_run_session = &kinetra::run_session;
-auto consumer_draw_body = &kinetra::draw_body;
+void (*consumer_draw_body)(kinetra::Runtime &, const kinetra::Body &, kinetra::Color) = &kinetra::draw_body;
+void (*consumer_draw_solid_body)(kinetra::Runtime &, const kinetra::Body &, kinetra::SolidHeight,
+                                 kinetra::Color) = &kinetra::draw_body;
+auto consumer_raised = &kinetra::Runtime::raised;
+auto consumer_solid_line = &kinetra::Solids::line;
 auto consumer_draw_heading = &kinetra::draw_heading;
 auto consumer_renderer = &kinetra::Runtime::renderer;
 auto consumer_draw_circle = &kinetra::Renderer::circle;
+auto consumer_draw_ellipse = &kinetra::Renderer::ellipse;
+auto consumer_draw_ellipse_outline = &kinetra::Renderer::ellipse_outline;
 auto consumer_draw_image = &kinetra::Renderer::image;
 auto consumer_vsync = &kinetra::FramePacer::vsync;
 auto consumer_frame_times = &kinetra::FramePacer::frame_times;
@@ -323,6 +338,11 @@ int main() {
     bool statistics = false;
     kinetra::SettingsOverlay overlay({kinetra::ToggleRow{"STATISTICS", &statistics}}, nullptr,
                                      {"VARIANTS", kinetra::SessionRequest::configurations});
+    const kinetra::SceneCamera eye{kinetra::Camera2D{}, kinetra::angled_view};
+    const auto solid_bounds = kinetra::screen_bounds(eye, {{-1, -1}, {1, 1}}, 0, 1);
+    if (eye.ground({640, 400}) != kinetra::Vec2{} || !solid_bounds || !solid_bounds->contains({640, 390}) ||
+        kinetra::box_mesh().indices.size() != 36)
+        return 70;
     kinetra::Camera2D camera;
     if (overlay.update(device.next_frame(), camera) || overlay.request() != kinetra::SessionRequest::none)
         return 8;
@@ -468,6 +488,12 @@ int main() {
     if (!strategy.best_value() || *strategy.best_value() > 0.01 ||
         !(std::abs(kinetra::standard_normal(normal_random)) < 10))
         return 66;
+    std::ostringstream film;
+    kinetra::GifWriter gif(film, 1, 1, 5);
+    gif.frame(kinetra::shrunk(std::vector<std::uint8_t>(16, 200), 2, 2, 2));
+    gif.finish();
+    if (gif.frames() != 1 || !film.str().starts_with("GIF89a"))
+        return 71;
     kinetra::Navigation navigation;
     navigation.rebuild({{-2, -2}, {2, 2}}, {});
     return navigation.path({}, {1, 1}).empty() ? 1 : 0;

@@ -10,6 +10,7 @@
 #include <vector>
 
 namespace kinetra {
+class SceneCamera;
 namespace detail {
 class BatchRenderer;
 }
@@ -28,6 +29,11 @@ class RgbaImage {
     std::vector<std::uint8_t> pixels_;
 };
 
+enum class BehindSolids {
+    shown,
+    hidden,
+};
+
 struct GlyphQuad {
     Vec2 top_left, bottom_right;
     Vec2 atlas_top_left, atlas_bottom_right;
@@ -44,6 +50,8 @@ class Renderer {
     Renderer &operator=(const Renderer &) = delete;
 
     void circle(Vec2 center, float radius, Color color);
+    void ellipse(Vec2 center, Vec2 radii, float angle, Color color);
+    void ellipse_outline(Vec2 center, Vec2 radii, float angle, float width, Color color);
     void box(Vec2 center, Vec2 half_extents, float angle, Color color);
     void polygon(std::span<const Vec2> vertices, Color color);
     void faded_polygon(std::span<const Vec2> inner, std::span<const Vec2> outer, Color color);
@@ -53,20 +61,33 @@ class Renderer {
     void force_text_fallback(bool forced);
     void glyphs(std::span<const GlyphQuad> quads, Color color, GlyphOutline outline = {});
     float opacity() const { return opacity_; }
+    void smooth_edges(bool smooth) { smooth_edges_ = smooth; }
+    bool smooth_edges() const { return smooth_edges_; }
+    bool in_scene() const { return scene_ != nullptr; }
+    void require_screen(const char *drawn) const;
 
   private:
     friend class Runtime;
     friend class ScopedOpacity;
+    friend class SceneScope;
+    friend class RaisedScope;
+    friend class Solids;
     Renderer(detail::BatchRenderer &batch, const Camera2D &camera) : batch_(batch), camera_(camera) {}
 
+    const Camera2D &camera() const;
+    bool draws_on_floor() const;
     Vec2 clip_point(Vec2 world) const;
     void triangle(Vec2 a, Vec2 b, Vec2 c, Color color);
     void triangle(Vec2 a, Vec2 b, Vec2 c, Color ca, Color cb, Color cc);
 
     detail::BatchRenderer &batch_;
     const Camera2D &camera_;
+    const SceneCamera *scene_{};
+    float raised_to_{};
+    BehindSolids behind_solids_{BehindSolids::shown};
     float drawable_scale_{1};
     float opacity_{1};
+    bool smooth_edges_{true};
 };
 
 class ScopedOpacity {

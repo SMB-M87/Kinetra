@@ -48,7 +48,7 @@ struct Runtime::Impl {
 
     Impl(const std::string &title, int width, int height, Log *given)
         : own_log(given ? nullptr : stderr_log()), log(given ? *given : *own_log),
-          window(title, width, height, log), pacer(opening_pacer(window, log)) {}
+          window(title, width, height, log), pacer(opening_pacer(window, log)), renderer(log) {}
 
     static std::unique_ptr<Log> stderr_log() {
         auto made = std::make_unique<Log>(LogLevel::warn);
@@ -77,8 +77,17 @@ void Runtime::title(const std::string &text) {
     impl_->window.title(text);
 }
 
+bool Runtime::can_open_file() const {
+    return impl_->window.file_dialog().available();
+}
+bool Runtime::open_file(const FileRequest &request) {
+    return impl_->window.file_dialog().open(request);
+}
+
 bool Runtime::poll(bool close_on_escape) {
     const bool open = impl_->window.poll();
+    if (const auto &file = impl_->window.input().file; file && file->outcome == FileOutcome::failed)
+        impl_->log.warn("runtime.file_dialog", "The file dialog failed", {{"reason", file->reason}});
     impl_->actions = read_actions(impl_->window.input(), impl_->bindings, impl_->actions);
     const auto size = impl_->window.size();
     camera.viewport = {float(std::max(size.width, 1)), float(std::max(size.height, 1))};
@@ -86,6 +95,8 @@ bool Runtime::poll(bool close_on_escape) {
 }
 
 void Runtime::begin(Color background) {
+    if (renderer_.in_scene())
+        throw std::logic_error("begin() inside a scene");
     camera.validate();
     if (const auto &inset = impl_->inset) {
         renderer_.drawable_scale_ =
@@ -103,6 +114,8 @@ void Runtime::begin(Color background) {
 }
 
 void Runtime::end() {
+    if (renderer_.in_scene())
+        throw std::logic_error("end() inside a scene");
     impl_->renderer.flush();
     if (impl_->inset)
         return;
@@ -115,6 +128,8 @@ void Runtime::end() {
 void Runtime::draw_into(ui::Rect rect, Camera2D &view, const std::function<void()> &draw) {
     if (impl_->inset)
         throw std::logic_error("draw_into() inside draw_into()");
+    if (renderer_.in_scene())
+        throw std::logic_error("draw_into() inside a scene");
     if (!finite(rect.corner) || !finite(rect.size) || rect.size.x <= 0 || rect.size.y <= 0)
         throw std::invalid_argument("draw_into() needs a nonempty finite rectangle");
     const float sx = float(impl_->frame_width) / camera.viewport.x;

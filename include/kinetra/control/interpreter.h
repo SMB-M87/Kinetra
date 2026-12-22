@@ -558,6 +558,19 @@ class ControlInterpreter {
             if (path.empty())
                 throw std::invalid_argument("usage: input drop <path>");
             device.drop(path);
+        } else if (event == "choose-file") {
+            const auto path = rest(line, 2);
+            if (path.empty())
+                throw std::invalid_argument("usage: input choose-file <path>");
+            device.choose_file(path);
+        } else if (event == "cancel-file") {
+            arguments(words, 1, "input cancel-file");
+            device.cancel_file();
+        } else if (event == "fail-file") {
+            const auto reason = rest(line, 2);
+            if (reason.empty())
+                throw std::invalid_argument("usage: input fail-file <reason>");
+            device.fail_file(reason);
         } else if (event == "lose-focus") {
             arguments(words, 1, "input lose-focus");
             device.lose_focus();

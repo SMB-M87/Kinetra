@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <kinetra/runtime/audio.h>
+#include <kinetra/runtime/file_dialog.h>
 #include <kinetra/runtime/frame_pacer.h>
 #include <kinetra/runtime/frame_reader.h>
 #include <kinetra/runtime/renderer.h>
@@ -20,6 +21,10 @@
 namespace kinetra {
 
 class Log;
+class SceneScope;
+class RaisedScope;
+class Solids;
+struct SceneView;
 
 class Runtime {
   public:
@@ -32,9 +37,14 @@ class Runtime {
     const Input &input() const;
     const Actions<> &actions() const;
     void title(const std::string &text);
+    bool can_open_file() const;
+    bool open_file(const FileRequest &request);
     void begin(Color background = {0.035f, 0.045f, 0.07f, 1});
     void end();
     void draw_into(ui::Rect rect, Camera2D &camera, const std::function<void()> &draw);
+    [[nodiscard]] SceneScope scene(const SceneView &view);
+    [[nodiscard]] RaisedScope raised(float height, BehindSolids behind = BehindSolids::shown);
+    Solids solids();
 
     Renderer &renderer() { return renderer_; }
     FramePacer &pacer() { return pacer_; }

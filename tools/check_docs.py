@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -43,6 +44,31 @@ NO_OPENING = ("<!--", "![")
 LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 THEMES = ".docs-themes"
 MOVED = "moved"
+SIDEBAR = "_Sidebar.md"
+SIDEBAR_LINK = re.compile(r"\[((?:[^\[\]]|\[[^\]]*\])*)\]\((<[^>]+>|[^)\s]+)\)")
+GENERIC_TITLES = {
+    "about",
+    "architecture",
+    "decisions",
+    "documentation",
+    "examples",
+    "findings",
+    "general",
+    "guide",
+    "history",
+    "index",
+    "introduction",
+    "miscellaneous",
+    "notes",
+    "overview",
+    "reference",
+    "releases",
+    "rules",
+    "testing",
+    "tests",
+    "tools",
+    "way of working",
+}
 HISTORY = "history"
 
 
@@ -88,12 +114,15 @@ def prose_lines(text: str):
             yield number, INLINE_CODE.sub("", line)
 
 
+def without_emphasis(text: str) -> str:
+    text = re.sub(r"[*~]{1,3}(\S(?:.*?\S)?)[*~]{1,3}", r"\1", text)
+    return re.sub(r"(?<!\w)_{1,3}(\S(?:.*?\S)?)_{1,3}(?!\w)", r"\1", text)
+
+
 def slug(heading: str) -> str:
     text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", heading)
     text = text.replace("`", "")
-    text = re.sub(r"<[^>]+>", "", text)
-    text = re.sub(r"[*~]{1,3}(\S(?:.*?\S)?)[*~]{1,3}", r"\1", text)
-    text = re.sub(r"(?<!\w)_{1,3}(\S(?:.*?\S)?)_{1,3}(?!\w)", r"\1", text)
+    text = without_emphasis(re.sub(r"<[^>]+>", "", text))
     text = text.strip().lower()
     text = re.sub(r"[^\w\- ]", "", text)
     return text.replace(" ", "-")
@@ -434,6 +463,7 @@ def wiki_problems(
                 problems.append(f"{where}: no heading #{named[1]} in {named[0]}")
     if content:
         problems += theme_problems(wiki, pages)
+        problems += shelf_problems(wiki, pages, repository)
         problems += content_problems(wiki, pages, warnings)
     return problems
 
@@ -486,6 +516,223 @@ def theme_problems(wiki: Path, pages: list[Path]) -> list[str]:
         if (folder, index) not in present:
             problems.append(f"{THEMES}: folder {folder} has no index page {folder}/{index}.md")
     return problems
+
+
+def plain_title(text: str) -> str:
+    return " ".join(without_emphasis(text.replace("`", "")).split())
+
+
+def title_key(title: str) -> str:
+    return re.sub(r"^(?:the|an?) ", "", title.casefold())
+
+
+def heading_of(page: Path) -> str | None:
+    text = page.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    for number, _ in prose_lines(text):
+        match = HEADING.match(lines[number - 1])
+        if match and match.group(1) == "#":
+            return plain_title(match.group(2))
+    return None
+
+
+@dataclass(frozen=True)
+class Listed:
+    line: int
+    label: str
+    page: str
+    folds: tuple
+
+    @property
+    def where(self) -> str:
+        return f"{SIDEBAR}:{self.line}"
+
+
+def sidebar_entries(wiki: Path) -> list:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    sys.dont_write_bytecode = True
+    import wiki_publish
+
+    return wiki_publish.sidebar_entries((wiki / SIDEBAR).read_text(encoding="utf-8"))
+
+
+def listed_pages(entries: list, repository: str) -> list[Listed]:
+    found = []
+    for entry in entries:
+        for label, raw in SIDEBAR_LINK.findall(entry.text):
+            target = raw.strip("<>")
+            named = wiki_page_of(target, repository)
+            if named is None and target.startswith(EXTERNAL):
+                continue
+            page = named[0] if named else unquote(target.partition("#")[0])
+            found.append(Listed(entry.line, plain_title(label), page, entry.folds))
+    return found
+
+
+def shelf_problems(wiki: Path, pages: list[Path], repository: str) -> list[str]:
+    if not (wiki / THEMES).is_file():
+        return []
+    held = {
+        page.stem.lower(): page.relative_to(wiki)
+        for page in pages
+        if page.stem != "Home" and not page.stem.startswith("_") and page.relative_to(wiki).parts[0] != MOVED
+    }
+    titles = {name: heading_of(wiki / page) for name, page in held.items()}
+    problems = title_problems(held, titles) + root_problems(held)
+    if not (wiki / SIDEBAR).is_file():
+        return problems + [f"{SIDEBAR}: missing; list every page in it, by section and group"]
+    entries = sidebar_entries(wiki)
+    problems += fold_problems(entries)
+    listed = listed_pages(entries, repository)
+    known = {page.stem.lower(): page.relative_to(wiki) for page in pages}
+    problems += entry_problems(listed, held, known, titles)
+    first: dict[str, Listed] = {}
+    for entry in listed:
+        if entry.page.lower() in held:
+            first.setdefault(entry.page.lower(), entry)
+    return problems + place_problems(list(first.values()), held, list(read_themes(wiki)[0]))
+
+
+def fold_problems(entries: list) -> list[str]:
+    problems = []
+    first: dict[tuple, object] = {}
+    for folds in dict.fromkeys(entry.folds[:depth] for entry in entries for depth in range(1, len(entry.folds) + 1)):
+        fold = folds[-1]
+        kind = "section" if len(folds) == 1 else "group"
+        if not fold.title:
+            problems.append(f"{SIDEBAR}:{fold.line}: {kind} without a title; give it a <summary> on one line")
+            continue
+        used = first.setdefault((*folds[:-1], fold.title.casefold()), fold)
+        if used != fold:
+            problems.append(
+                f"{SIDEBAR}:{fold.line}: {kind} '{fold.title}' has the title of the {kind} on line {used.line}; "
+                "give each its own"
+            )
+    return problems
+
+
+def title_problems(held: dict[str, Path], titles: dict[str, str | None]) -> list[str]:
+    problems = []
+    used: dict[str, Path] = {}
+    for name, page in held.items():
+        title = titles[name]
+        if title is None:
+            continue
+        if title_key(title) in GENERIC_TITLES:
+            problems.append(f"{page}: title '{title}' is generic; name the page's subject, such as \"Dotio's tests\"")
+        elif title.casefold() in used:
+            problems.append(f"{page}: title '{title}' is also {used[title.casefold()]}'s; say in each what sets it apart")
+        used.setdefault(title.casefold(), page)
+    return problems
+
+
+def root_problems(held: dict[str, Path]) -> list[str]:
+    return [
+        f"{page}: a page at the root; move it into its theme's folder ({THEMES})"
+        for page in held.values()
+        if page.parent == Path(".")
+    ]
+
+
+def entry_problems(
+    listed: list[Listed], held: dict[str, Path], known: dict[str, Path], titles: dict[str, str | None]
+) -> list[str]:
+    problems = []
+    first: dict[str, Listed] = {}
+    for entry in listed:
+        name = entry.page.lower()
+        if name not in held:
+            if name not in known:
+                problems.append(f"{entry.where}: {entry.page} is no page of this branch; remove the entry")
+            elif known[name].parts[0] == MOVED:
+                problems.append(f"{entry.where}: {entry.page} is a stub in {MOVED}/; list the page it names")
+            continue
+        if name in first:
+            problems.append(f"{entry.where}: {entry.page} is already on line {first[name].line}; keep one entry")
+            continue
+        first[name] = entry
+        if titles[name] is not None and entry.label != titles[name]:
+            problems.append(
+                f"{entry.where}: label '{entry.label}' differs from the title '{titles[name]}' of {held[name]}; "
+                "make them equal"
+            )
+    missing = [page for name, page in held.items() if name not in first]
+    return problems + [f"{page}: not in {SIDEBAR}; add it to the group of its folder" for page in missing]
+
+
+def shelf_of(page: Path, themes: list[str]) -> tuple[str, str] | None:
+    folder = page.parent
+    theme = next((parent.as_posix() for parent in (folder, *folder.parents) if parent.as_posix() in themes), None)
+    if theme is None:
+        return None
+    inner = folder.relative_to(theme).as_posix()
+    return theme, "" if inner == "." else inner
+
+
+def depth_problem(entry: Listed, page: Path, theme: str, inner: str) -> str | None:
+    if "/" in inner:
+        return f"{page}: folder {theme}/{inner} is too deep; a theme has one level of subfolders"
+    if not entry.folds:
+        return f"{entry.where}: {entry.page} stands outside every section; move it into the section of {theme}/"
+    if len(entry.folds) > 2:
+        return f"{entry.where}: {entry.page} is in a group inside a group; a section has one level of groups"
+    group = entry.folds[-1].title
+    if inner and len(entry.folds) == 1:
+        return f"{entry.where}: {entry.page} is in folder {theme}/{inner} but in no group; move it into that folder's group"
+    if not inner and len(entry.folds) == 2:
+        return (
+            f"{entry.where}: {entry.page} is in group '{group}' but directly in {theme}/; "
+            "move the page into the group's subfolder, or the entry out of the group"
+        )
+    return None
+
+
+class Shelves:
+    def __init__(self, kind: str) -> None:
+        self.kind = kind
+        self.folder_of: dict[object, str] = {}
+        self.fold_of: dict[str, object] = {}
+
+    def problem(self, entry: Listed, fold, folder: str) -> str | None:
+        owner = self.folder_of.setdefault(fold, folder)
+        if owner != folder:
+            return (
+                f"{entry.where}: {entry.page} of {folder}/ is in {self.kind} '{fold.title}', which holds {owner}/; "
+                f"give each folder its own {self.kind}"
+            )
+        home = self.fold_of.setdefault(folder, fold)
+        if home != fold:
+            return (
+                f"{entry.where}: {entry.page} of {folder}/ is in {self.kind} '{fold.title}', but {folder}/ has "
+                f"{self.kind} '{home.title}' on line {home.line}; keep a folder in one {self.kind}"
+            )
+        return None
+
+
+def place_problems(listed: list[Listed], held: dict[str, Path], themes: list[str]) -> list[str]:
+    problems = []
+    sections = Shelves("section")
+    groups = Shelves("group")
+    sizes: dict[object, int] = {}
+    for entry in listed:
+        page = held[entry.page.lower()]
+        shelf = shelf_of(page, themes)
+        if shelf is None:
+            continue
+        theme, inner = shelf
+        for fold in entry.folds[1:2]:
+            sizes[fold] = sizes.get(fold, 0) + 1
+        problem = depth_problem(entry, page, theme, inner)
+        if problem is None:
+            problem = sections.problem(entry, entry.folds[0], theme)
+        if problem is None and inner:
+            problem = groups.problem(entry, entry.folds[1], f"{theme}/{inner}")
+        if problem is not None:
+            problems.append(problem)
+    alone = [fold for fold, size in sizes.items() if size == 1]
+    return problems + [
+        f"{SIDEBAR}:{fold.line}: group '{fold.title}' holds one page; a group has at least two" for fold in alone
+    ]
 
 
 def mermaid_blocks(text: str):

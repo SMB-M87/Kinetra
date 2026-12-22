@@ -3,6 +3,8 @@
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/actions.h>
+#include <kinetra/view/scene_camera.h>
+#include <kinetra/view/solid_picker.h>
 #include <kinetra/view/ui/touch_target.h>
 
 #include <algorithm>
@@ -47,23 +49,91 @@ bool contains(std::span<const Vec2> core, float radius, Vec2 point) {
     return nearest <= radius * radius;
 }
 
+Vec2 viewport_of(const Camera2D &camera) {
+    return camera.viewport;
+}
+Vec2 viewport_of(const SceneCamera &eye) {
+    return eye.camera().viewport;
+}
+
+class FloorLook {
+  public:
+    FloorLook(const Camera2D &camera, Vec2 pointer) : camera_(camera), pointer_(pointer) {}
+    std::optional<double> distance(std::span<const Vec2> core, const ExplainEntry &entry) const {
+        if (!kinetra::detail::in_window(pointer_, camera_.viewport) ||
+            !contains(core, entry.radius, camera_.screen_to_world(pointer_)))
+            return std::nullopt;
+        return 0;
+    }
+    double undecided() const { return 0; }
+
+  private:
+    const Camera2D &camera_;
+    Vec2 pointer_;
+};
+
+class SceneLook {
+  public:
+    SceneLook(const SceneCamera &eye, Vec2 pointer)
+        : sight_(eye, pointer), floor_(eye.ground(pointer)),
+          in_window_(kinetra::detail::in_window(pointer, eye.camera().viewport)) {}
+    std::optional<double> distance(std::span<const Vec2> core, const ExplainEntry &entry) const {
+        if (!in_window_)
+            return std::nullopt;
+        if (entry.rise && !sight_.flat())
+            return sight_.extruded(core, entry.radius, *entry.rise);
+        if (!contains(core, entry.radius, floor_))
+            return std::nullopt;
+        return sight_.distance_at(0);
+    }
+    double undecided() const { return sight_.undecided(); }
+
+  private:
+    kinetra::detail::Sight sight_;
+    Vec2 floor_;
+    bool in_window_;
+};
+
+template <typename Look>
+bool explains(const ExplainRegistry &registry, const ExplainEntry &entry, Vec2 pointer, const Look &look) {
+    return entry.world ? look.distance(registry.core(entry), entry).has_value()
+                       : entry.rect.contains(pointer);
+}
+
+template <typename Look>
+const ExplainEntry *topmost_at(const ExplainRegistry &registry, Vec2 pointer, const Look &look) {
+    const auto &entries = registry.entries();
+    std::size_t first = entries.size();
+    while (first > 0 && (entries[first - 1].world || !entries[first - 1].rect.contains(pointer)))
+        --first;
+    kinetra::detail::NearestSolid nearest;
+    for (std::size_t i = first; i < entries.size(); ++i)
+        if (entries[i].world)
+            if (const auto distance = look.distance(registry.core(entries[i]), entries[i]))
+                nearest.meet(i, *distance, look.undecided());
+    if (nearest.index)
+        return &entries[*nearest.index];
+    return first > 0 ? &entries[first - 1] : nullptr;
+}
+
 }
 
 bool explains_point(const ExplainRegistry &registry, const ExplainEntry &entry, Vec2 pointer,
                     const Camera2D &camera) {
-    if (!entry.world)
-        return entry.rect.contains(pointer);
-    if (pointer.x < 0 || pointer.y < 0 || pointer.x >= camera.viewport.x || pointer.y >= camera.viewport.y)
-        return false;
-    return contains(registry.core(entry), entry.radius, camera.screen_to_world(pointer));
+    return explains(registry, entry, pointer, FloorLook{camera, pointer});
+}
+
+bool explains_point(const ExplainRegistry &registry, const ExplainEntry &entry, Vec2 pointer,
+                    const SceneCamera &eye) {
+    return explains(registry, entry, pointer, SceneLook{eye, pointer});
 }
 
 const ExplainEntry *explained_at(const ExplainRegistry &registry, Vec2 pointer, const Camera2D &camera) {
-    const auto &entries = registry.entries();
-    for (auto entry = entries.rbegin(); entry != entries.rend(); ++entry)
-        if (explains_point(registry, *entry, pointer, camera))
-            return &*entry;
-    return nullptr;
+    return topmost_at(registry, pointer, FloorLook{camera, pointer});
+}
+
+const ExplainEntry *explained_at(const ExplainRegistry &registry, Vec2 pointer, const SceneCamera &eye) {
+    return topmost_at(registry, pointer, SceneLook{eye, pointer});
 }
 
 std::vector<ExplainEntry> unexplained(const ExplainRegistry &registry, const CardCatalog &catalog) {
@@ -180,10 +250,11 @@ Vec2 card_corner(Vec2 pointer, Vec2 size, float offset, Vec2 viewport, std::span
     return *best;
 }
 
-ExplainShown show_card(Frame &frame, ExplainModeState &state, const CardCatalog &catalog,
-                       const Camera2D &camera, double elapsed, Vec2 pointer, float card_offset,
-                       std::span<const Rect> avoid) {
-    const ExplainEntry *under = explained_at(frame.explained(), pointer, camera);
+template <typename Eye>
+ExplainShown show_card(Frame &frame, ExplainModeState &state, const CardCatalog &catalog, const Eye &eye,
+                       double elapsed, Vec2 pointer, float card_offset, std::span<const Rect> avoid) {
+    const Vec2 viewport = viewport_of(eye);
+    const ExplainEntry *under = explained_at(frame.explained(), pointer, eye);
     const std::string card_id = under ? under->card : std::string();
     if (card_id != state.resting) {
         state.resting = card_id;
@@ -196,18 +267,17 @@ ExplainShown show_card(Frame &frame, ExplainModeState &state, const CardCatalog 
 
     const std::string body = card_body(*card);
     const float offset = card_offset * frame.scale();
-    const float width = std::min(explain_card_width * frame.scale(), camera.viewport.x);
-    const float height = std::min(card_height(frame, width, card->title, body), camera.viewport.y);
-    const Vec2 corner = card_corner(pointer, {width, height}, offset, camera.viewport, avoid);
+    const float width = std::min(explain_card_width * frame.scale(), viewport.x);
+    const float height = std::min(card_height(frame, width, card->title, body), viewport.y);
+    const Vec2 corner = card_corner(pointer, {width, height}, offset, viewport, avoid);
     const Rect rect = snapped(Rect{corner, {width, height}});
     ui::card(frame, rect, card->title, body, card->id);
     return {card, rect};
 }
 
-}
-
-ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatalog &catalog,
-                          const Camera2D &camera, double elapsed, std::span<const Rect> avoid) {
+template <typename Eye>
+ExplainShown explained_frame(Frame &frame, ExplainModeState &state, const CardCatalog &catalog,
+                             const Eye &eye, double elapsed, std::span<const Rect> avoid) {
     static const Bindings<> bindings{};
     state.actions = read_actions(frame.input(), bindings, state.actions);
     if (!state.on) {
@@ -217,11 +287,23 @@ ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatal
     }
     const Vec2 pointer = state.actions.point.position;
     const ExplainIndicator indicator =
-        explain_indicator(camera.viewport, pointer, frame.scale(), state.actions.device);
+        explain_indicator(viewport_of(eye), pointer, frame.scale(), state.actions.device);
     const float card_offset = explain_card_offset + (indicator.mark.size.x > 0 ? explain_mark_size : 0.f);
-    const ExplainShown shown = show_card(frame, state, catalog, camera, elapsed, pointer, card_offset, avoid);
+    const ExplainShown shown = show_card(frame, state, catalog, eye, elapsed, pointer, card_offset, avoid);
     draw_indicator(frame, indicator);
     return shown;
+}
+
+}
+
+ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatalog &catalog,
+                          const Camera2D &camera, double elapsed, std::span<const Rect> avoid) {
+    return explained_frame(frame, state, catalog, camera, elapsed, avoid);
+}
+
+ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatalog &catalog,
+                          const SceneCamera &eye, double elapsed, std::span<const Rect> avoid) {
+    return explained_frame(frame, state, catalog, eye, elapsed, avoid);
 }
 
 bool help_button(Frame &frame, Rect rect, ExplainModeState &explain, std::string_view card,

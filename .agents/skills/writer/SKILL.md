@@ -27,6 +27,7 @@ Read [the shape of a page](https://github.com/SMB-M87/Kinetra/wiki/Work-document
 
 - **One owner.** Tell a fact on the one page that owns it, true for `main` after the merge; elsewhere at most a link.
 - **Rewrite, do not append.** Reread the section as a newcomer and write it again with the new fact in its place. A section past about 800 words, or a page past 1,500, becomes a subpage `<Parent>-<topic>`, linked from its parent and the sidebar.
+- **A title stands alone.** The `# ` heading names the page's subject outside its folder ("How Dotio's map works", never "Overview" or "Tests"), and is unique. The sidebar label equals it, and the page's folder is its section or group in `_Sidebar.md`; `check_docs.py --wiki` holds all of this.
 - **What holds, not what changed.** No pull request or issue number, no "since" or "now" in the prose: your pull request is the record. The meaning comes before the code name.
 - A rule or decision the pull request set goes to the page that holds such rules, with its reason in a sentence.
 - Contracts of new public types go into the module page's *Invariants and contracts*, since own source holds no comments.

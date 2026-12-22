@@ -7,6 +7,7 @@
 #include <kinetra/runtime/bitmap_text.h>
 #include <kinetra/runtime/engine.h>
 #include <kinetra/view/timing.h>
+#include <kinetra/view/ui/layout.h>
 
 namespace kinetra {
 struct FrameTimeGraph {
@@ -16,18 +17,23 @@ struct FrameTimeGraph {
     static constexpr float one_refresh_ms = 1000.f / 60, two_refreshes_ms = 2000.f / 60;
     static constexpr float width = float(FrameTimes::capacity);
     static Vec2 origin(Vec2 viewport) { return {viewport.x - width - 12, 8}; }
+    static ui::Rect bounds(Vec2 origin, float scale = 1) {
+        return {origin + Vec2{-4, -4} * scale, Vec2{width + 8, total_height} * scale};
+    }
 };
 
 inline void draw_frame_times(Runtime &runtime, const FrameTimes &times, Vec2 origin, float scale = 1) {
+    runtime.renderer().require_screen("The frame time graph");
     const auto &camera = runtime.camera;
     const float pixels_per_ms = FrameTimeGraph::height / FrameTimeGraph::ceiling_ms;
-    const auto rectangle = [&](Vec2 corner, Vec2 size, Color color) {
-        corner = origin + corner * scale;
-        size = size * scale;
-        runtime.renderer().box(camera.screen_to_world(corner + size / 2), size / 2 / camera.pixels_per_unit,
+    const auto fill = [&](ui::Rect rect, Color color) {
+        runtime.renderer().box(camera.screen_to_world(rect.center()), rect.size / 2 / camera.pixels_per_unit,
                                0, color);
     };
-    rectangle({-4, -4}, {FrameTimeGraph::width + 8, FrameTimeGraph::total_height}, {0, 0, 0, 0.55f});
+    const auto rectangle = [&](Vec2 corner, Vec2 size, Color color) {
+        fill({origin + corner * scale, size * scale}, color);
+    };
+    fill(FrameTimeGraph::bounds(origin, scale), {0, 0, 0, 0.55f});
     const float bottom = FrameTimeGraph::height;
     const float first = FrameTimeGraph::width - float(times.size());
     for (std::size_t i = 0; i < times.size(); ++i) {

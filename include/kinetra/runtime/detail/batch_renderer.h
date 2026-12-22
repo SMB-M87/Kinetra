@@ -1,18 +1,23 @@
 #pragma once
 
+#include <kinetra/runtime/detail/scene_target.h>
 #include <kinetra/runtime/renderer.h>
 #include <kinetra/simulation/math.h>
+#include <kinetra/simulation/math3.h>
 #include <kinetra/view/input.h>
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
 namespace kinetra::detail {
+class SolidRenderer;
+
 class BatchRenderer {
   public:
-    BatchRenderer();
+    explicit BatchRenderer(Log &log);
     ~BatchRenderer();
     BatchRenderer(const BatchRenderer &) = delete;
     BatchRenderer &operator=(const BatchRenderer &) = delete;
@@ -21,6 +26,11 @@ class BatchRenderer {
     void begin_inset(int x, int y, int width, int height, Color background, float opacity = 1);
     void end_inset(int width, int height);
     void vertex(Vec2 point, Color color);
+    void begin_scene(const Mat4 &matrix, const Mat4 &on_tops, bool smooth);
+    void end_scene();
+    void free_released_meshes();
+    void scene_vertex(Vec3 point, Color color, BehindSolids behind);
+    SolidRenderer &solids();
     void flush();
     void image(const std::shared_ptr<const RgbaImage> &image, std::span<const std::uint8_t> pixels,
                Vec2 first, Vec2 last, float opacity = 1);
@@ -38,13 +48,30 @@ class BatchRenderer {
         float x, y, u, v, r, g, b, a;
     };
 
+    struct SceneVertex {
+        Vec3 point;
+        Color color;
+    };
+    struct Scene {
+        Mat4 matrix, on_tops;
+    };
+
     void flush_shapes();
+    void flush_scene_shapes();
+    void flush_solids();
     void flush_glyphs();
 
     void bind_image_texture(const std::shared_ptr<const RgbaImage> &image,
                             std::span<const std::uint8_t> pixels);
 
     unsigned int program_{}, vao_{}, vbo_{};
+    unsigned int scene_program_{}, scene_vao_{}, scene_vbo_{};
+    int scene_matrix_{};
+    std::optional<Scene> scene_;
+    SceneTarget scene_target_;
+    std::vector<SceneVertex> scene_vertices_;
+    BehindSolids behind_solids_{BehindSolids::shown};
+    std::unique_ptr<SolidRenderer> solids_;
     unsigned int image_program_{}, texture_{};
     int image_bounds_{};
     int image_opacity_{};

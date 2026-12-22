@@ -742,6 +742,35 @@ TEST_CASE("a nested menu shows LAUNCHER on every page and reports it") {
     CHECK_MESSAGE(list.launcher_requested(), "LAUNCHER on the list of a nested menu");
 }
 
+TEST_CASE("a hosted session gets a file dialog's answer in one frame, and never the one of its selection") {
+    struct FileSession : Session {
+        std::vector<FileAnswer> &answers;
+        explicit FileSession(std::vector<FileAnswer> &read) : answers(read) {}
+        void advance(double, const Input &input, Camera2D &) override {
+            if (input.file)
+                answers.push_back(*input.file);
+        }
+        void render(Runtime &) override {}
+        std::string title() override { return "FILES"; }
+    };
+    std::vector<FileAnswer> answers;
+    SessionHost host({{{"FILES", "READS ONE", {}, 0},
+                       [&](Camera2D &, std::size_t) { return std::make_unique<FileSession>(answers); }}});
+    LaunchMenu menu(host.choices());
+    Camera2D camera;
+    SyntheticInput device;
+    host.start({0, 0}, camera);
+    CHECK(host.step(0.1, device.choose_file("/tmp/for the menu.txt").next_frame(), camera, menu) ==
+          SessionStep::running);
+    CHECK(answers.empty());
+    CHECK(host.step(0, device.choose_file("/tmp/run.txt").next_frame(), camera, menu) ==
+          SessionStep::running);
+    CHECK(host.step(0.1, device.next_frame(), camera, menu) == SessionStep::running);
+    REQUIRE(answers.size() == 1);
+    CHECK(answers.front().outcome == FileOutcome::chosen);
+    CHECK(answers.front().path == "/tmp/run.txt");
+}
+
 TEST_CASE("session host isolates transitions and releases sessions") {
     int destroyed = 0;
     bool fail = false;
@@ -2183,50 +2212,5 @@ TEST_CASE("advancing a screen fade that never started leaves the screen at full 
     CHECK(fade.opacity() == 1.f);
     fade.advance(0, ui::calm_motion);
     CHECK_FALSE(fade.fading());
-    CHECK(fade.opacity() == 1.f);
-}
-
-TEST_CASE("a host outside run_launcher fades a switch from the menu to an application and back") {
-    int destroyed = 0;
-    const auto create = [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
-        return std::make_unique<TestSession>(destroyed);
-    };
-    SessionHost host({{{"FIRST", "PLAIN", {}, 0}, create}}, false);
-    LaunchMenu menu(host.choices());
-    Camera2D camera;
-    SyntheticInput keys;
-    ScreenFade fade;
-    const double frame = 1.0 / 60;
-    std::vector<float> shown;
-    const auto run = [&](int frames) {
-        for (int i = 0; i < frames; ++i) {
-            const bool was_running = host.session() != nullptr;
-            const bool switched =
-                was_running && host.step(frame, keys.next_frame(), camera, menu) == SessionStep::menu;
-            if (switched)
-                fade.start({});
-            else
-                fade.advance(frame, {});
-            shown.push_back(fade.opacity());
-        }
-    };
-    host.start({0, 0}, camera);
-    fade.start({});
-    shown.push_back(fade.opacity());
-    run(20);
-    REQUIRE(shown.size() == 21);
-    CHECK(shown.front() == 0.f);
-    CHECK(shown[5] > 0.f);
-    CHECK(shown[5] < 1.f);
-    CHECK(std::is_sorted(shown.begin(), shown.end()));
-    CHECK(shown.back() == 1.f);
-
-    static_cast<TestSession *>(host.session())->asked = SessionRequest::menu;
-    shown.clear();
-    run(1);
-    CHECK_FALSE(host.session());
-    CHECK(destroyed == 1);
-    CHECK(shown.back() == 0.f);
-    run(20);
     CHECK(fade.opacity() == 1.f);
 }

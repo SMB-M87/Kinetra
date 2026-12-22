@@ -2,12 +2,18 @@
 #include <kinetra/runtime/debug_menu.h>
 #include <kinetra/runtime/engine.h>
 #include <kinetra/runtime/launcher.h>
+#include <kinetra/runtime/scene.h>
 #include <kinetra/runtime/session.h>
+#include <kinetra/runtime/settings_view.h>
+#include <kinetra/runtime/solids.h>
 #include <kinetra/runtime/sound.h>
 #include <kinetra/runtime/ui/touch_controls.h>
+#include <kinetra/view/mesh.h>
+#include <kinetra/view/view_switch.h>
 
 #include <emscripten.h>
 
+#include <array>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -20,6 +26,13 @@ using namespace kinetra;
 
 constexpr int checked_frame = 3;
 constexpr Color background{0.2f, 0.6f, 0.9f, 1};
+constexpr Vec2 block_offset{-4, 1};
+constexpr float block_height = 1;
+constexpr Vec2 disc_offset{-1, -0.6f};
+constexpr Vec2 disc_radii{0.2f, 0.7f};
+constexpr Vec2 mark_offset{0.3f, 0};
+constexpr Vec2 ball_offset{4, 1};
+constexpr float ball_radius = 1;
 
 class SmokeSession final : public Session {
   public:
@@ -41,9 +54,41 @@ class SmokeSession final : public Session {
             fail("drawn after asking to exit");
         runtime.reader().read_back(true);
         runtime.begin(background);
+        const SceneCamera eye{runtime.camera, angled_view};
+        const SceneCamera near_eye{runtime.camera, perspective_view};
+        const Vec2 block = runtime.camera.position + block_offset;
+        const Vec2 ball = runtime.camera.position + ball_offset;
+        {
+            const auto scene = runtime.scene(angled_view);
+            runtime.renderer().box(block, {1.5f, 1.5f}, 0, {0, 0, 0});
+            runtime.renderer().ellipse(block + disc_offset, disc_radii, 0, {0, 0, 1});
+            runtime.solids().box(block, {0.5f, 0.5f}, 0, {0, block_height}, {1, 0, 0});
+            runtime.solids().circle(block + Vec2{0, 1}, 0.5f, {0, block_height}, {0, 1, 0});
+            {
+                const auto on_floor = runtime.raised(0, BehindSolids::hidden);
+                runtime.renderer().box(block + Vec2{0, block_height}, {0.1f, 0.1f}, 0, {0, 0, 1});
+            }
+            const auto on_top = runtime.raised(block_height, BehindSolids::hidden);
+            runtime.renderer().box(block + mark_offset, {0.1f, 0.1f}, 0, {0, 0, 1});
+        }
+        {
+            const auto scene = runtime.scene(perspective_view);
+            runtime.renderer().box(ball, {1.5f, 1.5f}, 0, {0, 0, 0});
+            runtime.solids().mesh(ball_, at_height(ball, 0), {ball_radius, ball_radius, 2 * ball_radius}, 0,
+                                  {0, 1, 0});
+            runtime.solids().box(ball + Vec2{0, 1.2f}, {0.5f, 0.1f}, 0, {0, 0.5f}, {1, 0, 0});
+        }
         runtime.end();
         if (++frames_ != checked_frame)
             return;
+        check_scene(runtime, *eye.screen(at_height(block, block_height)),
+                    *eye.screen(at_height(block + Vec2{0, 0.5f}, 0.2f)),
+                    *eye.screen(at_height(block + mark_offset, block_height)));
+        check_disc(runtime, *eye.screen(at_height(block + disc_offset + Vec2{0, 0.5f}, 0)),
+                   *eye.screen(at_height(block + disc_offset + Vec2{0.35f, 0}, 0)));
+        check_mesh(runtime, *near_eye.screen(at_height(ball, 2 * ball_radius)),
+                   *near_eye.screen(at_height(ball + Vec2{0, 1.2f}, 0.2f)),
+                   *near_eye.screen(at_height(ball + Vec2{1.3f, -1.3f}, 0)));
         const FramePixels &frame = runtime.reader().frame();
         const auto pixel = frame.pixel(frame.width / 2, frame.height / 2);
         const auto near = [](int value, int expected) {
@@ -61,11 +106,39 @@ class SmokeSession final : public Session {
     SessionRequest request() const override { return done_ ? SessionRequest::exit : SessionRequest::none; }
 
   private:
+    static std::array<int, 3> at(const Runtime &runtime, Vec2 point) {
+        const FramePixels &frame = runtime.reader().frame();
+        const auto pixel = frame.pixel(int(point.x * float(frame.width) / runtime.camera.viewport.x),
+                                       int(point.y * float(frame.height) / runtime.camera.viewport.y));
+        return {pixel[0], pixel[1], pixel[2]};
+    }
+    void check_scene(const Runtime &runtime, Vec2 top, Vec2 hidden, Vec2 mark) {
+        if (at(runtime, top)[0] != 255 || at(runtime, top)[1] != 0)
+            fail("the block's top face has another color");
+        if (at(runtime, hidden)[1] != 0)
+            fail("a far solid shines through the near block");
+        if (at(runtime, mark) != std::array{0, 0, 255})
+            fail("the mark on the block has another color");
+    }
+    void check_disc(const Runtime &runtime, Vec2 inside, Vec2 beside) {
+        if (at(runtime, inside) != std::array{0, 0, 255} || at(runtime, beside) != std::array{0, 0, 0})
+            fail("the squeezed disc has another shape");
+    }
+    void check_mesh(const Runtime &runtime, Vec2 top, Vec2 hidden, Vec2 floor) {
+        const auto lit = at(runtime, top);
+        if (lit[0] != 0 || lit[1] < 250 || lit[2] != 0)
+            fail("the top of the free mesh has another color");
+        if (at(runtime, hidden)[0] != 0)
+            fail("a far solid shines through the free mesh");
+        if (at(runtime, floor) != std::array{0, 0, 0})
+            fail("the floor under the free mesh has another color");
+    }
     void fail(const std::string &why) {
         std::printf("kinetra-web-smoke: FAIL %s %s\n", mode_.c_str(), why.c_str());
         done_ = true;
     }
     std::string mode_;
+    std::shared_ptr<const SolidMesh> ball_ = std::make_shared<const SolidMesh>(sphere_mesh());
     int frames_ = 0;
     bool done_ = false;
     bool exit_seen_ = false;
@@ -116,15 +189,48 @@ class TouchSession final : public Session {
     std::size_t fingers_ = 0;
     bool ready_ = false;
 };
+
+class ViewSession final : public Session {
+  public:
+    void advance(double elapsed, const Input &input, Camera2D &camera) override {
+        overlay_.update(input, camera);
+        const bool chosen = settings_.mode != view_.mode();
+        view_.follow(settings_.mode);
+        view_.advance(elapsed, {});
+        if (chosen || !ready_)
+            std::printf("kinetra-web-smoke: view %s\n", std::string(view_name(view_.mode())).c_str());
+        ready_ = true;
+    }
+    void render(Runtime &runtime) override {
+        runtime.begin(background);
+        {
+            const auto scene = runtime.scene(view_.view());
+            runtime.solids().box({0, 0}, {1, 1}, 0, {0, block_height}, {1, 0, 0});
+        }
+        overlay_.draw(runtime);
+        runtime.end();
+    }
+    std::string title() override { return "Kinetra web smoke: view"; }
+
+  private:
+    ViewSettings settings_;
+    ViewSwitch view_;
+    SettingsOverlay overlay_{{view_row(settings_)}};
+    bool ready_ = false;
+};
 }
 
 int main(int argc, char **argv) {
     const bool launcher = argc > 1 && std::string_view(argv[1]) == "--launcher";
     const bool touch = argc > 1 && std::string_view(argv[1]) == "--touch";
+    const bool view = argc > 1 && std::string_view(argv[1]) == "--view";
     Runtime runtime("Kinetra web smoke", 320, 240);
     int frames = 0;
     if (touch) {
         TouchSession session;
+        frames = run_session(runtime, session);
+    } else if (view) {
+        ViewSession session;
         frames = run_session(runtime, session);
     } else if (launcher) {
         std::vector<ApplicationRegistration> applications{

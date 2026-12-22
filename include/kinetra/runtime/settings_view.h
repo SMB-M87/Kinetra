@@ -21,6 +21,8 @@
 
 namespace kinetra {
 
+struct ViewSettings;
+
 struct ZoomRow {
     std::function<ZoomLimits()> limits;
     std::string card{};
@@ -51,6 +53,17 @@ inline SliderRow volume_row(SoundSettings &settings) {
     return SliderRow{"VOLUME", &settings.volume, ui::SliderRange{0, 1, 0.05f}};
 }
 
+struct ChoiceRow {
+    std::string label;
+    std::vector<std::string> options;
+    std::function<std::size_t()> chosen;
+    std::function<void(std::size_t)> choose;
+    std::optional<UiAction> next{};
+    std::string card{};
+};
+
+ChoiceRow view_row(ViewSettings &settings);
+
 struct HelpSection {
     std::string label;
     std::vector<std::string> lines;
@@ -69,7 +82,7 @@ struct SettingsCards {
     std::string leave{}, resume{}, exit{};
 };
 
-using SettingsRow = std::variant<ZoomRow, ToggleRow, SliderRow, HelpSection, ActionRow>;
+using SettingsRow = std::variant<ZoomRow, ToggleRow, SliderRow, HelpSection, ActionRow, ChoiceRow>;
 
 struct LeaveAction {
     std::string label{"LAUNCHER"};
@@ -121,7 +134,7 @@ class SettingsOverlay {
     SessionRequest request() const { return request_; }
     void clear_request() { request_ = SessionRequest::none; }
 
-    static float scale(Vec2 viewport, float density = 1);
+    static float scale(Vec2 viewport, float density = 1, float panel_height = 0);
     Vec2 half_extent() const;
     float row_y(std::size_t index) const;
     float actions_y() const;
@@ -129,6 +142,7 @@ class SettingsOverlay {
     Vec2 row_point(Vec2 viewport, std::size_t index) const;
     Vec2 row_point(Vec2 viewport, std::size_t index, float x) const;
     static constexpr float slider_left = 12, slider_right = 196;
+    ui::Rect choice_rect(std::size_t index, std::size_t option) const;
     std::size_t focus() const { return focus_; }
     static constexpr std::size_t no_focus = static_cast<std::size_t>(-1);
     const std::vector<std::string> &info_lines(std::size_t index) const;

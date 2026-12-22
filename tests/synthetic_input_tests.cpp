@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+using kinetra::FileOutcome;
 using kinetra::Finger;
 using kinetra::Input;
 using kinetra::Key;
@@ -19,7 +20,7 @@ namespace {
 bool no_events(const Input &input) {
     return std::none_of(input.pressed.begin(), input.pressed.end(), [](bool pressed) { return pressed; }) &&
            !input.clicked && !input.right_clicked && input.wheel == 0 && input.text.empty() &&
-           input.dropped.empty() && !input.focus_lost;
+           input.dropped.empty() && !input.file && !input.focus_lost && !input.other_pressed;
 }
 
 bool nothing_down(const Input &input) {
@@ -214,6 +215,15 @@ TEST_CASE("losing focus releases everything, is reported once and keeps the fram
     CHECK(lost_then_pressed.down(Key::w));
 }
 
+TEST_CASE("a press the keys do not name is reported once, holds nothing and goes with the keys") {
+    SyntheticInput device;
+    const Input frame = device.press_other().next_frame();
+    CHECK(frame.other_pressed);
+    CHECK(nothing_down(frame));
+    CHECK_FALSE(kinetra::without_keys(frame).other_pressed);
+    CHECK(no_events(device.next_frame()));
+}
+
 TEST_CASE("every kind of event of one frame is in the same Input") {
     SyntheticInput device;
     const Input frame =
@@ -312,6 +322,28 @@ TEST_CASE("fingers down together overlap, whatever their order") {
     REQUIRE(frame.fingers.size() == 2);
     CHECK(overlapped(frame.fingers[0], frame.fingers[1]));
     CHECK(overlapped(frame.fingers[1], frame.fingers[0]));
+}
+
+TEST_CASE("a file dialog's answer lasts one frame, and a frame takes one") {
+    SyntheticInput device;
+    const Input chosen = device.choose_file("/tmp/my r\xc3\xa9play.txt").next_frame();
+    REQUIRE(chosen.file);
+    CHECK(chosen.file->outcome == FileOutcome::chosen);
+    CHECK(chosen.file->path == "/tmp/my r\xc3\xa9play.txt");
+    CHECK(chosen.dropped.empty());
+    CHECK(no_events(device.next_frame()));
+    const Input cancelled = device.cancel_file().next_frame();
+    REQUIRE(cancelled.file);
+    CHECK(cancelled.file->outcome == FileOutcome::cancelled);
+    CHECK(cancelled.file->path.empty());
+    CHECK(no_events(device.next_frame()));
+    const Input failed = device.fail_file("no program").next_frame();
+    REQUIRE(failed.file);
+    CHECK(failed.file->outcome == FileOutcome::failed);
+    CHECK(failed.file->reason == "no program");
+    CHECK(no_events(device.next_frame()));
+    CHECK_THROWS_AS(device.cancel_file().choose_file("/tmp/x"), std::logic_error);
+    CHECK_MESSAGE(device.next_frame().file->outcome == FileOutcome::cancelled, "the first answer stands");
 }
 
 TEST_CASE("fingers that touch together keep count of each other") {

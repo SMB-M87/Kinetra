@@ -14,7 +14,21 @@
 
 namespace kinetra {
 
-enum class UiAction { confirm, back, up, down, left, right, menu, help, settings, debug_menu, erase, count };
+enum class UiAction {
+    confirm,
+    back,
+    up,
+    down,
+    left,
+    right,
+    menu,
+    help,
+    settings,
+    debug_menu,
+    erase,
+    next_view,
+    count
+};
 
 enum class Device { none, keyboard, mouse, touch };
 
@@ -59,6 +73,7 @@ inline std::array<ButtonBinding, action_count<UiAction>> default_ui_bindings() {
     bind(UiAction::settings, {{Key::control}});
     bind(UiAction::debug_menu, {{Key::control, Key::shift}});
     bind(UiAction::erase, {{Key::backspace}});
+    bind(UiAction::next_view, {{Key::tab}});
     return ui;
 }
 

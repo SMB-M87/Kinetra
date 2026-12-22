@@ -9,6 +9,7 @@
 #include <kinetra/runtime/error_view.h>
 #include <kinetra/runtime/frame_time_graph.h>
 #include <kinetra/runtime/hud_text.h>
+#include <kinetra/runtime/inspector_layout.h>
 #include <kinetra/runtime/inspector_view.h>
 #include <kinetra/runtime/launcher.h>
 #include <kinetra/runtime/overlay_style.h>
@@ -17,8 +18,10 @@
 #include <kinetra/runtime/ui/cards.h>
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/end_screen.h>
+#include <kinetra/runtime/ui/status_strip.h>
 #include <kinetra/runtime/ui/touch_controls.h>
 #include <kinetra/runtime/ui/widgets.h>
+#include <kinetra/simulation/log.h>
 #include <kinetra/view/frame_rate.h>
 #include <kinetra/view/synthetic_input.h>
 
@@ -29,13 +32,19 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <optional>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -55,6 +64,13 @@ bool pushed_text_crashes([[maybe_unused]] const SDL_version &linked) {
 void press(SDL_Keycode code) {
     SDL_Event event{};
     event.type = SDL_KEYDOWN;
+    event.key.keysym.sym = code;
+    send(event);
+}
+void tap(SDL_Keycode code) {
+    press(code);
+    SDL_Event event{};
+    event.type = SDL_KEYUP;
     event.key.keysym.sym = code;
     send(event);
 }
@@ -83,6 +99,31 @@ DeviceAction button_action(Uint8 sdl_button, MouseButton button, bool down) {
             send(event);
         },
         [=](SyntheticInput &device) { down ? device.press_button(button) : device.release_button(button); }};
+}
+DeviceAction other_key_action(SDL_Keycode code, bool down, bool repeat = false) {
+    return {[=] {
+                SDL_Event event{};
+                event.type = down ? SDL_KEYDOWN : SDL_KEYUP;
+                event.key.keysym.sym = code;
+                event.key.repeat = repeat ? 1 : 0;
+                send(event);
+            },
+            [=](SyntheticInput &device) {
+                if (down && !repeat)
+                    device.press_other();
+            }};
+}
+DeviceAction other_button_action(Uint32 type, Uint8 button) {
+    return {[=] {
+                SDL_Event event{};
+                event.type = type;
+                if (type == SDL_CONTROLLERBUTTONDOWN)
+                    event.cbutton.button = button;
+                else
+                    event.button.button = button;
+                send(event);
+            },
+            [](SyntheticInput &device) { device.press_other(); }};
 }
 DeviceAction wheel_action(int notches) {
     return {[=] {
@@ -231,6 +272,12 @@ TEST_CASE("a SyntheticInput gives the Input the window fills for the same events
         {},
         {dropped("/tmp/a run.txt"), dropped("C:\\replays\\b.txt")},
         {},
+        {other_key_action(SDLK_F5, true)},
+        {other_key_action(SDLK_F5, true, true)},
+        {other_key_action(SDLK_F5, false)},
+        {other_button_action(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_MIDDLE)},
+        {other_button_action(SDL_CONTROLLERBUTTONDOWN, SDL_CONTROLLER_BUTTON_START)},
+        {},
     };
     SyntheticInput device;
     for (std::size_t frame = 0; frame < frames.size(); ++frame) {
@@ -252,8 +299,145 @@ TEST_CASE("a SyntheticInput gives the Input the window fills for the same events
         CHECK(scripted.text == window.text);
         CHECK(scripted.dropped == window.dropped);
         CHECK(scripted.focus_lost == window.focus_lost);
+        CHECK(scripted.other_pressed == window.other_pressed);
     }
 }
+
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+namespace {
+struct DialogDesktop {
+    std::filesystem::path folder =
+        std::filesystem::temp_directory_path() /
+        ("kinetra_runtime_dialog_" +
+         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::vector<std::pair<const char *, std::optional<std::string>>> before;
+    explicit DialogDesktop(const std::string &script) {
+        std::filesystem::create_directory(folder);
+        std::ofstream(folder / "zenity") << "#!/bin/sh\nhere='" << folder.string() << "'\n" << script;
+        std::filesystem::permissions(folder / "zenity", std::filesystem::perms::owner_all);
+        set("PATH", folder.string());
+        set("XDG_CURRENT_DESKTOP", "");
+        set("DISPLAY", ":0");
+    }
+    DialogDesktop(const DialogDesktop &) = delete;
+    DialogDesktop &operator=(const DialogDesktop &) = delete;
+    ~DialogDesktop() {
+        while (!before.empty()) {
+            const auto &[name, value] = before.back();
+            value ? ::setenv(name, value->c_str(), 1) : ::unsetenv(name);
+            before.pop_back();
+        }
+        std::filesystem::remove_all(folder);
+    }
+    void set(const char *name, const std::string &value) {
+        const char *old = std::getenv(name);
+        before.emplace_back(name, old ? std::optional<std::string>(old) : std::nullopt);
+        ::setenv(name, value.c_str(), 1);
+    }
+};
+}
+
+namespace {
+int frames_until_answer(Runtime &runtime) {
+    for (int frame = 1; frame <= 3000; ++frame) {
+        CHECK(runtime.poll());
+        runtime.begin();
+        runtime.end();
+        if (runtime.input().file)
+            return frame;
+        std::this_thread::sleep_for(std::chrono::milliseconds{5});
+    }
+    return 0;
+}
+}
+
+TEST_CASE("open_file() keeps the frames going and answers in one frame's input") {
+    const DialogDesktop desktop(
+        "while [ ! -e \"$here/go\" ]; do /bin/sleep 0.01; done\necho '/tmp/my run.txt'\n");
+    Log log(LogLevel::warn);
+    auto &records = log.add_sink<RingLogSink>(8);
+    Runtime runtime("Kinetra file dialog test", 320, 240, &log);
+    REQUIRE(runtime.can_open_file());
+    REQUIRE(runtime.open_file({"OPEN A FILE", {{"Replays", {"txt"}}}}));
+    for (int frame = 0; frame < 5; ++frame) {
+        CHECK(runtime.poll());
+        CHECK_FALSE(runtime.input().file);
+        CHECK_FALSE(runtime.open_file({}));
+    }
+    std::ofstream(desktop.folder / "go") << "go";
+    REQUIRE(frames_until_answer(runtime) > 0);
+    CHECK(runtime.input().file->outcome == FileOutcome::chosen);
+    CHECK(runtime.input().file->path == "/tmp/my run.txt");
+    CHECK(runtime.input().dropped.empty());
+    runtime.poll();
+    CHECK_FALSE(runtime.input().file);
+    CHECK(records.records().empty());
+}
+
+TEST_CASE("a file dialog that breaks answers failed and is logged") {
+    const DialogDesktop desktop("exit 7\n");
+    Log log(LogLevel::warn);
+    auto &records = log.add_sink<RingLogSink>(8);
+    Runtime runtime("Kinetra file dialog test", 320, 240, &log);
+    REQUIRE(runtime.open_file({}));
+    REQUIRE(frames_until_answer(runtime) > 0);
+    CHECK(runtime.input().file->outcome == FileOutcome::failed);
+    REQUIRE(records.records().size() == 1);
+    CHECK(records.records().front().category == "runtime.file_dialog");
+}
+
+TEST_CASE("a cancelled file dialog answers one frame, beside its other events, and is no failure") {
+    const DialogDesktop desktop("exit 1\n");
+    Log log(LogLevel::warn);
+    auto &records = log.add_sink<RingLogSink>(8);
+    Runtime runtime("Kinetra file dialog test", 320, 240, &log);
+    REQUIRE(runtime.open_file({}));
+    int answers = 0;
+    for (int frame = 0; frame < 3000 && answers == 0; ++frame) {
+        SDL_Event wheel{};
+        wheel.type = SDL_MOUSEWHEEL;
+        wheel.wheel.y = 1;
+        wheel.wheel.preciseY = 1;
+        REQUIRE(SDL_PushEvent(&wheel) == 1);
+        CHECK(runtime.poll());
+        CHECK(runtime.input().wheel == 1);
+        answers += runtime.input().file.has_value();
+        std::this_thread::sleep_for(std::chrono::milliseconds{5});
+    }
+    REQUIRE(answers == 1);
+    CHECK(runtime.input().file->outcome == FileOutcome::cancelled);
+    CHECK(records.records().empty());
+    runtime.poll();
+    CHECK_FALSE(runtime.input().file);
+    CHECK_MESSAGE(runtime.open_file({}), "after its answer the next dialog may open");
+}
+
+TEST_CASE("closing the Runtime while its file dialog is open ends the dialog's program") {
+    const DialogDesktop desktop("trap '' TERM HUP\necho $$ > \"$here/started\"\nexec /bin/sleep 60\n");
+    long program = 0;
+    {
+        Runtime runtime("Kinetra file dialog test", 320, 240);
+        REQUIRE(runtime.open_file({}));
+        for (int frame = 0; frame < 3000 && program == 0; ++frame) {
+            CHECK(runtime.poll());
+            std::ifstream(desktop.folder / "started") >> program;
+            std::this_thread::sleep_for(std::chrono::milliseconds{5});
+        }
+        REQUIRE(program > 0);
+        CHECK(std::filesystem::exists("/proc/" + std::to_string(program)));
+    }
+    CHECK_FALSE(std::filesystem::exists("/proc/" + std::to_string(program)));
+}
+
+TEST_CASE("without a dialog open_file() refuses, and still names a wrong filter") {
+    DialogDesktop desktop("exit 1\n");
+    desktop.set("PATH", "");
+    Runtime runtime("Kinetra file dialog test", 320, 240);
+    CHECK_FALSE(runtime.can_open_file());
+    CHECK_FALSE(runtime.open_file({}));
+    CHECK_THROWS_AS(runtime.open_file({"", {{"", {}}}}), std::invalid_argument);
+}
+#endif
 
 namespace {
 void finger(Uint32 type, SDL_FingerID id, Vec2 position, Vec2 size) {
@@ -887,6 +1071,131 @@ TEST_CASE("the UI kit's widgets draw in their theme's roles") {
     CHECK(shows(ui::list_row(frame, rows, state, 1).corner + Vec2{190, 3}, c.band));
     CHECK(shows(ui::list_row(frame, rows, state, 2).corner + Vec2{190, 3}, c.button));
     CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("a list row of two lines draws each line where a list of one line draws it") {
+    Runtime runtime("Kinetra UI list lines", 320, 240);
+    REQUIRE(runtime.poll());
+    runtime.reader().read_back(true);
+    const Input input = SyntheticInput{}.next_frame();
+    const auto farthest = [](const std::vector<int> &a, const std::vector<int> &b) {
+        return std::transform_reduce(
+            a.begin(), a.end(), b.begin(), 0, [](int x, int y) { return std::max(x, y); },
+            [](int x, int y) { return std::abs(x - y); });
+    };
+    for (const auto font : {ui::FontStyle::ui, ui::FontStyle::pixel}) {
+        ui::Theme theme = ui::default_theme();
+        theme.font = font;
+        const float row = theme.metrics.row_height;
+        const float line = ui::text_height(theme, ui::TextRole::body) + theme.metrics.gap;
+        const ui::Rect rows{{20, 20}, {200, 2 * (row + line)}};
+        const auto shades = [&](const std::vector<std::string> &items, ui::Rect rect, std::size_t lines,
+                                float top) {
+            ui::ListState state{.selected = 9};
+            ui::FrameState frame_state;
+            runtime.begin({0, 0, 0, 1});
+            ui::Frame frame(input, theme, 1, frame_state, &runtime);
+            ui::list(frame, rect, items, state, "test.list", lines);
+            runtime.end();
+            const auto &pixels = runtime.reader().frame();
+            std::vector<int> marks;
+            for (int y = 3; y < int(row) - 3; ++y)
+                for (int x = 24; x < 200; ++x)
+                    marks.push_back(pixels.pixel(x, int(top) + y)[1]);
+            return marks;
+        };
+        const std::vector<std::string> pair{"BEST 12\nSEED 42\nCUT", "LAST"};
+        const auto single = [&](const std::string &text, float top) {
+            return shades({text, ""}, {{20, top}, {200, row}}, 1, top);
+        };
+        const float second = 20 + line, third = 20 + row + line;
+        REQUIRE(farthest(single("BEST 12", 20), single("", 20)) > 60);
+        CHECK(farthest(single("BEST 12", 20), single("SEED 42", 20)) > 60);
+        CHECK(farthest(shades({pair[0], "", ""}, rows, 2, 20), single("BEST 12", 20)) <= 8);
+        CHECK(farthest(shades({pair[0], "", ""}, rows, 2, second), single("SEED 42", second)) <= 8);
+        CHECK(farthest(shades({pair[0], "", ""}, rows, 2, third), single("", third)) <= 8);
+        CHECK(farthest(shades({"", pair[1], ""}, rows, 2, third), single("LAST", third)) <= 8);
+    }
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("a list row draws no more lines than asked, keeps empty lines and lights every line") {
+    Runtime runtime("Kinetra UI list line breaks", 320, 240);
+    REQUIRE(runtime.poll());
+    runtime.reader().read_back(true);
+    const Input input = SyntheticInput{}.next_frame();
+    for (const float scale : {1.f, 2.f}) {
+        CAPTURE(scale);
+        const ui::Theme theme = ui::default_theme();
+        const float row = theme.metrics.row_height * scale;
+        const float line = (ui::text_height(theme, ui::TextRole::body) + theme.metrics.gap) * scale;
+        const auto picture = [&](const std::string &item, std::size_t lines, std::size_t selected) {
+            const float height = row + static_cast<float>(std::max<std::size_t>(lines, 1) - 1) * line;
+            const std::vector<std::string> items{item, ""};
+            ui::ListState state{.selected = selected};
+            ui::FrameState frame_state;
+            runtime.begin({0, 0, 0, 1});
+            ui::Frame frame(input, theme, scale, frame_state, &runtime);
+            ui::list(frame, {{20, 20}, {280, height}}, items, state, "test.list", lines);
+            runtime.end();
+            const auto &pixels = runtime.reader().frame();
+            std::vector<int> greens;
+            for (int y = 20; y < 20 + int(height + line); ++y)
+                for (int x = 20; x < 300; ++x)
+                    greens.push_back(pixels.pixel(x, y)[1]);
+            return greens;
+        };
+        const auto brightest = [&](const std::vector<int> &greens, std::size_t index) {
+            const auto top = static_cast<std::ptrdiff_t>(static_cast<float>(index) * line + 3 * scale);
+            const auto end = static_cast<std::ptrdiff_t>(static_cast<float>(index) * line + row - 3 * scale);
+            return *std::max_element(greens.begin() + (top * 280 + 12), greens.begin() + (end * 280 - 12));
+        };
+
+        CHECK(picture("BEST", 1, 1) != picture("", 1, 1));
+        CHECK(picture("BEST\nSEED\nCUT", 2, 1) == picture("BEST\nSEED", 2, 1));
+        CHECK(picture("BEST\n", 2, 1) == picture("BEST", 2, 1));
+        CHECK(picture("BEST\nSEED\nCUT", 3, 1) != picture("BEST\nSEED", 3, 1));
+
+        const int blank = brightest(picture("", 3, 1), 0);
+        const auto gap = picture("BEST\n\nBEST", 3, 1);
+        CHECK(brightest(gap, 0) > blank + 60);
+        CHECK(brightest(gap, 1) == blank);
+        CHECK(brightest(gap, 2) > blank + 60);
+
+        const auto lit = picture("BEST\nBEST", 2, 0);
+        const auto plain = picture("BEST\nBEST", 2, 1);
+        CHECK(brightest(lit, 0) > brightest(plain, 0));
+        CHECK(brightest(lit, 1) > brightest(plain, 1));
+    }
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("a list of one line per row draws only an item's first line") {
+    Runtime runtime("Kinetra UI list first line", 320, 240);
+    REQUIRE(runtime.poll());
+    runtime.reader().read_back(true);
+    const Input input = SyntheticInput{}.next_frame();
+    const ui::Theme theme = ui::default_theme();
+    const auto picture = [&](const std::string &item, std::size_t lines) {
+        const std::vector<std::string> items{item};
+        ui::ListState state;
+        ui::FrameState frame_state;
+        runtime.begin({0, 0, 0, 1});
+        ui::Frame frame(input, theme, 1, frame_state, &runtime);
+        ui::list(frame, {{20, 20}, {280, 60}}, items, state, "test.list", lines);
+        runtime.end();
+        const auto &pixels = runtime.reader().frame();
+        std::vector<int> greens;
+        for (int y = 0; y < 120; ++y)
+            for (int x = 0; x < 320; ++x)
+                greens.push_back(pixels.pixel(x, y)[1]);
+        return greens;
+    };
+    for (const auto lines : std::vector<std::size_t>{0, 1}) {
+        CAPTURE(lines);
+        CHECK(picture("BEST", lines) != picture("", lines));
+        CHECK(picture("BEST\nSEED", lines) == picture("BEST", lines));
+    }
 }
 
 TEST_CASE("the UI kit's text field, card, legend, bar and tag draw in their theme's roles") {
@@ -1984,12 +2293,14 @@ TEST_CASE("the drawn top bar shows EXIT, and LAUNCHER on the configuration page"
     CHECK_MESSAGE(button(layout.exit_button), "EXIT beside it");
 }
 
-TEST_CASE("the error panel draws its title bar, red lines in order and a lit close button") {
+TEST_CASE("the error panel draws a card with an amber mark, its lines in order in the theme's text colour "
+          "and a lit close button") {
     LaunchMenu menu({{"ONE", "", {}, 0}, {"TWO", "", {}, 0}});
     Runtime runtime("Error panel", 640, 480);
     runtime.reader().read_back(true);
     const auto viewport = runtime.camera.viewport;
     const std::optional<Aabb> footer{};
+    const auto colors = ui::default_theme().colors;
     std::string error;
     for (std::size_t count = 20; error_panel::lines(error, viewport, footer).size() != 2; ++count)
         error = std::string(count, 'E') + " 12EE";
@@ -2011,14 +2322,21 @@ TEST_CASE("the error panel draws its title bar, red lines in order and a lit clo
     menu.update(pointer.move_to({1, 1}).next_frame(), viewport, error);
     menu.draw(runtime, error);
     menu.draw(runtime, error);
-    CHECK_MESSAGE(inked(runtime, line_box(0, lines[0]), hud::error_color) > 0, "the first line in red");
-    CHECK_MESSAGE(inked(runtime, past_second(0), hud::error_color) > 0, "the long line first");
-    CHECK_MESSAGE(inked(runtime, line_box(1, lines[1]), hud::error_color) > 0, "the second line below it");
-    CHECK_MESSAGE(inked(runtime, past_second(1), hud::error_color) == 0,
+    CHECK_MESSAGE(inked(runtime, line_box(0, lines[0]), colors.text) > 0,
+                  "the first line in the theme's text colour");
+    CHECK_MESSAGE(inked(runtime, past_second(0), colors.text) > 0, "the long line first");
+    CHECK_MESSAGE(inked(runtime, line_box(1, lines[1]), colors.text) > 0, "the second line below it");
+    CHECK_MESSAGE(inked(runtime, past_second(1), colors.text) == 0,
                   "the short second line ends where its text does");
+    const Aabb card{panel.min, panel.max};
+    CHECK_MESSAGE(inked(runtime, card, hud::error_color) == 0, "nothing in red");
     CHECK_MESSAGE(
-        presented(runtime, {(panel.min.x + panel.max.x) / 2, panel.min.y + 12}, overlay::title_color),
-        "the title bar");
+        inked(runtime, {panel.min + Vec2{200, 4}, panel.min + Vec2{400, 22}}, overlay::title_color, 3) == 0,
+        "no title bar");
+    CHECK_MESSAGE(inked(runtime, {panel.min + Vec2{8, 4}, panel.min + Vec2{28, 24}}, colors.warning) > 0,
+                  "the amber mark");
+    CHECK_MESSAGE(inked(runtime, {panel.min + Vec2{36, 0}, panel.min + Vec2{100, 24}}, colors.bright) > 0,
+                  "the title");
     CHECK_MESSAGE(presented(runtime, close.min + Vec2{1.5f, 1.5f}, overlay::button_color),
                   "the close button");
 
@@ -2027,6 +2345,111 @@ TEST_CASE("the error panel draws its title bar, red lines in order and a lit clo
     menu.draw(runtime, error);
     CHECK_MESSAGE(presented(runtime, close.min + Vec2{1.5f, 1.5f}, overlay::accent_color),
                   "the close button lights under the pointer");
+}
+
+TEST_CASE(
+    "a long error on a phone scrolls under a mark and title that stay, all in the colours of the set theme") {
+    Runtime runtime("Error card", 390, 640);
+    runtime.reader().read_back(true);
+    const auto viewport = runtime.camera.viewport;
+    auto theme = ui::default_theme();
+    Color &body_color = theme.colors.text;
+    body_color = {0, 1, 1};
+    theme.colors.warning = {1, 0, 1};
+    theme.colors.bright = {0, 1, 0};
+    runtime.set_theme(theme);
+    const auto &colors = theme.colors;
+    std::string wide, error;
+    std::vector<std::string> lines;
+    do {
+        wide += 'E';
+        error = wide;
+        for (int line = 0; line < 40; ++line)
+            error += " EE " + wide;
+        lines = error_panel::lines(error, viewport);
+    } while (lines[0] != wide || lines[1] != "EE");
+    REQUIRE(lines.size() > error_panel::visible_lines(error, viewport));
+    const auto panel = error_panel::bounds(error, viewport);
+    const float body = panel.min.y + 28;
+    const Aabb first_line{{panel.min.x + 60, body}, {panel.max.x - 8, body + hud::line_height}};
+    const Aabb mark{panel.min + Vec2{4, 2}, {panel.min.x + 32, body}};
+    const Aabb title{{mark.max.x, panel.min.y + 2}, {panel.max.x - 24, body}};
+    const auto draw = [&](double scrolled) {
+        for (int frame = 0; frame < 2; ++frame) {
+            runtime.begin({0, 0, 0, 1});
+            error_panel::draw(runtime, error, {1, 1}, {}, scrolled);
+            runtime.end();
+        }
+    };
+    draw(0);
+    CHECK(inked(runtime, first_line, colors.text) > 0);
+    const int amber = inked(runtime, mark, colors.warning);
+    const int bright = inked(runtime, title, colors.bright);
+    CHECK(amber > 0);
+    CHECK(bright > 0);
+    draw(1);
+    CHECK_MESSAGE(inked(runtime, first_line, colors.text) == 0, "the first line scrolled away");
+    CHECK(inked(runtime, mark, colors.warning) == amber);
+    CHECK(inked(runtime, title, colors.bright) == bright);
+}
+
+TEST_CASE("a drawn status strip fills a meter to its share and draws none for an item without one") {
+    Runtime runtime("Status meter", 640, 480);
+    runtime.reader().read_back(true);
+    const auto theme = ui::default_theme();
+    const float scale = 4;
+    const auto draw = [&](std::optional<double> share) {
+        const std::vector<ui::StatusRow> rows{{{"", "30 / 120", {}, share}}};
+        const auto layout = ui::status_strip_layout(theme, rows, {10, 400}, 600, scale);
+        for (int frame = 0; frame < 2; ++frame) {
+            runtime.begin({0, 0, 0, 1});
+            ui::draw_status_strip(runtime, theme, rows, layout, scale);
+            runtime.end();
+        }
+        return layout.rows[0][0];
+    };
+    const auto place = draw(0.25);
+    REQUIRE(place.meter.has_value());
+    const auto track = place.meter->track;
+    const auto at = [&](float share) { return Vec2{track.left() + share * track.size.x, track.center().y}; };
+    const auto accent = theme.colors.accent, border = theme.colors.border;
+    CHECK(presented(runtime, at(0.05f), accent));
+    CHECK(presented(runtime, at(0.2f), accent));
+    CHECK(presented(runtime, at(0.3f), border));
+    CHECK(presented(runtime, at(0.95f), border));
+    draw(-1);
+    CHECK_MESSAGE(presented(runtime, at(0.05f), border), "empty below zero");
+    draw(3);
+    CHECK_MESSAGE(presented(runtime, at(0.95f), accent), "full from one on");
+    CHECK_MESSAGE(!presented(runtime, {track.right() + 4, track.center().y}, accent), "never past its track");
+    CHECK_FALSE(draw({}).meter.has_value());
+    for (const float share : {0.05f, 0.5f, 0.95f}) {
+        CHECK_FALSE(presented(runtime, at(share), accent));
+        CHECK_FALSE(presented(runtime, at(share), border));
+    }
+}
+
+TEST_CASE("a message card's amber mark fades together with its card") {
+    Runtime runtime("Message mark", 640, 480);
+    runtime.reader().read_back(true);
+    const auto theme = ui::default_theme();
+    const auto layout = ui::message_card_layout(theme, {"Saved", "In the folder"}, {{0, 0}, {640, 480}}, 2);
+    const auto amber = theme.colors.warning;
+    const Aabb mark{layout.mark.corner, layout.mark.corner + layout.mark.size};
+    const auto draw = [&](float opacity) {
+        for (int frame = 0; frame < 2; ++frame) {
+            runtime.begin({0, 0, 0, 1});
+            ui::draw_message_card(runtime, theme, layout, 2, opacity);
+            runtime.end();
+        }
+    };
+    draw(1);
+    CHECK(inked(runtime, mark, amber, 8) > 0);
+    draw(0.5f);
+    CHECK_MESSAGE(inked(runtime, mark, amber, 8) == 0, "no full amber on a half faded card");
+    draw(0);
+    CHECK_MESSAGE(inked(runtime, mark, Color{0, 0, 0}, 0) == inked(runtime, mark, Color{0, 0, 0}, 255),
+                  "nothing left of the mark");
 }
 
 TEST_CASE("a HUD error puts its first line on the higher HUD line") {
@@ -2583,6 +3006,82 @@ TEST_CASE("an action row draws its button and its informing text inside the pane
     CHECK(glGetError() == GL_NO_ERROR);
 }
 
+TEST_CASE("a panel with many rows and both help sections open is drawn inside the window") {
+    for (const Vec2 size : {Vec2{1280, 800}, Vec2{932, 430}}) {
+        CAPTURE(size.x);
+        Runtime runtime("Kinetra tall settings", static_cast<int>(size.x), static_cast<int>(size.y));
+        runtime.reader().read_back(true);
+        REQUIRE(runtime.poll());
+        const Vec2 viewport = runtime.camera.viewport;
+        REQUIRE(viewport == size);
+        std::array<bool, 11> flags{};
+        std::vector<kinetra::SettingsRow> rows;
+        for (bool &flag : flags)
+            rows.emplace_back(ToggleRow{"FLAG", &flag});
+        rows.emplace_back(HelpSection{"SIM CONTROLS", std::vector<std::string>(5, "WASD  MOVE")});
+        rows.emplace_back(HelpSection{"DEBUG CONTROLS", std::vector<std::string>(8, "T  ONE TICK")});
+        SettingsOverlay overlay(std::move(rows));
+        SyntheticInput device;
+        REQUIRE(overlay.update(device.tap(Key::control).next_frame(), runtime.camera));
+        for (const std::size_t section : {flags.size(), flags.size() + 1})
+            overlay.update(device.move_to(overlay.row_point(viewport, section)).click().next_frame(),
+                           runtime.camera);
+        overlay.update(device.move_to({1, 1}).next_frame(), runtime.camera);
+        const Vec2 extent = overlay.half_extent() * 2;
+        REQUIRE(extent.y > 440);
+        runtime.begin({0, 0, 0, 1});
+        overlay.draw(runtime);
+        runtime.end();
+        const auto at = [&](float x, float y) { return overlay.screen_point(viewport, {x, y}); };
+        CHECK_MESSAGE(presented(runtime, at(100, 3), overlay::title_color), "title bar");
+        CHECK_MESSAGE(presented(runtime, at(100, extent.y - 3), overlay::panel_color), "the panel's foot");
+        CHECK_MESSAGE(presented(runtime, at(extent.x - 4, 100), overlay::panel_color), "the panel's side");
+        CHECK_MESSAGE(presented(runtime, at(extent.x + 6, 100), {0, 0, 0}), "nothing beside the panel");
+        for (const auto &[middle, half] :
+             {std::pair{SettingsOverlay::leave_x, 34.f}, std::pair{SettingsOverlay::resume_x, 26.f},
+              std::pair{SettingsOverlay::exit_x, 18.f}}) {
+            CAPTURE(middle);
+            CHECK_MESSAGE(
+                presented(runtime, at(middle - half, overlay.actions_y() + 3), overlay::button_color),
+                "a button of the bottom row");
+        }
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
+}
+
+TEST_CASE("the row under the pointer lights up in a panel taller than the window's fit, first and last") {
+    for (const Vec2 size : {Vec2{1280, 800}, Vec2{932, 430}}) {
+        CAPTURE(size.x);
+        Runtime runtime("Kinetra tall settings hover", static_cast<int>(size.x), static_cast<int>(size.y));
+        runtime.reader().read_back(true);
+        REQUIRE(runtime.poll());
+        const Vec2 viewport = runtime.camera.viewport;
+        REQUIRE(viewport == size);
+        std::array<bool, 24> flags{};
+        std::vector<kinetra::SettingsRow> rows;
+        for (bool &flag : flags)
+            rows.emplace_back(ToggleRow{"FLAG", &flag});
+        SettingsOverlay overlay(std::move(rows));
+        SyntheticInput device;
+        REQUIRE(overlay.update(device.tap(Key::control).next_frame(), runtime.camera));
+        REQUIRE(overlay.half_extent().y * 2 > 440);
+        for (const std::size_t hovered : {std::size_t{0}, std::size_t{12}, flags.size() - 1}) {
+            CAPTURE(hovered);
+            overlay.update(device.move_to(overlay.row_point(viewport, hovered, 150)).next_frame(),
+                           runtime.camera);
+            runtime.begin({0, 0, 0, 1});
+            overlay.draw(runtime);
+            runtime.end();
+            for (std::size_t row = 0; row < flags.size(); ++row) {
+                CAPTURE(row);
+                CHECK(presented(runtime, overlay.row_point(viewport, row, 180),
+                                row == hovered ? overlay::band_color : overlay::panel_color));
+            }
+        }
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
+}
+
 TEST_CASE("the toolbar leaves the help cell empty and ends at the DEBUG cell") {
     Runtime runtime("Kinetra toolbar", 640, 480);
     runtime.reader().read_back(true);
@@ -2716,11 +3215,6 @@ TEST_CASE("the FPS setting starts from the runtime's pacing and passes a change 
     CHECK_THROWS_AS(runtime.pacer().frame_limit(0), std::invalid_argument);
     CHECK_THROWS_AS(runtime.pacer().frame_limit(1001), std::invalid_argument);
     CHECK(runtime.pacer().refresh_interval() > 0);
-}
-
-TEST_CASE("a runtime reopens after destruction") {
-    Runtime reopened("Kinetra reopened", 160, 120);
-    CHECK(reopened.poll());
 }
 
 TEST_CASE("run_session honors the frame limit") {
@@ -3027,6 +3521,40 @@ TEST_CASE("a fresh start plays the UI sounds in the launcher menu, before any so
         SDL_setenv("SDL_AUDIODRIVER", "", 1);
 }
 
+namespace {
+constexpr float steady_level = 0.5f;
+constexpr SoundEffect steady_tone() {
+    return {{Tone{.attack = 0, .hold = max_sound_seconds, .release = 0, .volume = steady_level}}, 1};
+}
+bool disk_driver_writes_the_mix() {
+    SDL_version linked;
+    SDL_GetVersion(&linked);
+    return linked.major == 2 && linked.patch < 50;
+}
+float loudest_sample(const std::function<void(Audio &)> &play) {
+    const std::filesystem::path file =
+        std::filesystem::temp_directory_path() /
+        ("kinetra_runtime_audio_" +
+         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    SDL_setenv("SDL_AUDIODRIVER", "disk", 1);
+    SDL_setenv("SDL_DISKAUDIOFILE", file.string().c_str(), 1);
+    float loudest = 0;
+    for (Uint32 wait = 50; loudest == 0 && wait <= 6400; wait *= 2) {
+        {
+            Audio audio;
+            play(audio);
+            REQUIRE_MESSAGE(audio.available(), audio.error());
+            SDL_Delay(wait);
+        }
+        std::ifstream mixed(file, std::ios::binary);
+        for (float sample; mixed.read(reinterpret_cast<char *>(&sample), sizeof(sample));)
+            loudest = std::max(loudest, std::abs(sample));
+    }
+    std::filesystem::remove(file);
+    return loudest;
+}
+}
+
 TEST_CASE("an application's own cues play with UI sounds off, at the default volume and at another") {
     const char *const previous = SDL_getenv("SDL_AUDIODRIVER");
     const std::optional<std::string> before = previous ? std::optional<std::string>(previous) : std::nullopt;
@@ -3040,14 +3568,259 @@ TEST_CASE("an application's own cues play with UI sounds off, at the default vol
     SUBCASE("settings applied with sound on and UI sounds off") {
         Runtime runtime("Kinetra cue sound", 320, 240);
         runtime.audio().apply({.on = true, .volume = 0.5f, .ui = false});
-        CHECK(runtime.audio().settings().volume == 0.5f);
         runtime.audio().play(sounds::hit());
         CHECK_MESSAGE(runtime.audio().available(), "a game cue did not play with UI sounds off");
+    }
+    SUBCASE("the volume applied before the first cue reaches its sound") {
+        if (disk_driver_writes_the_mix())
+            CHECK(loudest_sample([](Audio &audio) {
+                      audio.apply({.on = true, .volume = 0.5f, .ui = false});
+                      audio.play(steady_tone());
+                  }) == doctest::Approx(0.5f * steady_level));
     }
     if (before)
         SDL_setenv("SDL_AUDIODRIVER", before->c_str(), 1);
     else
         SDL_setenv("SDL_AUDIODRIVER", "", 1);
+}
+
+TEST_CASE("run_launcher plays its attract scenes in turn over an untouched menu, until a key returns to it") {
+    Runtime runtime("Kinetra launcher", 320, 240);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.poll());
+    ui::Theme own = ui::default_theme();
+    own.colors.surface = {0.6f, 0.1f, 0.1f, 1};
+    ScriptedApplication application;
+    std::vector<std::string> shown;
+    std::vector<Vec2> viewports;
+    int destroyed = 0;
+    std::optional<ui::Theme> seen_theme;
+    const auto scene = [&](Camera2D &camera) -> std::unique_ptr<Session> {
+        viewports.push_back(camera.viewport);
+        auto session = std::make_unique<ScriptedSession>(SessionRequest::none, 0, true, &destroyed, nullptr);
+        session->on_render = [&](Runtime &target) {
+            seen_theme = target.theme();
+            shown.emplace_back(SDL_GetWindowTitle(SDL_GL_GetCurrentWindow()));
+            if (shown.size() == 6) {
+                SDL_Event event{};
+                event.type = SDL_KEYDOWN;
+                event.key.keysym.sym = SDLK_RETURN;
+                send(event);
+                event.type = SDL_KEYUP;
+                send(event);
+            }
+        };
+        return session;
+    };
+    LauncherBindings bindings;
+    bindings.attract = {.scenes = {{"FIRST", scene, own}, {"SECOND", scene, own}},
+                        .idle_seconds = 1e-9,
+                        .scene_seconds = 1e9};
+    CHECK(run_launcher(runtime, application.registrations(), std::nullopt, 10, bindings) == 10);
+    REQUIRE(shown.size() >= 6);
+    CHECK_MESSAGE(application.created == 0, "the key that stops the scene does not start a card");
+    CHECK_MESSAGE(viewports.size() == 2, "the menu's next quiet moment plays the next scene");
+    CHECK(viewports[0] == AttractLayout(runtime.camera.viewport).picture.size);
+    CHECK(destroyed == 2);
+    REQUIRE(seen_theme);
+    CHECK_MESSAGE(seen_theme->colors.surface.r == doctest::Approx(0.6f), "a scene draws in its lab's theme");
+    CHECK_MESSAGE(runtime.theme().colors.surface.r == doctest::Approx(ui::default_theme().colors.surface.r),
+                  "and the launcher keeps its own");
+    CHECK(shown.back() == "SCRIPTED SESSION");
+}
+
+TEST_CASE("an attract scene that throws while it draws makes way for the next, or for the menu") {
+    Runtime runtime("Kinetra launcher", 320, 240);
+    REQUIRE(runtime.poll());
+    const Vec2 viewport = runtime.camera.viewport;
+    ui::Theme own = ui::default_theme();
+    own.colors.surface = {0.6f, 0.1f, 0.1f, 1};
+    ScriptedApplication application;
+    for (const bool draws_into : {false, true})
+        for (const bool has_sound_scene : {false, true}) {
+            CAPTURE(draws_into);
+            CAPTURE(has_sound_scene);
+            int broken_draws = 0, sound_draws = 0;
+            const auto broken = [&](Camera2D &) -> std::unique_ptr<Session> {
+                auto session = std::make_unique<ScriptedSession>(SessionRequest::none, 0, true);
+                session->on_render = [&](Runtime &target) {
+                    ++broken_draws;
+                    target.begin({0.8f, 0, 0, 1});
+                    if (!draws_into)
+                        throw std::runtime_error("broken in a drawing");
+                    Camera2D inner = target.camera;
+                    target.draw_into({{0, 0}, {20, 20}}, inner, [] {});
+                };
+                return session;
+            };
+            const auto sound = [&](Camera2D &) -> std::unique_ptr<Session> {
+                auto session = std::make_unique<ScriptedSession>(SessionRequest::none, 0, true);
+                session->on_render = [&](Runtime &) { ++sound_draws; };
+                return session;
+            };
+            LauncherBindings bindings;
+            bindings.attract = {
+                .scenes = {{"BROKEN", broken, own}}, .idle_seconds = 1e-9, .scene_seconds = 1e9};
+            if (has_sound_scene)
+                bindings.attract.scenes.push_back({"SOUND", sound, own});
+            int frames = 0;
+            CHECK_NOTHROW(frames =
+                              run_launcher(runtime, application.registrations(), std::nullopt, 12, bindings));
+            CHECK(frames == 12);
+            if (has_sound_scene) {
+                CHECK(broken_draws == 1);
+                CHECK(sound_draws >= 8);
+            } else {
+                CHECK_MESSAGE(broken_draws >= 2, "the menu tries again after its next wait");
+                CHECK_MESSAGE(broken_draws <= 6, "the menu shows between two tries");
+            }
+            CHECK(runtime.camera.viewport == viewport);
+            CHECK(runtime.theme().colors.surface.r == doctest::Approx(ui::default_theme().colors.surface.r));
+            CHECK(glGetError() == GL_NO_ERROR);
+        }
+    CHECK(application.created == 0);
+}
+
+TEST_CASE("Escape stops an attract scene and leaves the launcher open") {
+    Runtime runtime("Kinetra launcher", 160, 120);
+    REQUIRE(runtime.poll());
+    ScriptedApplication application;
+    int scenes = 0, destroyed = 0;
+    const auto scene = [&](Camera2D &) -> std::unique_ptr<Session> {
+        auto session = std::make_unique<ScriptedSession>(SessionRequest::none, 0, true, &destroyed);
+        if (++scenes == 1)
+            session->on_render = [](Runtime &) { tap(SDLK_ESCAPE); };
+        return session;
+    };
+    LauncherBindings bindings;
+    REQUIRE(bindings.escape_closes_menu);
+    bindings.attract = {.scenes = {{"SCENE", scene}}, .idle_seconds = 1e-9, .scene_seconds = 1e9};
+    CHECK(run_launcher(runtime, application.registrations(), std::nullopt, 8, bindings) == 8);
+    CHECK_MESSAGE(scenes == 2, "Escape ended the first scene, and the quiet menu started the next");
+    CHECK(destroyed == 2);
+}
+
+TEST_CASE("a click on a card's place under an attract scene does not start the card") {
+    Runtime runtime("Kinetra launcher", 320, 240);
+    REQUIRE(runtime.poll());
+    ScriptedApplication application;
+    const Vec2 card =
+        LaunchMenu({{"SCRIPTED", "TEST", {}, 0}}).layout(runtime.camera.viewport).card(0).center();
+    SDL_WarpMouseInWindow(SDL_GL_GetCurrentWindow(), static_cast<int>(card.x), static_cast<int>(card.y));
+    int scenes = 0, destroyed = 0;
+    const auto scene = [&](Camera2D &) -> std::unique_ptr<Session> {
+        auto session = std::make_unique<ScriptedSession>(SessionRequest::none, 0, true, &destroyed);
+        if (++scenes == 1)
+            session->on_render = [](Runtime &) {
+                for (const Uint32 type : {SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP}) {
+                    SDL_Event event{};
+                    event.type = type;
+                    event.button.button = SDL_BUTTON_LEFT;
+                    send(event);
+                }
+            };
+        return session;
+    };
+    LauncherBindings bindings;
+    bindings.attract = {.scenes = {{"SCENE", scene}}, .idle_seconds = 1e-9, .scene_seconds = 1e9};
+    CHECK(run_launcher(runtime, application.registrations(), std::nullopt, 8, bindings) == 8);
+    CHECK_MESSAGE(scenes == 2, "the click ended the first scene");
+    CHECK(application.created == 0);
+}
+
+TEST_CASE("attract scenes never play over a running application, only once it is back in the menu") {
+    Runtime runtime("Kinetra launcher", 160, 120);
+    REQUIRE(runtime.poll());
+    ScriptedApplication application;
+    int scenes = 0;
+    const auto scene = [&](Camera2D &) -> std::unique_ptr<Session> {
+        ++scenes;
+        return std::make_unique<ScriptedSession>(SessionRequest::none, 0, true);
+    };
+    LauncherBindings bindings;
+    bindings.attract = {.scenes = {{"SCENE", scene}}, .idle_seconds = 1e-9, .scene_seconds = 1e9};
+    CHECK(run_launcher(runtime, application.registrations(), LaunchSelection{}, 6, bindings) == 6);
+    CHECK(application.renders == 6);
+    CHECK(scenes == 0);
+    application.request = SessionRequest::menu;
+    application.request_at = 3;
+    CHECK(run_launcher(runtime, application.registrations(), LaunchSelection{}, 8, bindings) == 8);
+    CHECK(scenes == 1);
+}
+
+TEST_CASE("the menu comes back from an attract scene on the page and the card it was left on") {
+    struct Watched final : Session {
+        std::function<void()> ended;
+        explicit Watched(std::function<void()> end) : ended(std::move(end)) {}
+        ~Watched() override { ended(); }
+        void advance(double, const Input &, Camera2D &) override {}
+        void render(Runtime &target) override {
+            tap(SDLK_F5);
+            target.begin();
+            target.end();
+        }
+        std::string title() override { return "WATCHED"; }
+    };
+    Runtime runtime("Kinetra launcher", 320, 240);
+    REQUIRE(runtime.poll());
+    ScriptedApplication application;
+    application.configurations = {"SMALL", "LARGE"};
+    int scenes = 0;
+    const auto scene = [&](Camera2D &) -> std::unique_ptr<Session> {
+        const SDL_Keycode next = ++scenes == 1 ? SDLK_RIGHT : SDLK_RETURN;
+        return std::make_unique<Watched>([next] { tap(next); });
+    };
+    LauncherBindings bindings;
+    bindings.attract = {.scenes = {{"SCENE", scene}}, .idle_seconds = 1e-9, .scene_seconds = 1e9};
+    tap(SDLK_RETURN);
+    CHECK(run_launcher(runtime, application.registrations(), std::nullopt, 10, bindings) == 10);
+    CHECK_MESSAGE(scenes == 2, "a scene played over the page, and one after another card was chosen");
+    CHECK_MESSAGE(application.started == std::vector<std::size_t>{1},
+                  "Enter starts the configuration chosen between the scenes");
+}
+
+TEST_CASE("an attract scene fills the window above a bar with its caption") {
+    Runtime runtime("Kinetra launcher", 640, 480);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.poll());
+    static constexpr Color painted{0.1f, 0.7f, 0.2f, 1};
+    struct Painted final : Session {
+        void advance(double, const Input &, Camera2D &) override {}
+        void render(Runtime &target) override {
+            target.begin(painted);
+            target.end();
+        }
+        std::string title() override { return "PAINTED"; }
+    };
+    const auto draw = [&](std::string caption) {
+        AttractMode attract(
+            {.scenes = {{std::move(caption), [](Camera2D &) { return std::make_unique<Painted>(); }}},
+             .idle_seconds = 1});
+        const Vec2 viewport = runtime.camera.viewport;
+        attract.step(0, {}, viewport);
+        REQUIRE(attract.step(1, {}, viewport) == AttractStep::started);
+        attract.draw(runtime);
+    };
+    const AttractLayout layout(runtime.camera.viewport);
+    const auto bar = runtime.theme().colors.title_bar;
+    const auto ink = [&] {
+        int count = 0;
+        for (float x = layout.bar.left() + 1; x < layout.bar.right() - 1; ++x)
+            count += !presented(runtime, {x, std::round(layout.bar.center().y)}, bar);
+        return count;
+    };
+    draw("");
+    CHECK(presented(runtime, {2, 2}, painted));
+    CHECK(presented(runtime, {layout.picture.right() - 2, layout.picture.bottom() - 2}, painted));
+    CHECK(presented(runtime, {2, layout.bar.top() + 2}, bar));
+    CHECK(ink() == 0);
+    draw("PAINTED - PRESS ANY KEY OR TAP");
+    CHECK(ink() > 0);
+    CHECK_MESSAGE(presented(runtime, {2, layout.bar.top() + 2}, bar), "the caption is centered in the bar");
+    draw(std::string(400, 'M'));
+    CHECK_MESSAGE(presented(runtime, {1, std::round(layout.bar.center().y)}, bar),
+                  "a caption too long for the window shrinks to fit it");
+    CHECK(glGetError() == GL_NO_ERROR);
 }
 
 TEST_CASE("run_launcher titles the window after the menu or the running session from the first frame") {
@@ -3138,9 +3911,14 @@ TEST_CASE("audio opens on the first play(), and stays silent without a device or
         CHECK(runtime.audio().available());
         CHECK(runtime.audio().error().empty());
         CHECK(SDL_WasInit(SDL_INIT_AUDIO) != 0);
-        runtime.audio().apply({.on = true, .volume = 0.8f});
-        runtime.audio().play(sounds::death(), 0.5f);
-        CHECK(runtime.audio().settings().volume == 0.8f);
+    }
+    SUBCASE("a volume applied to an open device reaches the sound it plays") {
+        if (disk_driver_writes_the_mix())
+            CHECK(loudest_sample([](Audio &audio) {
+                      audio.play(steady_tone(), 0);
+                      audio.apply({.on = true, .volume = 0.8f});
+                      audio.play(steady_tone());
+                  }) == doctest::Approx(0.8f * steady_level));
     }
     SUBCASE("an unknown driver leaves the runtime silent, without throwing or trying again") {
         SDL_setenv("SDL_AUDIODRIVER", "kinetra-no-such-driver", 1);
@@ -3628,6 +4406,48 @@ TEST_CASE("the launcher fades a started application in from its background, and 
     }
 }
 
+TEST_CASE("an application started from a menu at rest fades in, and calm mode shows it at once") {
+    for (const bool calm : {false, true}) {
+        CAPTURE(calm);
+        Runtime runtime("Kinetra launcher", 160, 120);
+        ScriptedApplication application;
+        std::vector<float> opacity;
+        application.on_render = [&](Runtime &drawing) { opacity.push_back(drawing.renderer().opacity()); };
+        LauncherBindings bindings;
+        bindings.accessibility = std::make_shared<const Accessibility>(Accessibility{.calm = calm});
+        press(SDLK_RETURN);
+        CHECK(run_launcher(runtime, application.registrations(), std::nullopt, 1, bindings) == 1);
+        REQUIRE_MESSAGE(application.created == 1, "Enter did not start the application from the menu");
+        CHECK(opacity == std::vector<float>{calm ? 1.f : 0.f});
+    }
+}
+
+TEST_CASE("the menu fades in when an application returns to it, and calm mode shows it at once") {
+    const auto drawn_pixels = [](bool calm, int frames) {
+        Runtime runtime("Kinetra launcher", 640, 400);
+        runtime.reader().read_back(true);
+        ScriptedApplication application;
+        application.request = SessionRequest::menu;
+        application.request_at = 1;
+        application.on_request = [] { SDL_Delay(int(screen_fade_seconds * 1000) + 20); };
+        LauncherBindings bindings;
+        bindings.accessibility = std::make_shared<const Accessibility>(Accessibility{.calm = calm});
+        REQUIRE(run_launcher(runtime, application.registrations(), LaunchSelection{}, frames, bindings) ==
+                frames);
+        REQUIRE_MESSAGE(application.destroyed == 1, "the application did not return to the menu");
+        const FramePixels &frame = runtime.reader().frame();
+        const auto background = frame.pixel(0, 0);
+        int drawn = 0;
+        for (int y = 0; y < frame.height; ++y)
+            for (int x = 0; x < frame.width; ++x)
+                drawn += frame.pixel(x, y) != background;
+        return drawn;
+    };
+    CHECK_MESSAGE(drawn_pixels(false, 1) == 0, "the frame of the switch shows only the background");
+    CHECK_MESSAGE(drawn_pixels(false, 2) > 0, "the menu is there after the fade's time");
+    CHECK_MESSAGE(drawn_pixels(true, 1) > 0, "calm mode shows the menu at once");
+}
+
 TEST_CASE("a full field of 4,096 particles updates and draws, and reports what that costs") {
     Runtime runtime("Particle cost", 640, 400);
     REQUIRE(runtime.poll());
@@ -3656,7 +4476,22 @@ TEST_CASE("a full field of 4,096 particles updates and draws, and reports what t
     MESSAGE("4096 particles: advance + draw calls best "
             << best * 1000 << " ms, average " << cpu.average() * 1000 << " ms; whole frame average "
             << frames.average() * 1000 << " ms over " << frames.size() << " frames");
-    CHECK(field.size() == max_particle_capacity);
+    runtime.reader().read_back(true);
+    runtime.camera.pixels_per_unit = 3 / burst.size;
+    runtime.begin({0, 0, 0, 1});
+    draw_particles(runtime.renderer(), field);
+    runtime.end();
+    const ui::Rect screen{{1, 1}, runtime.camera.viewport - Vec2{2, 2}};
+    int seen = 0, missing = 0;
+    for (const Particle &particle : field.particles()) {
+        const Vec2 point = runtime.camera.world_to_screen(particle.position);
+        if (!screen.contains(point))
+            continue;
+        ++seen;
+        missing += red_at(runtime, point) < 100;
+    }
+    CHECK(seen > int(max_particle_capacity) / 2);
+    CHECK_MESSAGE(missing == 0, missing, " of ", seen, " particles on the screen are not drawn");
 }
 
 TEST_CASE("the launcher takes calm mode on the frame after it changes during a run") {
@@ -3794,4 +4629,689 @@ TEST_CASE("a live preview slides up with its card overlay as it fades in, also a
         CHECK(slots[1].corner.y == doctest::Approx(settled.corner.y));
         CHECK(slots[1].size.y == doctest::Approx(settled.size.y));
     }
+}
+
+TEST_CASE("draw_inspector paints where explain_inspector puts its cards") {
+    const InspectorView view;
+    const InspectorSnapshot snapshot{"AGENT", {{"MOTION", {{"SPEED", "1.5"}, {"GOAL", "2, 3"}}}}, true};
+    FrameTimes times;
+    for (int i = 0; i < 300; ++i)
+        times.record(1.0 / 60);
+    struct Edges {
+        int left, top, right, bottom;
+    };
+    constexpr int darker_than_shadow = 128;
+    const auto check = [&](Vec2 window, bool menu_open, const InspectorSnapshot *selected, bool frame_times,
+                           std::size_t parts) {
+        CAPTURE(window.x);
+        CAPTURE(menu_open);
+        CAPTURE(frame_times);
+        Runtime runtime("Kinetra explained inspector", int(window.x), int(window.y));
+        REQUIRE(runtime.poll());
+        runtime.reader().read_back(true);
+        DebugMenu menu;
+        menu.visible = menu_open;
+        menu.screen_origin = {8, 8};
+        const Vec2 viewport = runtime.camera.viewport;
+
+        runtime.begin({1, 1, 1, 1});
+        draw_inspector(runtime, menu, &view, selected, frame_times ? &times : nullptr, 30);
+        runtime.end();
+        const auto &pixels = runtime.reader().frame();
+        const Vec2 density{float(pixels.width) / viewport.x, float(pixels.height) / viewport.y};
+
+        SyntheticInput device;
+        const Input input = device.next_frame();
+        const auto theme = ui::default_theme();
+        ui::FrameState state;
+        ui::Frame frame(input, theme, 1, state);
+        explain_inspector(frame, menu, viewport, &view, selected, frame_times, 30,
+                          {.panel = "panel", .close = "close", .lock = "lock"}, "frame_times");
+        std::vector<ui::Rect> places;
+        for (const auto &entry : frame.explained().entries())
+            if (entry.card == "panel" || entry.card == "frame_times")
+                places.push_back(entry.rect);
+        REQUIRE(places.size() == parts);
+
+        std::vector<Edges> painted(places.size(), {pixels.width, pixels.height, -1, -1});
+        int outside = 0;
+        for (int y = 0; y < pixels.height; ++y)
+            for (int x = 0; x < pixels.width; ++x) {
+                const auto color = pixels.pixel(x, y);
+                const bool backdrop = std::max({color[0], color[1], color[2]}) < darker_than_shadow;
+                if (!backdrop)
+                    continue;
+                const Vec2 at{(float(x) + 0.5f) / density.x, (float(y) + 0.5f) / density.y};
+                bool found = false;
+                for (std::size_t i = 0; i < places.size(); ++i)
+                    if (ui::inset(places[i], -1).contains(at)) {
+                        found = true;
+                        auto &edges = painted[i];
+                        edges = {std::min(edges.left, x), std::min(edges.top, y),
+                                 std::max(edges.right, x + 1), std::max(edges.bottom, y + 1)};
+                    }
+                outside += !found;
+            }
+        CHECK_MESSAGE(outside == 0, "a backdrop is drawn outside the explained places");
+        for (std::size_t i = 0; i < places.size(); ++i) {
+            CAPTURE(i);
+            CHECK(std::abs(float(painted[i].left) - places[i].left() * density.x) <= density.x);
+            CHECK(std::abs(float(painted[i].top) - places[i].top() * density.y) <= density.y);
+            CHECK(std::abs(float(painted[i].right) - places[i].right() * density.x) <= density.x);
+            CHECK(std::abs(float(painted[i].bottom) - places[i].bottom() * density.y) <= density.y);
+        }
+    };
+    check({640, 480}, false, &snapshot, true, 2);
+    check({640, 480}, false, &snapshot, false, 1);
+    check({640, 480}, false, nullptr, true, 1);
+    check({400, 480}, true, nullptr, true, 1);
+}
+
+namespace {
+struct EllipseStage {
+    Runtime runtime{"Kinetra ellipses", 320, 240};
+    Renderer &renderer = runtime.renderer();
+
+    EllipseStage() { runtime.reader().read_back(true); }
+
+    float unit() const { return 1 / runtime.camera.pixels_per_unit; }
+    const std::vector<std::uint8_t> &picture(const std::function<void()> &draw) {
+        runtime.begin({0, 0, 0});
+        draw();
+        runtime.end();
+        return runtime.reader().frame().rgba;
+    }
+};
+
+struct ExactEllipse {
+    Vec2 center, radii;
+    float angle{};
+    float half_width{-1};
+
+    Vec2 local(Vec2 point) const {
+        const Vec2 turned_back = rotated(point - center, -angle);
+        return {std::abs(turned_back.x), std::abs(turned_back.y)};
+    }
+    float distance(Vec2 point) const {
+        const Vec2 place = local(point);
+        const auto edge = [&](float direction) {
+            const Vec2 around = rotated({1, 0}, direction);
+            return Vec2{radii.x * around.x, radii.y * around.y};
+        };
+        float low = 0, high = 1.5707964f;
+        for (int i = 0; i < 16; ++i) {
+            const float middle = (low + high) / 2;
+            const Vec2 at = edge(middle), ahead = edge(middle + 1.5707964f);
+            (dot(place - at, ahead) > 0 ? low : high) = middle;
+        }
+        return length(place - edge(low));
+    }
+    bool contains(Vec2 point) const {
+        if (half_width >= 0)
+            return distance(point) <= half_width;
+        const Vec2 place = local(point);
+        const Vec2 part{place.x / radii.x, place.y / radii.y};
+        return dot(part, part) <= 1;
+    }
+    float coverage(const Camera2D &camera, int x, int y) const {
+        const auto within = [&](float right, float down) {
+            return contains(camera.screen_to_world({float(x) + right, float(y) + down}));
+        };
+        const float unit = 1 / camera.pixels_per_unit;
+        const Vec2 middle = camera.screen_to_world({float(x) + 0.5f, float(y) + 0.5f}), place = local(middle);
+        const float reach = std::max(half_width, 0.f) + unit;
+        if (place.x > radii.x + reach || place.y > radii.y + reach)
+            return 0;
+        if (std::abs(distance(middle) - std::max(half_width, 0.f)) > unit)
+            return contains(middle) ? 1.f : 0.f;
+        constexpr int samples = 8;
+        int covered = 0;
+        for (int row = 0; row < samples; ++row)
+            for (int column = 0; column < samples; ++column)
+                covered +=
+                    within((float(column) + 0.5f) / float(samples), (float(row) + 0.5f) / float(samples));
+        return float(covered) / float(samples * samples);
+    }
+};
+
+struct Difference {
+    float largest{}, mean{};
+    int edge_pixels{};
+};
+
+Difference difference(const EllipseStage &stage, const ExactEllipse &shape) {
+    const FramePixels &frame = stage.runtime.reader().frame();
+    Difference result;
+    for (int y = 0; y < frame.height; ++y)
+        for (int x = 0; x < frame.width; ++x) {
+            const float wanted = shape.coverage(stage.runtime.camera, x, y);
+            const float drawn = float(frame.pixel(x, y)[1]) / 255;
+            const float off = std::abs(drawn - wanted);
+            result.largest = std::max(result.largest, off);
+            if ((wanted > 0 && wanted < 1) || off > 0.01f) {
+                ++result.edge_pixels;
+                result.mean += off;
+            }
+        }
+    result.mean /= float(std::max(result.edge_pixels, 1));
+    return result;
+}
+
+int largest_step(const std::vector<std::uint8_t> &before, const std::vector<std::uint8_t> &after) {
+    int largest = 0;
+    for (std::size_t i = 0; i < before.size(); ++i)
+        largest = std::max(largest, std::abs(int(before[i]) - int(after[i])));
+    return largest;
+}
+
+int brightest(const std::vector<std::uint8_t> &rgba) {
+    int level = 0;
+    for (std::size_t i = 0; i < rgba.size(); i += 4)
+        level = std::max(level, int(rgba[i + 1]));
+    return level;
+}
+
+float ink(const std::vector<std::uint8_t> &rgba) {
+    float sum = 0;
+    for (std::size_t i = 0; i < rgba.size(); i += 4)
+        sum += float(rgba[i + 1]) / 255;
+    return sum;
+}
+}
+
+TEST_CASE("an ellipse with equal radii has the pixels of the circle at any angle") {
+    EllipseStage stage;
+    const Vec2 center = Vec2{3.3f, -7.8f} * stage.unit();
+    const Color veil{0.9f, 0.7f, 0.2f, 0.6f};
+    for (const float pixels : {0.f, 0.2f, 0.5f, 0.9f, 3.f, 17.4f, 80.f, 700.f}) {
+        const float radius = pixels * stage.unit();
+        const auto circle = stage.picture([&] {
+            const ScopedOpacity fade(stage.renderer, 0.8f);
+            stage.renderer.circle(center, radius, veil);
+        });
+        for (const float angle : {0.f, 0.4f, -2.7f, 90.f}) {
+            CAPTURE(pixels);
+            CAPTURE(angle);
+            CHECK(stage.picture([&] {
+                const ScopedOpacity fade(stage.renderer, 0.8f);
+                stage.renderer.ellipse(center, {radius, radius}, angle, veil);
+            }) == circle);
+        }
+        const auto nearly = stage.picture([&] {
+            const ScopedOpacity fade(stage.renderer, 0.8f);
+            stage.renderer.ellipse(center, {radius, radius * 0.9999f}, 0.4f, veil);
+        });
+        CHECK_MESSAGE(largest_step(circle, nearly) <= 60, "a disc jumps as it starts to turn over");
+    }
+}
+
+TEST_CASE("a squeezed and turned ellipse covers each pixel as far as the exact shape does") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    for (const Vec2 pixels : {Vec2{100, 40}, Vec2{40, 100}, Vec2{60, 55}, Vec2{90, 6}, Vec2{3, 70},
+                              Vec2{110, 1.5f}, Vec2{6, 3}, Vec2{2.5f, 1.2f}})
+        for (const float angle : {0.f, 0.6f, -2.1f}) {
+            CAPTURE(pixels.x);
+            CAPTURE(pixels.y);
+            CAPTURE(angle);
+            const ExactEllipse shape{Vec2{4.3f, -2.6f} * unit, pixels * unit, angle};
+            stage.picture([&] { stage.renderer.ellipse(shape.center, shape.radii, shape.angle, {1, 1, 1}); });
+            const Difference off = difference(stage, shape);
+            CHECK(off.edge_pixels > 8);
+            CHECK(off.largest < 0.4f);
+            CHECK(off.mean < 0.15f);
+        }
+}
+
+TEST_CASE("the edge of a large ellipse stays smooth where it bends most and where it is flat") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    const Vec2 radii = Vec2{2400, 700} * unit;
+    for (const Vec2 edge : {Vec2{1, 0}, Vec2{0, 1}, Vec2{-0.6f, 0.8f}}) {
+        CAPTURE(edge.x);
+        const float angle = 0.3f;
+        const ExactEllipse shape{rotated({-edge.x * radii.x, -edge.y * radii.y}, angle), radii, angle};
+        stage.picture([&] { stage.renderer.ellipse(shape.center, shape.radii, angle, {1, 1, 1}); });
+        const Difference off = difference(stage, shape);
+        CHECK(off.edge_pixels > 100);
+        CHECK(off.largest < 0.4f);
+    }
+}
+
+TEST_CASE("a disc that turns over goes through a line of a pixel without a jump") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    for (const float radius : {5.f, 60.f})
+        for (const float angle : {0.f, 0.5f})
+            for (const Vec2 at : {Vec2{0, 0}, Vec2{0.5f, 0.5f}, Vec2{0.3f, 0.8f}}) {
+                CAPTURE(radius);
+                CAPTURE(angle);
+                CAPTURE(at.x);
+                const auto drawn = [&](float width) {
+                    return stage.picture([&] {
+                        stage.renderer.ellipse(at * unit, Vec2{width, radius} * unit, angle, {1, 1, 1});
+                    });
+                };
+                auto before = drawn(0);
+                const float line = ink(before);
+                CHECK(line > 1.5f * radius);
+                CHECK(line < 2.2f * radius);
+                int largest = 0;
+                for (int step = 1; step <= 40; ++step) {
+                    const auto after = drawn(0.1f * float(step));
+                    largest = std::max(largest, largest_step(before, after));
+                    before = after;
+                }
+                CHECK(largest <= 30);
+            }
+}
+
+TEST_CASE("an outline that closes over a thinning ellipse does so without a jump") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    for (const float width : {0.f, 1.f, 5.f})
+        for (const float angle : {0.f, 0.5f}) {
+            CAPTURE(width);
+            CAPTURE(angle);
+            const auto drawn = [&](float thickness) {
+                return stage.picture([&] {
+                    stage.renderer.ellipse_outline(Vec2{0.5f, 0.5f} * unit, Vec2{thickness, 60} * unit, angle,
+                                                   width * unit, {1, 1, 1});
+                });
+            };
+            auto before = drawn(0);
+            CHECK(brightest(before) > 200);
+            int largest = 0;
+            for (int step = 1; step <= 50; ++step) {
+                const auto after = drawn(0.1f * float(step));
+                largest = std::max(largest, largest_step(before, after));
+                before = after;
+            }
+            CHECK(largest <= 60);
+        }
+}
+
+TEST_CASE("a translucent ellipse or outline covers no pixel twice and leaves no gap") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    const Color veil{1, 1, 1, 0.5f};
+    for (const Vec2 pixels : {Vec2{100, 60}, Vec2{100, 8}, Vec2{100, 0.7f}, Vec2{100, 0.2f}, Vec2{100, 0},
+                              Vec2{9, 90}, Vec2{0.6f, 0.4f}, Vec2{4, 2}})
+        for (const float angle : {0.f, 0.3f, 1.2f, 4.4f}) {
+            CAPTURE(pixels.x);
+            CAPTURE(pixels.y);
+            CAPTURE(angle);
+            const Vec2 center = Vec2{0.5f, 0.5f} * unit, radii = pixels * unit;
+            const auto filled = stage.picture([&] { stage.renderer.ellipse(center, radii, angle, veil); });
+            CHECK(brightest(filled) <= 128);
+            const ExactEllipse inner{center, (pixels - Vec2{1.5f, 1.5f}) * unit, angle};
+            if (pixels.x > 2 && pixels.y > 2) {
+                int uneven = 0;
+                for (int y = 0; y < 240; ++y)
+                    for (int x = 0; x < 320; ++x)
+                        uneven += inner.contains(stage.runtime.camera.screen_to_world(
+                                      {float(x) + 0.5f, float(y) + 0.5f})) &&
+                                  stage.runtime.reader().frame().pixel(x, y)[1] < 126;
+                CHECK(uneven == 0);
+            }
+            for (const float width : {0.f, 0.5f, 3.f, 16.f, 40.f}) {
+                CAPTURE(width);
+                CHECK(brightest(stage.picture([&] {
+                          stage.renderer.ellipse_outline(center, radii, angle, width * unit, veil);
+                      })) <= 128);
+            }
+        }
+}
+
+TEST_CASE("a translucent outline of a circle covers no pixel twice where its hole closes") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    for (int radius = 2; radius <= 110; ++radius)
+        for (const int beyond : {-1, 0, 1}) {
+            CAPTURE(radius);
+            CAPTURE(beyond);
+            CHECK(brightest(stage.picture([&] {
+                      stage.renderer.ellipse_outline({}, Vec2{float(radius), float(radius)} * unit, 0,
+                                                     float(2 * radius + beyond) * unit, {1, 1, 1, 0.5f});
+                  })) <= 128);
+        }
+}
+
+TEST_CASE("an ellipse outline is centered on the edge and fills an ellipse thinner than itself") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    struct Case {
+        Vec2 radii;
+        float width;
+    };
+    for (const Case &drawn :
+         {Case{{90, 50}, 6}, Case{{40, 95}, 12}, Case{{100, 12}, 3}, Case{{100, 12}, 16}, Case{{100, 9}, 18},
+          Case{{80, 5}, 30}, Case{{90, 1}, 20}, Case{{70, 70}, 9}, Case{{4, 2}, 30}})
+        for (const float angle : {0.f, 0.7f}) {
+            CAPTURE(drawn.radii.x);
+            CAPTURE(drawn.radii.y);
+            CAPTURE(drawn.width);
+            CAPTURE(angle);
+            const ExactEllipse shape{Vec2{1.3f, 0.6f} * unit, drawn.radii * unit, angle,
+                                     drawn.width / 2 * unit};
+            stage.picture([&] {
+                stage.renderer.ellipse_outline(shape.center, shape.radii, angle, drawn.width * unit,
+                                               {1, 1, 1});
+            });
+            const Difference off = difference(stage, shape);
+            CHECK(off.edge_pixels > 8);
+            CHECK(off.largest < 0.4f);
+            CHECK(off.mean < 0.15f);
+        }
+    const auto point =
+        stage.picture([&] { stage.renderer.ellipse_outline({}, {}, 1, 20 * unit, {1, 1, 1}); });
+    CHECK(point == stage.picture([&] { stage.renderer.circle({}, 10 * unit, {1, 1, 1}); }));
+    const auto level = stage.picture([&] { stage.renderer.ellipse_outline({}, {2, 2}, 0, 0.2f, {1, 1, 1}); });
+    CHECK(level == stage.picture([&] { stage.renderer.ellipse_outline({}, {2, 2}, 1.1f, 0.2f, {1, 1, 1}); }));
+}
+
+TEST_CASE("an ellipse refuses negative and endless values and draws nothing of them") {
+    EllipseStage stage;
+    constexpr float endless = std::numeric_limits<float>::infinity();
+    constexpr float undefined = std::numeric_limits<float>::quiet_NaN();
+    const auto empty = stage.picture([] {});
+    CHECK(empty == stage.picture([&] {
+        for (const float bad : {-0.1f, endless, undefined}) {
+            CHECK_THROWS_AS(stage.renderer.ellipse({}, {bad, 1}, 0, {1, 1, 1}), std::invalid_argument);
+            CHECK_THROWS_AS(stage.renderer.ellipse({}, {1, bad}, 0, {1, 1, 1}), std::invalid_argument);
+            CHECK_THROWS_AS(stage.renderer.ellipse({}, {bad, bad}, 0, {1, 1, 1}), std::invalid_argument);
+            CHECK_THROWS_AS(stage.renderer.ellipse_outline({}, {bad, 1}, 0, 1, {1, 1, 1}),
+                            std::invalid_argument);
+            CHECK_THROWS_AS(stage.renderer.ellipse_outline({}, {2, 1}, 0, bad, {1, 1, 1}),
+                            std::invalid_argument);
+        }
+        for (const float bad : {endless, undefined}) {
+            CHECK_THROWS_AS(stage.renderer.ellipse({bad, 0}, {2, 1}, 0, {1, 1, 1}), std::invalid_argument);
+            CHECK_THROWS_AS(stage.renderer.ellipse({}, {2, 1}, bad, {1, 1, 1}), std::invalid_argument);
+            CHECK_THROWS_AS(stage.renderer.ellipse_outline({0, bad}, {2, 1}, 0, 1, {1, 1, 1}),
+                            std::invalid_argument);
+            CHECK_THROWS_AS(stage.renderer.ellipse_outline({}, {2, 1}, bad, 1, {1, 1, 1}),
+                            std::invalid_argument);
+        }
+    }));
+}
+
+TEST_CASE("a wide outline around a speck covers no pixel twice, wherever its corners fall") {
+    EllipseStage stage;
+    std::mt19937 random(7);
+    const auto between = [&](float low, float high) {
+        return low + (high - low) * float(random() % 10000) / 10000;
+    };
+    int doubled = 0;
+    for (int i = 0; i < 400; ++i) {
+        const float unit = stage.unit();
+        const float right = between(-9, 9), up = between(-9, 9), longest = between(0.1f, 3);
+        const float thinnest = longest * between(0, 1), angle = between(-3, 3), width = between(60, 200);
+        doubled += brightest(stage.picture([&] {
+                       stage.renderer.ellipse_outline(Vec2{right, up} * unit, Vec2{longest, thinnest} * unit,
+                                                      angle, width * unit, {1, 1, 1, 0.5f});
+                   })) > 128;
+    }
+    CHECK(doubled == 0);
+}
+
+namespace {
+int blurred(const EllipseStage &stage, const ExactEllipse &shape) {
+    const FramePixels &frame = stage.runtime.reader().frame();
+    const float edge = std::max(shape.half_width, 0.f), room = 1.5f * stage.unit();
+    int count = 0;
+    for (int y = 0; y < frame.height; ++y)
+        for (int x = 0; x < frame.width; ++x) {
+            const Vec2 point = stage.runtime.camera.screen_to_world({float(x) + 0.5f, float(y) + 0.5f});
+            if (std::abs(shape.distance(point) - edge) > room)
+                count += std::abs(int(frame.pixel(x, y)[1]) - (shape.contains(point) ? 255 : 0)) > 25;
+        }
+    return count;
+}
+}
+
+TEST_CASE("an ellipse is the same one after half a turn, and with its radii exchanged after a quarter") {
+    EllipseStage stage;
+    const float unit = stage.unit(), half_turn = 3.14159265f;
+    const Vec2 center = Vec2{5.4f, -3.7f} * unit;
+    for (const Vec2 pixels : {Vec2{90, 30}, Vec2{20, 100}, Vec2{70, 1.4f}, Vec2{80, 0}})
+        for (const float angle : {0.35f, -1.9f}) {
+            CAPTURE(pixels.x);
+            CAPTURE(pixels.y);
+            CAPTURE(angle);
+            const Vec2 radii = pixels * unit, exchanged{radii.y, radii.x};
+            const auto filled = [&](Vec2 sizes, float turned) {
+                return stage.picture(
+                    [&] { stage.renderer.ellipse(center, sizes, turned, {0.2f, 1, 0.5f, 0.8f}); });
+            };
+            const auto outlined = [&](Vec2 sizes, float turned) {
+                return stage.picture([&] {
+                    stage.renderer.ellipse_outline(center, sizes, turned, 5 * unit, {0.2f, 1, 0.5f, 0.8f});
+                });
+            };
+            CHECK(largest_step(filled(radii, angle), filled(radii, angle + half_turn)) <= 3);
+            CHECK(largest_step(filled(radii, angle), filled(exchanged, angle + half_turn / 2)) <= 3);
+            CHECK(largest_step(outlined(radii, angle), outlined(radii, angle + half_turn)) <= 3);
+            CHECK(largest_step(outlined(radii, angle), outlined(exchanged, angle + half_turn / 2)) <= 3);
+        }
+}
+
+TEST_CASE("a disc that turns over shows the area of its ellipse at every moment") {
+    EllipseStage stage;
+    const float unit = stage.unit(), radius = 80;
+    for (const bool upright : {false, true})
+        for (const float angle : {0.f, 0.9f}) {
+            float before = 0;
+            for (const float thin : {0.f, 0.5f, 1.f, 2.f, 4.f, 9.f, 20.f, 41.f, 66.f, 79.f, 80.f}) {
+                CAPTURE(upright);
+                CAPTURE(angle);
+                CAPTURE(thin);
+                const Vec2 pixels = upright ? Vec2{thin, radius} : Vec2{radius, thin};
+                stage.picture([&] {
+                    stage.renderer.ellipse(Vec2{0.4f, 0.7f} * unit, pixels * unit, angle, {1, 1, 1});
+                });
+                const float area = ink(stage.runtime.reader().frame().rgba);
+                CHECK(area >= before - 1);
+                if (thin >= 2)
+                    CHECK(area == doctest::Approx(3.14159265f * thin * radius).epsilon(0.03));
+                before = area;
+            }
+        }
+}
+
+TEST_CASE("an ellipse smaller than a pixel is the dot of the circle around it") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    for (const Vec2 pixels : {Vec2{0.4f, 0}, Vec2{0, 0.4f}, Vec2{0.1f, 0.3f}, Vec2{0.02f, 0.01f}}) {
+        CAPTURE(pixels.x);
+        CAPTURE(pixels.y);
+        const Vec2 center = Vec2{0.6f, 0.4f} * unit, radii = pixels * unit;
+        const auto dot =
+            stage.picture([&] { stage.renderer.circle(center, std::max(radii.x, radii.y), {1, 1, 1}); });
+        CHECK(brightest(dot) > 0);
+        CHECK(stage.picture([&] { stage.renderer.ellipse(center, radii, 0.7f, {1, 1, 1}); }) == dot);
+    }
+}
+
+TEST_CASE("an ellipse outline narrower than a pixel is one of a whole pixel") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    const float circumference = 2 * 3.14159265f * 70;
+    for (const Vec2 pixels : {Vec2{70, 70}, Vec2{90, 25}, Vec2{40, 0}, Vec2{}}) {
+        CAPTURE(pixels.x);
+        CAPTURE(pixels.y);
+        const auto outlined = [&](float width) {
+            return stage.picture(
+                [&] { stage.renderer.ellipse_outline({}, pixels * unit, 0.4f, width * unit, {1, 1, 1}); });
+        };
+        const auto one_pixel = outlined(1);
+        if (pixels.x == pixels.y && pixels.x > 0)
+            CHECK(ink(one_pixel) == doctest::Approx(circumference).epsilon(0.03));
+        CHECK(brightest(one_pixel) > 64);
+        CHECK(outlined(0) == one_pixel);
+        CHECK(outlined(0.6f) == one_pixel);
+        CHECK(outlined(2) != one_pixel);
+    }
+}
+
+TEST_CASE("no background shows between an ellipse and its outline") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    for (const Vec2 pixels : {Vec2{100, 100}, Vec2{110, 45}, Vec2{12, 90}, Vec2{100, 3}, Vec2{100, 0}})
+        for (const float angle : {0.f, 0.8f})
+            for (const float width : {1.f, 2.f, 8.f}) {
+                CAPTURE(pixels.x);
+                CAPTURE(pixels.y);
+                CAPTURE(angle);
+                CAPTURE(width);
+                const Vec2 center = Vec2{1.2f, 0.3f} * unit, radii = pixels * unit;
+                stage.picture([&] {
+                    stage.renderer.box({}, Vec2{200, 200} * unit, 0, {0, 0, 1});
+                    stage.renderer.ellipse(center, radii, angle, {1, 0, 0});
+                    stage.renderer.ellipse_outline(center, radii, angle, width * unit, {0, 1, 0});
+                });
+                const ExactEllipse inside{center, pixels * unit, angle};
+                const FramePixels &frame = stage.runtime.reader().frame();
+                int seen = 0, checked = 0;
+                for (int y = 0; y < frame.height; ++y)
+                    for (int x = 0; x < frame.width; ++x)
+                        if (inside.coverage(stage.runtime.camera, x, y) == 1) {
+                            ++checked;
+                            seen += frame.pixel(x, y)[2] > 32;
+                        }
+                CHECK((checked > 100 || pixels.y < 4));
+                CHECK(seen == 0);
+            }
+}
+
+TEST_CASE("an ellipse keeps its pixels at another zoom, place and density of the picture") {
+    EllipseStage stage;
+    const float zoom = stage.runtime.camera.pixels_per_unit;
+    const auto draw = [&](Vec2 middle, float unit) {
+        const Vec2 center = middle + Vec2{-20.3f, 11.6f} * unit;
+        stage.renderer.ellipse(center, Vec2{90, 22} * unit, 0.5f, {1, 0.6f, 0.1f});
+        stage.renderer.ellipse(center, Vec2{0.2f, 60} * unit, 0.5f, {0.1f, 0.6f, 1});
+        stage.renderer.ellipse_outline(center, Vec2{60, 100} * unit, -0.4f, 7 * unit, {0.3f, 1, 0.3f});
+        stage.renderer.ellipse_outline(center, Vec2{30, 20} * unit, 1.4f, 0, {1, 1, 1});
+    };
+    const auto wanted = stage.picture([&] { draw({}, 1 / zoom); });
+    CHECK(brightest(wanted) == 255);
+    for (const float scale : {1.f / 64, 1.f / 4, 32.f}) {
+        CAPTURE(scale);
+        stage.runtime.camera.pixels_per_unit = zoom * scale;
+        stage.runtime.camera.position = Vec2{4, -2.5f} / scale;
+        const Vec2 middle = stage.runtime.camera.position;
+        CHECK(largest_step(wanted, stage.picture([&] { draw(middle, 1 / (zoom * scale)); })) <= 4);
+    }
+    stage.runtime.camera.position = {};
+    stage.runtime.camera.pixels_per_unit = zoom;
+    for (const float density : {0.5f, 2.f, 3.f}) {
+        CAPTURE(density);
+        Camera2D inner = stage.runtime.camera;
+        inner.viewport = stage.runtime.camera.viewport / density;
+        inner.pixels_per_unit = zoom / density;
+        CHECK(largest_step(wanted, stage.picture([&] {
+                  stage.runtime.draw_into({{0, 0}, {320, 240}}, inner, [&] {
+                      stage.runtime.begin({0, 0, 0});
+                      draw({}, 1 / zoom);
+                      stage.runtime.end();
+                  });
+              })) <= 4);
+    }
+}
+
+TEST_CASE("an ellipse far larger than the window fills it, and the hole of its outline leaves it alone") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    for (const float size : {2000.f, 100000.f})
+        for (const float angle : {0.f, 1.1f}) {
+            CAPTURE(size);
+            CAPTURE(angle);
+            const Vec2 center = Vec2{120, -70} * unit, radii = Vec2{size, size * 0.4f} * unit;
+            const auto filled =
+                stage.picture([&] { stage.renderer.ellipse(center, radii, angle, {1, 1, 1}); });
+            CHECK(std::all_of(filled.begin(), filled.end(), [](std::uint8_t level) { return level == 255; }));
+            CHECK(brightest(stage.picture([&] {
+                      stage.renderer.ellipse_outline(center, radii, angle, size * 0.1f * unit, {1, 1, 1});
+                  })) == 0);
+            CHECK(ink(stage.picture([&] {
+                      stage.renderer.ellipse_outline(center, radii, angle, size * unit, {1, 1, 1});
+                  })) == doctest::Approx(320 * 240));
+        }
+}
+
+TEST_CASE("fading a squeezed ellipse or its outline is the same as giving it the faded color") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    const Color veil{1, 0.5f, 0.2f, 0.8f}, fainter{1, 0.5f, 0.2f, 0.4f};
+    for (const Vec2 pixels : {Vec2{90, 40}, Vec2{70, 2}, Vec2{0, 50}}) {
+        CAPTURE(pixels.x);
+        CAPTURE(pixels.y);
+        const auto draw = [&](Color color) {
+            stage.renderer.ellipse(Vec2{-60, 0} * unit, pixels * unit, 0.4f, color);
+            stage.renderer.ellipse_outline(Vec2{60, 0} * unit, pixels * unit, 0.4f, 6 * unit, color);
+        };
+        const auto faded = stage.picture([&] {
+            const ScopedOpacity half(stage.renderer, 0.5f);
+            draw(veil);
+        });
+        CHECK(brightest(faded) > 40);
+        CHECK(largest_step(faded, stage.picture([&] { draw(fainter); })) <= 1);
+        CHECK(brightest(stage.picture([&] { draw({1, 1, 1, 0}); })) == 0);
+    }
+}
+
+TEST_CASE("the soft edge of an ellipse or its outline is no wider than a pixel at any proportions") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    std::mt19937 random(723);
+    const auto between = [&](float low, float high) {
+        return low + (high - low) * float(random() % 10000) / 10000;
+    };
+    for (int i = 0; i < 16; ++i) {
+        const float right = between(-20, 20), up = between(-20, 20);
+        const float longest = between(6, 95), share = between(0, 1), angle = between(-4, 4);
+        const float shortest = std::max(1.f, longest * share * share), width = between(1.5f, 50);
+        const Vec2 pixels = i % 2 == 0 ? Vec2{longest, shortest} : Vec2{shortest, longest};
+        CAPTURE(pixels.x);
+        CAPTURE(pixels.y);
+        CAPTURE(angle);
+        CAPTURE(width);
+        ExactEllipse shape{Vec2{right, up} * unit, pixels * unit, angle};
+        const auto compare = [&](const std::function<void(Color)> &draw) {
+            stage.picture([&] { draw({1, 1, 1}); });
+            CHECK(difference(stage, shape).mean < 0.15f);
+            CHECK(blurred(stage, shape) == 0);
+            CHECK(brightest(stage.picture([&] { draw({1, 1, 1, 0.5f}); })) <= 128);
+        };
+        compare([&](Color color) { stage.renderer.ellipse(shape.center, shape.radii, angle, color); });
+        shape.half_width = width / 2 * unit;
+        compare([&](Color color) {
+            stage.renderer.ellipse_outline(shape.center, shape.radii, angle, width * unit, color);
+        });
+    }
+}
+
+TEST_CASE("the hole of a thick outline ends in a sharp point on a large ellipse too") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    struct Case {
+        Vec2 radii;
+        float width, point;
+    };
+    for (const Case &drawn : {Case{{100, 25}, 30, 75.7f}, Case{{400, 100}, 120, 302.8f},
+                              Case{{1000, 250}, 300, 757.1f}, Case{{3000, 750}, 900, 2271.2f}})
+        for (const float angle : {0.f, 0.6f}) {
+            CAPTURE(drawn.radii.x);
+            CAPTURE(angle);
+            const ExactEllipse shape{rotated({-drawn.point * unit, 0}, angle), drawn.radii * unit, angle,
+                                     drawn.width / 2 * unit};
+            const auto picture = stage.picture([&] {
+                stage.renderer.ellipse_outline(shape.center, shape.radii, angle, drawn.width * unit,
+                                               {1, 1, 1});
+            });
+            CHECK(ink(picture) > 1000);
+            CHECK(ink(picture) < 320 * 240 - 1000);
+            CHECK(blurred(stage, shape) == 0);
+        }
 }

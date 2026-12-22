@@ -1,6 +1,5 @@
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/minimap.h>
-#include <kinetra/runtime/ui/time_controls.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/synthetic_input.h>
 
@@ -62,6 +61,31 @@ TEST_CASE("a click on a button returns true on that frame only, a click beside i
         screen.frame(run);
     }
     CHECK(presses == 2);
+}
+
+TEST_CASE("a finger tap presses the button under it once, and in the gap between two buttons none") {
+    Screen screen;
+    constexpr ui::Rect left{{10, 10}, {18, 18}}, right{{32, 10}, {18, 18}};
+    int left_presses = 0, right_presses = 0;
+    const auto run = [&](ui::Frame &frame) {
+        left_presses += ui::button(frame, left, "A", "test.a") ? 1 : 0;
+        right_presses += ui::button(frame, right, "B", "test.b") ? 1 : 0;
+    };
+    const auto tap = [&](int finger, Vec2 point) {
+        screen.device.touch_tap(finger, point);
+        for (int i = 0; i < 3; ++i)
+            screen.frame(run);
+    };
+
+    tap(1, right.center());
+    CHECK(left_presses == 0);
+    CHECK(right_presses == 1);
+    tap(2, {left.right() + 1, left.center().y});
+    CHECK(left_presses == 0);
+    CHECK(right_presses == 1);
+    tap(3, left.center());
+    CHECK(left_presses == 1);
+    CHECK(right_presses == 1);
 }
 
 TEST_CASE("a press dragged onto a button does not press it") {
@@ -312,6 +336,154 @@ TEST_CASE("a finger dragged over a list scrolls it by whole rows, and a tap sele
     screen.frame(draw);
     CHECK(state.selected == 2);
     CHECK(state.focused);
+}
+
+TEST_CASE("a list with two lines per row selects, scrolls and drags by whole items") {
+    Screen screen;
+    const std::vector<std::string> items(12, "RUN\nSEED");
+    const float row =
+        theme.metrics.row_height + ui::text_height(theme, ui::TextRole::body) + theme.metrics.gap;
+    const ui::Rect rect{{0, 0}, {100, 4 * row}};
+    ui::ListState state;
+    const auto draw = [&](ui::Frame &frame) {
+        ui::list(frame, rect, items, state, "test.list", 2);
+        CHECK(ui::visible_rows(frame, rect, 2) == 4);
+        CHECK(ui::visible_rows(frame, rect) > 4);
+        const auto first = static_cast<std::size_t>(state.scroll);
+        CHECK(ui::list_row(frame, rect, state, first + 1, 2) == ui::Rect{{0, row}, {100, row}});
+        CHECK(ui::list_row(frame, rect, state, first + 4, 2).size.y == 0);
+        CHECK(ui::list_row(frame, rect, state, first, 0) == ui::list_row(frame, rect, state, first));
+    };
+    for (const float line : {0.25f, 0.75f}) {
+        CAPTURE(line);
+        state = {};
+        screen.device.move_to({50, (2 + line) * row}).click();
+        screen.frame(draw);
+        CHECK(state.selected == 2);
+    }
+    for (int press = 0; press < 20; ++press) {
+        screen.device.tap(Key::down);
+        screen.frame(draw);
+    }
+    CHECK(state.selected == 11);
+    CHECK(state.scroll == 8);
+    screen.device.scroll(100);
+    screen.frame(draw);
+    CHECK(state.scroll == 0);
+    screen.device.touch_down(1, {50, 3.5f * row});
+    screen.frame(draw);
+    screen.device.touch_move(1, {50, 1.5f * row});
+    screen.frame(draw);
+    CHECK(state.scroll == 2);
+}
+
+TEST_CASE("the wheel does not scroll a list while another control is held") {
+    for (const std::size_t lines : {std::size_t{1}, std::size_t{2}}) {
+        CAPTURE(lines);
+        Screen screen;
+        const std::vector<std::string> items(12, "RUN\nSEED");
+        const ui::Rect rect{{0, 0}, {100, 60}}, run{{0, 80}, {100, 20}};
+        ui::ListState state;
+        const auto draw = [&](ui::Frame &frame) {
+            ui::list(frame, rect, items, state, "test.list", lines);
+            ui::button(frame, run, "RUN", "test.run");
+        };
+        screen.device.move_to(run.center()).press_button(MouseButton::left);
+        screen.frame(draw);
+        screen.device.move_to(rect.center()).scroll(-3);
+        screen.frame(draw);
+        CHECK(state.scroll == 0);
+        screen.device.release_button(MouseButton::left);
+        screen.frame(draw);
+        screen.device.scroll(-3);
+        screen.frame(draw);
+        CHECK(state.scroll == 3);
+    }
+}
+
+TEST_CASE("each further line of a list row adds one line of text and a gap, at every scale") {
+    for (const float scale : {1.f, 1.5f, 2.f}) {
+        CAPTURE(scale);
+        Screen screen;
+        screen.scale = scale;
+        screen.frame([&](ui::Frame &frame) {
+            const ui::ListState state{.scroll = 5};
+            const float line = (ui::text_height(theme, ui::TextRole::body) + theme.metrics.gap) * scale;
+            for (const auto lines : std::vector<std::size_t>{1, 2, 3, 5}) {
+                CAPTURE(lines);
+                const float row = theme.metrics.row_height * scale + static_cast<float>(lines - 1) * line;
+                const ui::Rect rect{{10, 30}, {100, 3 * row}};
+                CHECK(ui::visible_rows(frame, rect, lines) == 3);
+                CHECK(ui::visible_rows(frame, {rect.corner, {100, 3 * row - 1}}, lines) == 2);
+                CHECK(ui::visible_rows(frame, {rect.corner, {100, row / 2}}, lines) == 1);
+                for (const auto shown : std::vector<std::size_t>{0, 1, 2}) {
+                    const ui::Rect at = ui::list_row(frame, rect, state, 5 + shown, lines);
+                    CHECK(at.left() == 10);
+                    CHECK(at.size.x == 100);
+                    CHECK(at.top() == doctest::Approx(30 + static_cast<float>(shown) * row));
+                    CHECK(at.size.y == doctest::Approx(row));
+                }
+                CHECK(ui::list_row(frame, rect, state, 4, lines).size.y == 0);
+                CHECK(ui::list_row(frame, rect, state, 8, lines).size.y == 0);
+            }
+            const ui::Rect rect{{10, 30}, {100, 200}};
+            CHECK(ui::visible_rows(frame, rect, 0) == ui::visible_rows(frame, rect));
+        });
+    }
+}
+
+TEST_CASE("a two-line list with room for part of a row selects only the whole rows it shows") {
+    Screen screen;
+    const std::vector<std::string> items{"ONE", "TWO\nSEED", "", "FOUR\nSEED\nCUT", "FIVE"};
+    const float row =
+        theme.metrics.row_height + ui::text_height(theme, ui::TextRole::body) + theme.metrics.gap;
+    const ui::Rect rect{{0, 0}, {100, 2.5f * row}};
+    ui::ListState state{.selected = 1};
+    bool changed = false;
+    const auto draw = [&](ui::Frame &frame) {
+        changed = ui::list(frame, rect, items, state, "test.list", 2);
+    };
+
+    screen.device.move_to({50, 2.25f * row}).click();
+    screen.frame(draw);
+    CHECK_FALSE(changed);
+    CHECK(state.selected == 1);
+
+    screen.device.move_to({50, 0.9f * row}).click();
+    screen.frame(draw);
+    CHECK(changed);
+    CHECK(state.selected == 0);
+
+    screen.device.scroll(-100);
+    screen.frame(draw);
+    CHECK(state.scroll == 3);
+    CHECK(state.selected == 0);
+    screen.device.touch_tap(1, {50, 1.9f * row});
+    screen.frame(draw);
+    CHECK(changed);
+    CHECK(state.selected == 4);
+}
+
+TEST_CASE("a finger scrolls a two-line list only once it has moved a whole two-line row") {
+    Screen screen;
+    const std::vector<std::string> items(12, "RUN\nSEED");
+    const float row =
+        theme.metrics.row_height + ui::text_height(theme, ui::TextRole::body) + theme.metrics.gap;
+    const ui::Rect rect{{0, 0}, {100, 4 * row}};
+    const Vec2 start{50, 3.5f * row};
+    ui::ListState state;
+    const auto draw = [&](ui::Frame &frame) { ui::list(frame, rect, items, state, "test.list", 2); };
+    screen.device.touch_down(1, start);
+    screen.frame(draw);
+    screen.device.touch_move(1, start - Vec2{0, 0.9f * row});
+    screen.frame(draw);
+    CHECK(state.scroll == 0);
+    screen.device.touch_move(1, start - Vec2{0, 1.1f * row});
+    screen.frame(draw);
+    CHECK(state.scroll == 1);
+    screen.device.touch_move(1, start - Vec2{0, 2.9f * row});
+    screen.frame(draw);
+    CHECK(state.scroll == 2);
 }
 
 TEST_CASE("every widget registers its rectangle and card in drawing order") {
@@ -754,83 +926,6 @@ TEST_CASE("a press beside a minimap, dragged onto it, moves nothing") {
     screen.device.move_to(map_rect.center());
     screen.frame(draw);
     CHECK_FALSE(target);
-}
-
-TEST_CASE("time controls lay out two squares and the speed button, a gap apart") {
-    const ui::Rect rect{{10, 20}, {100, 18}};
-    const auto rects = ui::time_button_rects(rect, 4);
-    CHECK(rects[0] == ui::Rect{{10, 20}, {18, 18}});
-    CHECK(rects[1] == ui::Rect{{32, 20}, {18, 18}});
-    CHECK(rects[2] == ui::Rect{{54, 20}, {56, 18}});
-
-    INFO("a narrow rectangle cuts the buttons from the right, down to zero width");
-    const auto narrow = ui::time_button_rects({{0, 0}, {30, 18}}, 4);
-    CHECK(narrow[0].size.x == 18);
-    CHECK(narrow[1] == ui::Rect{{22, 0}, {8, 18}});
-    CHECK(narrow[2].size.x == 0);
-    CHECK(narrow[2].right() <= 30);
-}
-
-TEST_CASE("time controls apply a click or a tap to the TimeControl, once per press") {
-    Screen screen;
-    kinetra::TimeControl time;
-    const ui::Rect rect{{10, 10}, {100, 18}};
-    const auto rects = ui::time_button_rects(rect, theme.metrics.gap);
-    const ui::TimeControlCards cards{.pause = "test.pause", .step = "test.step", .speed = "test.speed"};
-    ui::TimeButton pressed = ui::TimeButton::none;
-    std::vector<std::string> explained;
-    const auto controls = [&](ui::Frame &frame) {
-        pressed = ui::time_controls(frame, rect, time, cards);
-        explained.clear();
-        for (const auto &entry : frame.explained().entries())
-            explained.emplace_back(entry.card);
-    };
-
-    screen.device.move_to(rects[0].center()).press_button(MouseButton::left);
-    screen.frame(controls);
-    CHECK(pressed == ui::TimeButton::pause);
-    CHECK(time.paused());
-    CHECK(explained == std::vector<std::string>{"test.pause", "test.step", "test.speed"});
-    screen.frame(controls);
-    CHECK(pressed == ui::TimeButton::none);
-    CHECK(time.paused());
-    screen.device.release_button(MouseButton::left);
-
-    screen.device.move_to(rects[1].center()).click();
-    screen.frame(controls);
-    CHECK(pressed == ui::TimeButton::step);
-    CHECK(time.mode() == kinetra::RunMode::single_tick);
-
-    screen.device.move_to(rects[2].center()).click();
-    screen.frame(controls);
-    CHECK(pressed == ui::TimeButton::speed);
-    CHECK(time.speed() == 0.5);
-
-    INFO("a finger tap presses as a click does");
-    screen.device.touch_tap(1, rects[0].center());
-    screen.frame(controls);
-    CHECK(pressed == ui::TimeButton::pause);
-    CHECK_FALSE(time.paused());
-
-    INFO("a click in the gap between buttons presses none");
-    screen.device.move_to({rects[0].right() + 1, rects[0].center().y}).click();
-    screen.frame(controls);
-    CHECK(pressed == ui::TimeButton::none);
-    CHECK_FALSE(time.paused());
-    CHECK(time.speed() == 0.5);
-}
-
-TEST_CASE("apply() turns each time button into its TimeControl call") {
-    kinetra::TimeControl time;
-    ui::apply(ui::TimeButton::none, time);
-    CHECK_FALSE(time.paused());
-    ui::apply(ui::TimeButton::step, time);
-    CHECK(time.step_pending());
-    ui::apply(ui::TimeButton::pause, time);
-    CHECK_FALSE(time.paused());
-    CHECK_FALSE(time.step_pending());
-    ui::apply(ui::TimeButton::speed, time);
-    CHECK(time.speed_index() == 1);
 }
 
 namespace {
