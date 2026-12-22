@@ -59,19 +59,22 @@ const Vec2 row = overlay.row_point(viewport, 1);          // the label of the se
 const Vec2 plus = overlay.row_point(viewport, 0, SettingsOverlay::zoom_in_x);   // [+] of the zoom row
 ```
 
-`screen_point(viewport, point)` does this for any point of the panel, such as the button RESUME at `{resume_x, actions_y() + 3}`. The panel draws and picks through the same functions, so what you click is what a player sees, also with a help section unfolded.
+`screen_point(viewport, point)` does this for any point of the panel, such as the button RESUME at `{resume_x, actions_y() + 3}`. The panel draws and picks through the same functions, so what you click is what a player sees, also with a help section unfolded. Do not work out a place yourself with `SettingsOverlay::scale(viewport)`: without the panel's height it answers for a panel of ordinary height, and a click on a taller one can land beside the button.
 
 ## How the layout works
 
 The panel is 208 panel pixels wide and stands in the middle of the window. Its height grows with the rows. Every row is 18 high. A help section grows with its lines, and the buttons come last.
 
-**The scale does not depend on the content.** It is computed as if the panel were 440 high, enough for the tallest one in Kinetra-Lab with every section open. So nothing jumps when you unfold a section. It is twice the normal size at most, multiplied by the [density](Engine-ui-sizing#display-density) of the desktop. When a game's panel becomes taller than that, this number has to grow.
+**The panel keeps its size up to a height of 440.** The scale is then computed as if the panel were exactly that high, so unfolding a section does not change the size of anything. It is twice the normal size at most, multiplied by the [density](Engine-ui-sizing#display-density) of the desktop.
 
-**A click hits what you saw.** `update` computes the layout *before* it carries out the click. If a section unfolds, the rows below it move only in the next picture.
+**A taller panel shrinks until it fits.** Otherwise a game with many rows and all its help open would push RESUME and EXIT out of the window. Above 440 the panel's own height sets the scale, with 2 panel pixels free above and below. In a window without room to spare, the whole panel therefore gets a little smaller when you open the section that takes it past 440, and grows back when you fold it. In a window of 1280 by 800, a panel 485 high is drawn at 1.64 times the normal size instead of 1.82.
+
+**A click hits what you saw.** `update` computes the layout and the scale *before* it carries out the click. If a section unfolds, the rows move only in the next picture.
 
 **A finger stays in its row.** On a phone the panel is small, and grown areas reach into the next row. A tap inside a row can reach only the buttons of that row, so tapping a label never changes the row below. A tap between the rows goes to the nearest button.
 
 ## Limits
 
+- The panel always fits, but it does not scroll and its scale has no lower limit. A panel 721 high in a window of 932 by 430 is drawn at 0.59, with text too small to read well.
 - Functions that take a row throw `std::out_of_range` when it does not exist.
 - A slider follows the finger that pressed it until that finger lifts, also beside the bar. A finger that comes down beside the bar starts nothing.
