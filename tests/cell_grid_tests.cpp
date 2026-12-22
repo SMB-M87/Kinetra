@@ -9,6 +9,7 @@
 #include <numeric>
 #include <random>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -23,6 +24,10 @@ template <class T> CellGrid<T> random_grid(std::uint32_t seed, int rows, int col
     for (auto &value : grid.values())
         value = T(random() % limit);
     return grid;
+}
+
+template <class T> std::vector<T> value_list(const CellGrid<T> &grid) {
+    return {grid.values().begin(), grid.values().end()};
 }
 
 template <class T> std::int64_t total(const CellGrid<T> &grid) {
@@ -277,4 +282,81 @@ TEST_CASE("A spread does not depend on the order of the cells, and gives recorde
     CHECK(grid.values()[7] == 6890);
     CHECK(grid.values()[17] == 8334);
     CHECK(grid.values()[29] == 7377);
+}
+
+TEST_CASE("An amount at the end of a row never reaches the row after or before it") {
+    CellGrid<std::int32_t> grid({{0, 0}, {4, 3}}, 1);
+    grid.at({0, 3}) = 400;
+    grid.at({1, 0}) = 800;
+    kinetra::spread(grid, {1, 1});
+    CHECK(value_list(grid) == std::vector<std::int32_t>{200, 0, 100, 200, 200, 200, 0, 100, 200, 0, 0, 0});
+}
+
+TEST_CASE("Cells that move nothing leave the spread of the cells after them in place") {
+    CellGrid<std::int32_t> grid({{0, 0}, {5, 3}}, 1);
+    grid.at({0, 2}) = 1000;
+    grid.at({0, 3}) = 3;
+    grid.at({1, 4}) = 40;
+    grid.at({2, 0}) = 80;
+    grid.at({2, 2}) = 1000;
+    kinetra::spread(grid, {1, 1}, kinetra::CellSlice{3, 9});
+    CHECK(value_list(grid) ==
+          std::vector<std::int32_t>{0, 0, 1000, 3, 10, 20, 0, 0, 10, 10, 40, 20, 1000, 0, 10});
+}
+
+TEST_CASE("A spread treats all four directions alike") {
+    for (std::uint32_t seed = 1; seed <= 20; ++seed) {
+        const int rows = 1 + int(seed % 7), columns = 1 + int(seed * 5 % 11);
+        auto grid = random_grid<std::int64_t>(seed, rows, columns, 100);
+        CellGrid<std::int64_t> turned({{0, 0}, {float(rows), float(columns)}}, 1);
+        const auto turn = [&](GridCell cell) { return GridCell{cell.column, rows - 1 - cell.row}; };
+        for (std::size_t index = 0; index < grid.size(); ++index)
+            turned.at(turn(grid.cell(index))) = grid.values()[index];
+        kinetra::spread(grid, {5, 6});
+        kinetra::spread(turned, {5, 6});
+        CAPTURE(seed);
+        for (std::size_t index = 0; index < grid.size(); ++index)
+            CHECK(turned.at(turn(grid.cell(index))) == grid.values()[index]);
+    }
+}
+
+TEST_CASE("An empty slice changes nothing, also just after the last cell") {
+    for (const auto &[rows, columns] : {std::pair{1, 1}, std::pair{1, 4}, std::pair{4, 1}, std::pair{3, 4}}) {
+        auto grid = random_grid<std::int32_t>(3, rows, columns, 1'000);
+        const auto before = value_list(grid);
+        for (std::size_t first = 0; first <= grid.size(); ++first) {
+            CAPTURE(first);
+            CHECK_NOTHROW(kinetra::spread(grid, {1, 1}, kinetra::CellSlice{first, 0}));
+            CHECK(value_list(grid) == before);
+        }
+    }
+}
+
+TEST_CASE("A used scratch list changes no result and is not allocated again") {
+    auto grid = random_grid<std::int64_t>(5, 6, 7, 1'000);
+    auto expected = grid;
+    std::vector<std::int64_t> scratch(grid.size(), 999);
+    const auto *storage = scratch.data();
+    for (std::size_t part = 0; part < 4; ++part) {
+        kinetra::spread(grid, {3, 4}, grid.slice(4, part), &scratch);
+        kinetra::spread(expected, {3, 4}, expected.slice(4, part));
+        CHECK(value_list(grid) == value_list(expected));
+        CHECK(scratch.data() == storage);
+    }
+    kinetra::spread(grid, {3, 4}, &scratch);
+    kinetra::spread(expected, {3, 4});
+    CHECK(value_list(grid) == value_list(expected));
+    CHECK(scratch.data() == storage);
+}
+
+TEST_CASE("A spread is exact over the whole range of an unsigned type") {
+    CellGrid<std::uint64_t> wide({{0, 0}, {3, 3}}, 1);
+    wide.at({1, 1}) = std::numeric_limits<std::uint64_t>::max();
+    kinetra::spread(wide, {1, 1});
+    constexpr std::uint64_t quarter = 4'611'686'018'427'387'903;
+    CHECK(value_list(wide) == std::vector<std::uint64_t>{0, quarter, 0, quarter, 3, quarter, 0, quarter, 0});
+    CellGrid<std::uint8_t> narrow({{0, 0}, {3, 3}}, 1);
+    narrow.at({1, 1}) = 255;
+    kinetra::spread(narrow, {1, 1});
+    CHECK(value_list(narrow) == std::vector<std::uint8_t>{0, 63, 0, 63, 3, 63, 0, 63, 0});
 }
