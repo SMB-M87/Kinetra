@@ -24,6 +24,8 @@ class DistanceField {
     bool joined(int a, int b) const;
     Vec2 descent(int cell) const;
     Vec2 keep_out(int own, Vec2 d) const;
+    Vec2 blended(int own, Vec2 position) const;
+    Vec2 stepped(Vec2 position, float stride) const;
     void march(const WeightedGrid &grid, std::span<const Vec2> goals, Vec2 half_extents);
     const Vec2 *goal_of(int cell) const;
     const Vec2 *goal_in_sight(Vec2 position, float reach) const;

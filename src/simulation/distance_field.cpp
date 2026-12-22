@@ -201,10 +201,16 @@ Vec2 DistanceField::direction(Vec2 position) const {
     const int own = cell(position);
     if (!reachable(own))
         return {};
-    const int own_x = own % width_;
-    const int own_y = own / width_;
     if (const Vec2 *goal = goal_of(own))
         return normalized(*goal - position);
+    const Vec2 blend = blended(own, position);
+    const Vec2 kept = keep_out(own, blend);
+    return normalized(kept == blend && blend != Vec2{} ? blend : keep_out(own, descent(own)));
+}
+
+Vec2 DistanceField::blended(int own, Vec2 position) const {
+    const int own_x = own % width_;
+    const int own_y = own / width_;
     const float u = position.x / cell_size_.x - 0.5f;
     const float v = position.y / cell_size_.y - 0.5f;
     const int left = int(std::floor(u));
@@ -235,8 +241,24 @@ Vec2 DistanceField::direction(Vec2 position) const {
             const Vec2 d = goal ? normalized(*goal - position) * float(slowness_[slot(id)]) : descent(id);
             sum += d * weight;
         }
-    const Vec2 kept = keep_out(own, sum);
-    return normalized(kept == sum && sum != Vec2{} ? sum : keep_out(own, descent(own)));
+    return sum;
+}
+
+Vec2 DistanceField::stepped(Vec2 position, float stride) const {
+    const int own = cell(position);
+    if (!reachable(own))
+        return position;
+    if (const Vec2 *goal = goal_of(own))
+        return position + normalized(*goal - position) * stride;
+    const Vec2 down = descent(own);
+    const Vec2 blend = blended(own, position);
+    if (dot(blend, down) > 0 && keep_out(own, blend) == blend) {
+        const Vec2 next = position + normalized(blend) * stride;
+        const int entered = cell(next);
+        if (entered == own || time(entered) < time_[slot(own)])
+            return next;
+    }
+    return position + normalized(down) * stride;
 }
 
 void DistanceField::walk(Vec2 position, float length, float step, std::vector<Vec2> &route) const {
@@ -252,7 +274,7 @@ void DistanceField::walk(Vec2 position, float length, float step, std::vector<Ve
     for (double taken = 0; taken < steps; ++taken) {
         const float stride = std::min(step, float(double(length) - taken * double(step)));
         const Vec2 *goal = goal_in_sight(position, stride);
-        const Vec2 next = goal ? *goal : position + direction(position) * stride;
+        const Vec2 next = goal ? *goal : stepped(position, stride);
         if (next == position)
             return;
         route.push_back(next);
