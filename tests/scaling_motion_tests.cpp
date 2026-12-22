@@ -789,27 +789,25 @@ TEST_CASE("an infeasible avoidance decision scales with its velocity tolerance b
 }
 
 TEST_CASE("steering skips avoidance below its minimum avoidance speed, scaled, bit for bit") {
-    Steering s = steering(1);
-    s.max_speed = 0.00002f;
-    s.slow_radius = 4;
-    s.stop_radius = 0;
+    const auto crawling = [](float f, float slow_radius) {
+        Steering s = steering(f);
+        s.slow_radius = slow_radius * f;
+        s.stop_radius = 0;
+        s.separation_radius = 0;
+        return s;
+    };
+    constexpr float above = 1 << 20, below = 1 << 23;
     const Body agent = circle({1, 1}, 0.5f, Motion::dynamic);
     const std::vector<Body> wall{box({1.875f, 1}, {0.125f, 1})};
-    const auto base = steer(agent, {8, 1}, wall, s);
+    const Vec2 target{8, 1};
+    CHECK_MESSAGE(steer(agent, target, wall, crawling(1, above)) !=
+                      steer(agent, target, {}, crawling(1, above)),
+                  "the wall turns no agent above the minimum speed: the case tests nothing");
+    const auto base = steer(agent, target, wall, crawling(1, below));
+    check_scaled(base, steer(agent, target, {}, crawling(1, below)), 1);
     for (const float f : factors()) {
         CAPTURE(f);
-        Steering scaled_settings = s;
-        scaled_settings.max_speed *= f;
-        scaled_settings.max_acceleration *= f;
-        scaled_settings.slow_radius *= f;
-        scaled_settings.clearance *= f;
-        scaled_settings.separation_radius *= f;
-        scaled_settings.travel_speed *= f;
-        if (guards == ToleranceMode::absolute) {
-            scaled_settings.min_avoidance_speed *= f;
-            scaled_settings.parallel_speed *= f;
-        }
-        check_scaled(steer(scaled(agent, f), Vec2{8, 1} * f, scaled(wall, f), scaled_settings), base, f);
+        check_scaled(steer(scaled(agent, f), target * f, scaled(wall, f), crawling(f, below)), base, f);
     }
 }
 

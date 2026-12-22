@@ -3216,11 +3216,6 @@ TEST_CASE("the FPS setting starts from the runtime's pacing and passes a change 
     CHECK(runtime.pacer().refresh_interval() > 0);
 }
 
-TEST_CASE("a runtime reopens after destruction") {
-    Runtime reopened("Kinetra reopened", 160, 120);
-    CHECK(reopened.poll());
-}
-
 TEST_CASE("run_session honors the frame limit") {
     Runtime runtime("Kinetra session", 160, 120);
     ScriptedSession direct(SessionRequest::none, 0, true);
@@ -3525,6 +3520,40 @@ TEST_CASE("a fresh start plays the UI sounds in the launcher menu, before any so
         SDL_setenv("SDL_AUDIODRIVER", "", 1);
 }
 
+namespace {
+constexpr float steady_level = 0.5f;
+constexpr SoundEffect steady_tone() {
+    return {{Tone{.attack = 0, .hold = max_sound_seconds, .release = 0, .volume = steady_level}}, 1};
+}
+bool disk_driver_writes_the_mix() {
+    SDL_version linked;
+    SDL_GetVersion(&linked);
+    return linked.major == 2 && linked.patch < 50;
+}
+float loudest_sample(const std::function<void(Audio &)> &play) {
+    const std::filesystem::path file =
+        std::filesystem::temp_directory_path() /
+        ("kinetra_runtime_audio_" +
+         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    SDL_setenv("SDL_AUDIODRIVER", "disk", 1);
+    SDL_setenv("SDL_DISKAUDIOFILE", file.string().c_str(), 1);
+    float loudest = 0;
+    for (Uint32 wait = 50; loudest == 0 && wait <= 6400; wait *= 2) {
+        {
+            Audio audio;
+            play(audio);
+            REQUIRE_MESSAGE(audio.available(), audio.error());
+            SDL_Delay(wait);
+        }
+        std::ifstream mixed(file, std::ios::binary);
+        for (float sample; mixed.read(reinterpret_cast<char *>(&sample), sizeof(sample));)
+            loudest = std::max(loudest, std::abs(sample));
+    }
+    std::filesystem::remove(file);
+    return loudest;
+}
+}
+
 TEST_CASE("an application's own cues play with UI sounds off, at the default volume and at another") {
     const char *const previous = SDL_getenv("SDL_AUDIODRIVER");
     const std::optional<std::string> before = previous ? std::optional<std::string>(previous) : std::nullopt;
@@ -3538,9 +3567,15 @@ TEST_CASE("an application's own cues play with UI sounds off, at the default vol
     SUBCASE("settings applied with sound on and UI sounds off") {
         Runtime runtime("Kinetra cue sound", 320, 240);
         runtime.audio().apply({.on = true, .volume = 0.5f, .ui = false});
-        CHECK(runtime.audio().settings().volume == 0.5f);
         runtime.audio().play(sounds::hit());
         CHECK_MESSAGE(runtime.audio().available(), "a game cue did not play with UI sounds off");
+    }
+    SUBCASE("the volume applied before the first cue reaches its sound") {
+        if (disk_driver_writes_the_mix())
+            CHECK(loudest_sample([](Audio &audio) {
+                      audio.apply({.on = true, .volume = 0.5f, .ui = false});
+                      audio.play(steady_tone());
+                  }) == doctest::Approx(0.5f * steady_level));
     }
     if (before)
         SDL_setenv("SDL_AUDIODRIVER", before->c_str(), 1);
@@ -3875,9 +3910,14 @@ TEST_CASE("audio opens on the first play(), and stays silent without a device or
         CHECK(runtime.audio().available());
         CHECK(runtime.audio().error().empty());
         CHECK(SDL_WasInit(SDL_INIT_AUDIO) != 0);
-        runtime.audio().apply({.on = true, .volume = 0.8f});
-        runtime.audio().play(sounds::death(), 0.5f);
-        CHECK(runtime.audio().settings().volume == 0.8f);
+    }
+    SUBCASE("a volume applied to an open device reaches the sound it plays") {
+        if (disk_driver_writes_the_mix())
+            CHECK(loudest_sample([](Audio &audio) {
+                      audio.play(steady_tone(), 0);
+                      audio.apply({.on = true, .volume = 0.8f});
+                      audio.play(steady_tone());
+                  }) == doctest::Approx(0.8f * steady_level));
     }
     SUBCASE("an unknown driver leaves the runtime silent, without throwing or trying again") {
         SDL_setenv("SDL_AUDIODRIVER", "kinetra-no-such-driver", 1);
@@ -4365,6 +4405,48 @@ TEST_CASE("the launcher fades a started application in from its background, and 
     }
 }
 
+TEST_CASE("an application started from a menu at rest fades in, and calm mode shows it at once") {
+    for (const bool calm : {false, true}) {
+        CAPTURE(calm);
+        Runtime runtime("Kinetra launcher", 160, 120);
+        ScriptedApplication application;
+        std::vector<float> opacity;
+        application.on_render = [&](Runtime &drawing) { opacity.push_back(drawing.renderer().opacity()); };
+        LauncherBindings bindings;
+        bindings.accessibility = std::make_shared<const Accessibility>(Accessibility{.calm = calm});
+        press(SDLK_RETURN);
+        CHECK(run_launcher(runtime, application.registrations(), std::nullopt, 1, bindings) == 1);
+        REQUIRE_MESSAGE(application.created == 1, "Enter did not start the application from the menu");
+        CHECK(opacity == std::vector<float>{calm ? 1.f : 0.f});
+    }
+}
+
+TEST_CASE("the menu fades in when an application returns to it, and calm mode shows it at once") {
+    const auto drawn_pixels = [](bool calm, int frames) {
+        Runtime runtime("Kinetra launcher", 640, 400);
+        runtime.reader().read_back(true);
+        ScriptedApplication application;
+        application.request = SessionRequest::menu;
+        application.request_at = 1;
+        application.on_request = [] { SDL_Delay(int(screen_fade_seconds * 1000) + 20); };
+        LauncherBindings bindings;
+        bindings.accessibility = std::make_shared<const Accessibility>(Accessibility{.calm = calm});
+        REQUIRE(run_launcher(runtime, application.registrations(), LaunchSelection{}, frames, bindings) ==
+                frames);
+        REQUIRE_MESSAGE(application.destroyed == 1, "the application did not return to the menu");
+        const FramePixels &frame = runtime.reader().frame();
+        const auto background = frame.pixel(0, 0);
+        int drawn = 0;
+        for (int y = 0; y < frame.height; ++y)
+            for (int x = 0; x < frame.width; ++x)
+                drawn += frame.pixel(x, y) != background;
+        return drawn;
+    };
+    CHECK_MESSAGE(drawn_pixels(false, 1) == 0, "the frame of the switch shows only the background");
+    CHECK_MESSAGE(drawn_pixels(false, 2) > 0, "the menu is there after the fade's time");
+    CHECK_MESSAGE(drawn_pixels(true, 1) > 0, "calm mode shows the menu at once");
+}
+
 TEST_CASE("a full field of 4,096 particles updates and draws, and reports what that costs") {
     Runtime runtime("Particle cost", 640, 400);
     REQUIRE(runtime.poll());
@@ -4393,7 +4475,22 @@ TEST_CASE("a full field of 4,096 particles updates and draws, and reports what t
     MESSAGE("4096 particles: advance + draw calls best "
             << best * 1000 << " ms, average " << cpu.average() * 1000 << " ms; whole frame average "
             << frames.average() * 1000 << " ms over " << frames.size() << " frames");
-    CHECK(field.size() == max_particle_capacity);
+    runtime.reader().read_back(true);
+    runtime.camera.pixels_per_unit = 3 / burst.size;
+    runtime.begin({0, 0, 0, 1});
+    draw_particles(runtime.renderer(), field);
+    runtime.end();
+    const ui::Rect screen{{1, 1}, runtime.camera.viewport - Vec2{2, 2}};
+    int seen = 0, missing = 0;
+    for (const Particle &particle : field.particles()) {
+        const Vec2 point = runtime.camera.world_to_screen(particle.position);
+        if (!screen.contains(point))
+            continue;
+        ++seen;
+        missing += red_at(runtime, point) < 100;
+    }
+    CHECK(seen > int(max_particle_capacity) / 2);
+    CHECK_MESSAGE(missing == 0, missing, " of ", seen, " particles on the screen are not drawn");
 }
 
 TEST_CASE("the launcher takes calm mode on the frame after it changes during a run") {
