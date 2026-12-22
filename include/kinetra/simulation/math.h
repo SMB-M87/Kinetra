@@ -13,6 +13,9 @@
 
 namespace kinetra {
 
+inline constexpr float half_turn = std::numbers::pi_v<float>;
+inline constexpr float quarter_turn = half_turn / 2;
+
 struct Vec2 {
     float x{}, y{};
     constexpr Vec2 operator+(Vec2 v) const { return {x + v.x, y + v.y}; }
@@ -145,6 +148,9 @@ inline Vec2 unit_vector(float angle) {
     return {kinetra::cos(angle), kinetra::sin(angle)};
 }
 
+constexpr float lerp(float a, float b, float t) {
+    return std::lerp(a, b, t);
+}
 inline Vec2 lerp(Vec2 a, Vec2 b, float t) {
     return a + (b - a) * t;
 }

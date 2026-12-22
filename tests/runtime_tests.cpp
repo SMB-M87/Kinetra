@@ -5476,7 +5476,7 @@ int blurred(const EllipseStage &stage, const ExactEllipse &shape) {
 
 TEST_CASE("an ellipse is the same one after half a turn, and with its radii exchanged after a quarter") {
     EllipseStage stage;
-    const float unit = stage.unit(), half_turn = 3.14159265f;
+    const float unit = stage.unit();
     const Vec2 center = Vec2{5.4f, -3.7f} * unit;
     for (const Vec2 pixels : {Vec2{90, 30}, Vec2{20, 100}, Vec2{70, 1.4f}, Vec2{80, 0}})
         for (const float angle : {0.35f, -1.9f}) {

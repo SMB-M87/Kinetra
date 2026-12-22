@@ -1,5 +1,6 @@
 #pragma once
 
+#include <kinetra/runtime/surface.h>
 #include <kinetra/simulation/math3.h>
 #include <kinetra/simulation/quaternion.h>
 #include <kinetra/view/eye_camera.h>
@@ -10,10 +11,7 @@
 #include <vector>
 
 namespace kinetra {
-
-struct Surface {
-    Color color{0.7f, 0.7f, 0.7f};
-};
+class RgbaImage;
 
 class LitMesh {
   public:
@@ -61,6 +59,8 @@ struct LitScene {
     Daylight light{};
     std::vector<LitPiece> fixed, moving;
     Shadows shadows{};
+    std::shared_ptr<const RgbaImage> murals{};
+    bool fine_grain{true};
 };
 
 }
