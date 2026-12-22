@@ -7,6 +7,7 @@ A board rolls down a ramp, through a bowl and onto a rail. To move it, a program
 - [Asking for the surface](#asking-for-the-surface)
 - [Face, smooth or edge](#face-smooth-or-edge)
 - [The five shapes](#the-five-shapes)
+- [A ridge with a round top](#a-ridge-with-a-round-top)
 - [Edges to slide on](#edges-to-slide-on)
 - [Invariants and contracts](#invariants-and-contracts)
 
@@ -62,6 +63,14 @@ All other surfaces are faces. Each size has a name, in `BasinSize`, `CurveSize`,
 - **Tube.** `length` runs along the middle line and `bend` is the radius of the bend, zero for a straight tube. The ends are round, so two tubes that meet share a ball there and leave no gap. A bend of one whole turn makes a closed ring. `tube_between` makes a straight tube, already in its place, from two points.
 - **Field.** Two lists of lines form a grid, with a height at each crossing. The lines need not be evenly spaced, so a wide lawn with one steep bank stays small; `even_lines` makes an even list. Heights go row by row, x first. Each cell is two triangles, split from its lowest x and y to its highest. Upright sides and a flat bottom close the field, so a point below the grass still has a depth and a way out.
 
+## A ridge with a round top
+
+A speed bump is none of these shapes: it rises in a hollow, runs straight and rounds off at the top. `rounded_ridge` in [rounded_ridge.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/rounded_ridge.h) builds it from several solids.
+
+The ridge stands on z = 0 around the origin. It rises along x, from `half_run` on either side to `height` in the middle, and is `width` wide along y. `foot_radius` rounds the hollows at the bottom and `crest_radius` the top. With both at zero it is a sharp wedge. A radius that does not fit becomes as large as fits, so a large number means "as round as possible".
+
+The feet are `Curve`s, so they are smooth. The crest is a stack of at most `crest_layers` `Block`s, with faces and edges.
+
 ## Edges to slide on
 
 A board can slide along a rail or along the rim of a block. Such a line is named by its solid and a number below `slide_edge_count(solid)`. A place on it is the distance `along` it from its start.
@@ -79,6 +88,7 @@ A tube always has one: number 0, its middle line. A block has the ones you name 
 - A `Tube`'s bend is wider than the tube itself. It is at most one turn long, and its ends may not run into each other unless they close the ring. Use two tubes for such a shape.
 - A `Field` has at least two increasing lines each way, one height per crossing, and every height above its bottom.
 - A `Solid`'s rotation has length one.
+- `rounded_ridge` refuses a ridge that is too thin for its size and a radius below zero.
 - A point that is not finite is refused with `std::invalid_argument`. Every other point gets a finite distance and a normal of length one, even the center of a bowl or the middle line of a tube, where all directions are equally near.
 - A number that is not a slide edge of the solid throws `std::out_of_range`. An `along` past the end of an open line stops at that end; on a closed ring it goes around.
 - A query far above a large `Field` looks at all its cells, so rule out what is far away first. A [scene](Engine-math-physics-solid-scene) does that for you, with the box that `bounds(solid)` gives.
