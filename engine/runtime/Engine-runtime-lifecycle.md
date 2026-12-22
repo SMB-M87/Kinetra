@@ -45,7 +45,7 @@ You get an exception when there is no window to work with:
 
 A driver that is too old counts as such a failure. Windows without a graphics driver offers only OpenGL 1.1. Kinetra checks this at once and names the version it found; otherwise the program would crash at its first drawing.
 
-Things you can do without are only noted as warnings in the log: an icon that does not load, a display that cannot be waited for, a driver that refuses [24 bits of depth](Engine-ui-camera-views-solids#solids-that-overlap). Pass your own `kinetra::Log` as the last argument to collect them, and keep it alive as long as the window. Without one the runtime makes a log that prints to the error output. The [workbench page](Work-workbench-log#categories) lists the categories.
+Things you can do without are only noted as warnings in the log: an icon that does not load, a display that cannot be waited for, a driver that refuses [24 bits of depth](Engine-ui-camera-views-solids#solids-that-overlap) or cannot keep the [last seconds of frames](Engine-runtime-history). Pass your own `kinetra::Log` as the last argument to collect them, and keep it alive as long as the window. Without one the runtime makes a log that prints to the error output. The [workbench page](Work-workbench-log#categories) lists the categories.
 
 ## Closing
 
@@ -57,18 +57,19 @@ The window shows the Kinetra icon, made by [make_icon.py](Tools#make_iconpy). Tw
 
 ## Inside the runtime
 
-The rest of the engine must never see SDL, which opens the window, or OpenGL, which draws. Both are hidden behind four internal parts. The runtime owns them and passes things between them:
+The rest of the engine must never see SDL, which opens the window, or OpenGL, which draws. Both are hidden behind five internal parts. The runtime owns them and passes things between them:
 
 | Internal part | Does | Knows about |
 | --- | --- | --- |
 | `Window` | The window, its events as an `Input`, showing a frame, and the [file dialog](Engine-runtime-file-dialog) | SDL |
 | `BatchRenderer` | Triangles, images and letters, and through its `SolidRenderer` the [solids of a tilted view](Engine-ui-camera-views-solids) and its `SceneTarget` their [smooth edges](Engine-ui-camera-views-drawing#smooth-edges) | OpenGL |
 | `FrameReader` | Copies a drawn frame into memory | OpenGL, only while it reads |
+| `FrameHistory` | Keeps the [last seconds](Engine-runtime-history#how-it-stays-out-of-the-way) of frames, shrunk; its `FrameRing` decides which frame is kept when, without a graphics card | OpenGL, only while it keeps |
 | `FramePacer` | How long to wait between frames | Neither |
 
 *Takeaway:* the parts know nothing of each other. What one needs from another passes through `Runtime` as an argument, so each can be understood and changed alone.
 
-You never use these directly. The public parts, `renderer()`, `reader()` and `pacer()`, each pass their calls on to one of them. Sound works the same way, with `audio()` in front of SDL's sound device.
+You never use these directly. The public parts, `renderer()`, `reader()`, `history()` and `pacer()`, each pass their calls on to one of them. Sound works the same way, with `audio()` in front of SDL's sound device.
 
 **The order of the members matters.** The window comes first in `Runtime::Impl`, so the graphics context exists before anything is made with it, and still exists when those things are deleted. Sound comes after the window, so its device closes before the window shuts SDL down. The runtime can be neither copied nor moved, because the public parts refer to it.
 

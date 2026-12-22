@@ -31,7 +31,7 @@ const bool panel_open = overlay.update(input, camera);   // every frame, in adva
 overlay.draw(runtime);                                   // last, in render()
 ```
 
-`update` returns true while the panel is open, also in the frame of the click that closes it. Skip the game's own input then, or that click fires a shot. To let the game stand still meanwhile, use a [`ModalPause`](Engine-runtime-time-control#pausing-for-a-panel).
+`update` returns true while the panel is open, also in the frame of the click that closes it. Skip the game's own input then, or that click fires a shot. To let the game stand still meanwhile, use a [`ModalPause`](Engine-runtime-time-control#pausing-for-a-panel). A press on the [GIF button](Engine-launcher-overlays-toolbar#the-gif-button) opens no panel, so it is told by `pointer_taken()` instead.
 
 **The values stay yours.** A row points to a variable of the application and changes it directly. There is no copy to keep in step and nothing to read back. The variable therefore has to live as long as the panel does. The panel itself remembers only whether it is open, which row has the focus and which help is unfolded.
 

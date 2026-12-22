@@ -1,11 +1,12 @@
 # The toolbar, its shortcuts and the panel layout
 
-In the top left corner of every game are two or three small buttons, and two key combinations do the same. This page explains how they work together with the settings panel and the debug menu, and how a test or a tool clicks on a panel without knowing its measurements.
+In the top left corner of every game are two to four small buttons, and two key combinations do the same as two of them. This page explains how they work together with the settings panel and the debug menu, and how a test or a tool clicks on a panel without knowing its measurements.
 
 ## Table of contents
 
 - [The toolbar](#the-toolbar)
-- [Three buttons and one finger](#three-buttons-and-one-finger)
+- [The GIF button](#the-gif-button)
+- [Small buttons and one finger](#small-buttons-and-one-finger)
 - [Two shortcuts](#two-shortcuts)
 - [The debug menu with the panel](#the-debug-menu-with-the-panel)
 - [Clicking the panel from a test](#clicking-the-panel-from-a-test)
@@ -16,25 +17,51 @@ In the top left corner of every game are two or three small buttons, and two key
 
 ## The toolbar
 
-While the [settings panel](Engine-launcher-overlays-settings) is closed it draws a row of small buttons, in three cells:
+While the [settings panel](Engine-launcher-overlays-settings) is closed it draws a row of small buttons, in cells:
 
 | Cell | From x | To x | Shows |
 | --- | --- | --- | --- |
 | SETTINGS | 0 | 64 | A gear; opens the panel |
 | Help | 64 | 88 | Nothing: the application draws its `?` here |
-| DEBUG | 88 | 136 | Shows or hides the debug menu, only in debug mode |
+| GIF | 88 | 122 | Nothing, unless the application [asks for it](#the-gif-button) |
+| DEBUG | 88, or 122 beside GIF | 136, or 170 beside GIF | Shows or hides the debug menu, only in debug mode |
 
-*Takeaway:* the row always ends at 136, whether DEBUG shows or not, so nothing shifts; your own buttons go to the right of that.
+*Takeaway:* debug mode never shifts anything, because the place of DEBUG stays free without it; only an application that shows GIF moves DEBUG, by 34 pixels.
 
-These numbers are window pixels and are named in `SettingsOverlay`, such as `help_button_right`. The row is 24 pixels high.
+These numbers are window pixels and are named in `SettingsOverlay`, such as `help_button_right`. The row is 24 pixels high. Put your own buttons to the right of `debug_cell(overlay.gif_button())`, and they are right with and without GIF.
 
 There are no buttons for time here. A game that wants pause and slow motion as buttons draws its own [buttons](Engine-ui-widgets#choosing-and-setting) and passes each press to its [`TimeControl`](Engine-runtime-time-control). Kinetra-Lab puts them on keys, in debug mode only.
 
-## Three buttons and one finger
+## The GIF button
 
-The buttons are small, so a finger gets [more room](Engine-ui-sizing#touch-targets) around each, and those areas overlap. `toolbar_at(point, device)` says which button a press belongs to, never two. Pass the other two rectangles of `toolbar_targets()` to your help button as its `rivals`, and both sides agree.
+An application that can make a film of its [last seconds](Engine-runtime-history) wants a button for it that every game puts in the same place. The toolbar has one, hidden until you ask:
 
-The area of DEBUG counts even while the button is hidden. Otherwise the help button would answer in a different place in debug mode.
+```cpp
+overlay.show_gif_button(GifButton::shown);        // once; again for a new overlay
+
+const bool panel_open = overlay.update(input, camera);
+if (overlay.gif_pressed())
+    start_saving();
+if (!panel_open && !overlay.pointer_taken())
+    handle_the_pointer(input);
+```
+
+The button does nothing by itself. Kinetra draws it and tells of the press; making the film, the file and the message are the application's work. `gif_pressed()` is true in one frame per press.
+
+**The game goes on, without that press.** `update` answers false, since no panel opened and there is no reason to pause. The press itself must still not fire a shot. `pointer_taken()` is therefore true from the press until the frame of the release, also when the pointer slides off the button. Keep the pointer from your game in those frames; held keys may go on. A finger is different: only its lifting makes a tap, so while it still rests on the button the game sees it.
+
+There is a key for the same purpose, `Key::f9`. The overlay does not react to it: read it in your application, next to `gif_pressed()`. For [explain mode](Engine-ui-explain) the button's card is `gif_button` in `SettingsCards`.
+
+## Small buttons and one finger
+
+The buttons are small, so a finger gets [more room](Engine-ui-sizing#touch-targets) around each, and those areas overlap. Two functions keep everyone agreed on who gets a press:
+
+- `toolbar_at(point, device, density, gif, debug)` says which button a press belongs to, never two.
+- `toolbar_targets(gif, debug)` gives the rectangles of SETTINGS, help, DEBUG and GIF, in that order. Pass all but the second to your help button as its `rivals`. A button without a place has an empty rectangle, which is never hit.
+
+For `gif` and `debug` pass `overlay.gif_button()` and `overlay.debug_button()`. If you leave them out, you get the row without GIF.
+
+**A hidden DEBUG keeps its area while GIF is hidden too.** Otherwise the help button would answer in a different place in debug mode. Beside GIF it is the other way round: a DEBUG that is not drawn has no area, or it would catch the taps that land just right of GIF.
 
 ## Two shortcuts
 

@@ -20,6 +20,7 @@ classDiagram
     Runtime *-- Renderer : renderer()
     Runtime *-- FramePacer : pacer()
     Runtime *-- FrameReader : reader()
+    Runtime *-- FrameHistory : history()
     Runtime *-- Impl : hidden
     Impl *-- Window
     Impl *-- BatchRenderer
@@ -29,9 +30,9 @@ classDiagram
 
 *Takeaway:* what you use is on the first row; what touches SDL and OpenGL is hidden behind `Impl`.
 
-You talk to four public parts. The **renderer** draws. The **pacer** keeps the frame rate steady. The **reader** copies the picture back out of the window, for a screenshot or a video. The **camera** says which part of the world is in view: the Runtime tells it how large the window is, your game decides where it looks.
+You talk to five public parts. The **renderer** draws. The **pacer** keeps the frame rate steady. The **reader** copies the picture back out of the window, for a screenshot or a video. The **history** keeps the [last seconds](Engine-runtime-history) of pictures, if you ask for it. The **camera** says which part of the world is in view: the Runtime tells it how large the window is, your game decides where it looks.
 
-These parts are thin. The real work happens in the hidden `Impl`, which owns the window, the drawing code and the sound; the pacer and the reader have their inner half there too. Hiding them keeps SDL and OpenGL out of the header, so your game never has to include them. Order matters here: the window is made first and closed last, because everything that draws needs it to exist.
+These parts are thin. The real work happens in the hidden `Impl`, which owns the window, the drawing code and the sound; the pacer, the reader and the history have their inner half there too. Hiding them keeps SDL and OpenGL out of the header, so your game never has to include them. Order matters here: the window is made first and closed last, because everything that draws needs it to exist.
 
 A Runtime cannot be copied or moved. That is a promise to you: a reference you got from `renderer()`, `input()` or `theme()` stays good for as long as the Runtime lives. [Inside the Runtime](Engine-runtime-lifecycle#inside-the-runtime) goes through the hidden parts one by one.
 

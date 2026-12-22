@@ -35,7 +35,7 @@ flowchart TD
 
 The folders follow these layers. `include/kinetra/view/` holds the headers without a window: input, actions, camera, time, and the menus as data. Logic and tests may use them freely. `include/kinetra/runtime/` needs the window, at least for drawing. The sources are in [src/runtime/](https://github.com/SMB-M87/Kinetra/tree/main/src/runtime), mostly one file per header.
 
-Below the window, four internal parts divide the work with SDL and OpenGL. They are explained in [the inside of the runtime](Engine-runtime-lifecycle#inside-the-runtime).
+Below the window, five internal parts divide the work with SDL and OpenGL. They are explained in [the inside of the runtime](Engine-runtime-lifecycle#inside-the-runtime).
 
 The headers without a window depend on each other as well, always in one direction:
 
