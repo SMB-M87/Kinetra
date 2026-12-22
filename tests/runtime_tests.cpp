@@ -279,8 +279,11 @@ struct DialogDesktop {
     DialogDesktop(const DialogDesktop &) = delete;
     DialogDesktop &operator=(const DialogDesktop &) = delete;
     ~DialogDesktop() {
-        for (const auto &[name, value] : before)
+        while (!before.empty()) {
+            const auto &[name, value] = before.back();
             value ? ::setenv(name, value->c_str(), 1) : ::unsetenv(name);
+            before.pop_back();
+        }
         std::filesystem::remove_all(folder);
     }
     void set(const char *name, const std::string &value) {
@@ -291,55 +294,59 @@ struct DialogDesktop {
 };
 }
 
+namespace {
+int frames_until_answer(Runtime &runtime) {
+    for (int frame = 1; frame <= 3000; ++frame) {
+        CHECK(runtime.poll());
+        runtime.begin();
+        runtime.end();
+        if (runtime.input().file)
+            return frame;
+        std::this_thread::sleep_for(std::chrono::milliseconds{5});
+    }
+    return 0;
+}
+}
+
 TEST_CASE("open_file() keeps the frames going and answers in one frame's input") {
-    std::optional<DialogDesktop> desktop;
+    const DialogDesktop desktop(
+        "while [ ! -e \"$here/go\" ]; do /bin/sleep 0.01; done\necho '/tmp/my run.txt'\n");
     Log log(LogLevel::warn);
     auto &records = log.add_sink<RingLogSink>(8);
-    const auto start = [&](const std::string &script) {
-        desktop.reset();
-        desktop.emplace(script);
-    };
-    const auto frames_until_answer = [](Runtime &runtime) {
-        for (int frame = 1; frame <= 3000; ++frame) {
-            CHECK(runtime.poll());
-            runtime.begin();
-            runtime.end();
-            if (runtime.input().file)
-                return frame;
-            std::this_thread::sleep_for(std::chrono::milliseconds{5});
-        }
-        return 0;
-    };
-    start("while [ ! -e \"$here/go\" ]; do /bin/sleep 0.01; done\necho '/tmp/my run.txt'\n");
-    {
-        Runtime runtime("Kinetra file dialog test", 320, 240, &log);
-        REQUIRE(runtime.can_open_file());
-        REQUIRE(runtime.open_file({"OPEN A FILE", {{"Replays", {"txt"}}}}));
-        for (int frame = 0; frame < 5; ++frame) {
-            CHECK(runtime.poll());
-            CHECK_FALSE(runtime.input().file);
-            CHECK_FALSE(runtime.open_file({}));
-        }
-        std::ofstream(desktop->folder / "go") << "go";
-        REQUIRE(frames_until_answer(runtime) > 0);
-        CHECK(runtime.input().file->outcome == FileOutcome::chosen);
-        CHECK(runtime.input().file->path == "/tmp/my run.txt");
-        CHECK(runtime.input().dropped.empty());
-        runtime.poll();
-        CHECK_FALSE(runtime.input().file);
-        CHECK(records.records().empty());
-    }
-    start("exit 7\n");
-    {
-        Runtime runtime("Kinetra file dialog test", 320, 240, &log);
-        REQUIRE(runtime.open_file({}));
-        REQUIRE(frames_until_answer(runtime) > 0);
-        CHECK(runtime.input().file->outcome == FileOutcome::failed);
-        REQUIRE(records.records().size() == 1);
-        CHECK(records.records().front().category == "runtime.file_dialog");
-    }
-    desktop->set("PATH", "");
     Runtime runtime("Kinetra file dialog test", 320, 240, &log);
+    REQUIRE(runtime.can_open_file());
+    REQUIRE(runtime.open_file({"OPEN A FILE", {{"Replays", {"txt"}}}}));
+    for (int frame = 0; frame < 5; ++frame) {
+        CHECK(runtime.poll());
+        CHECK_FALSE(runtime.input().file);
+        CHECK_FALSE(runtime.open_file({}));
+    }
+    std::ofstream(desktop.folder / "go") << "go";
+    REQUIRE(frames_until_answer(runtime) > 0);
+    CHECK(runtime.input().file->outcome == FileOutcome::chosen);
+    CHECK(runtime.input().file->path == "/tmp/my run.txt");
+    CHECK(runtime.input().dropped.empty());
+    runtime.poll();
+    CHECK_FALSE(runtime.input().file);
+    CHECK(records.records().empty());
+}
+
+TEST_CASE("a file dialog that breaks answers failed and is logged") {
+    const DialogDesktop desktop("exit 7\n");
+    Log log(LogLevel::warn);
+    auto &records = log.add_sink<RingLogSink>(8);
+    Runtime runtime("Kinetra file dialog test", 320, 240, &log);
+    REQUIRE(runtime.open_file({}));
+    REQUIRE(frames_until_answer(runtime) > 0);
+    CHECK(runtime.input().file->outcome == FileOutcome::failed);
+    REQUIRE(records.records().size() == 1);
+    CHECK(records.records().front().category == "runtime.file_dialog");
+}
+
+TEST_CASE("without a dialog open_file() refuses, and still names a wrong filter") {
+    DialogDesktop desktop("exit 1\n");
+    desktop.set("PATH", "");
+    Runtime runtime("Kinetra file dialog test", 320, 240);
     CHECK_FALSE(runtime.can_open_file());
     CHECK_FALSE(runtime.open_file({}));
     CHECK_THROWS_AS(runtime.open_file({"", {{"", {}}}}), std::invalid_argument);
