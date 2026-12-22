@@ -45,6 +45,7 @@
 - [Distance between shapes and time of impact](Engine-math-physics-shapes)
 - [Finding quickly which bodies may touch](Engine-math-physics-broad-phase)
 - [Solid shapes in 3D and the way to their surface](Engine-math-physics-solids)
+- [Many solids in one scene: what is near, what is hit](Engine-math-physics-solid-scene)
 - [Turning in 3D: rotations, poses and a bending arm](Engine-math-physics-turning)
 
 </details>

@@ -1,6 +1,6 @@
 # How the simulation library is tested
 
-How do you know that a ball does not pass through a wall, that a search finds the best move, or that a crowd never gets stuck? There are 54 test suites that check such things, without a window and most of them in a moment. This page tells which suite guards what, so that you know which to run after a change and where a new case belongs.
+How do you know that a ball does not pass through a wall, that a search finds the best move, or that a crowd never gets stuck? There are 55 test suites that check such things, without a window and most of them in a moment. This page tells which suite guards what, so that you know which to run after a change and where a new case belongs.
 
 ## Table of contents
 
@@ -40,7 +40,7 @@ Four habits return in many suites, so they are not repeated below:
 - **The sweeps.** [kinetra_sweeps](https://github.com/SMB-M87/Kinetra/blob/main/tests/sweep_tests.cpp) follows circles, [kinetra_translation_sweeps](https://github.com/SMB-M87/Kinetra/blob/main/tests/translation_sweep_tests.cpp) every pair of shapes, and [kinetra_moving_contacts](https://github.com/SMB-M87/Kinetra/blob/main/tests/moving_contact_tests.cpp) two bodies that both move, up to the point where the event budget runs out.
 - **The bounce.** [kinetra_contact_response](https://github.com/SMB-M87/Kinetra/blob/main/tests/contact_response_tests.cpp) checks that an elastic collision loses no momentum or energy.
 - **The world.** [kinetra_world_handles](https://github.com/SMB-M87/Kinetra/blob/main/tests/world_handles_tests.cpp) guards removing and reusing, [kinetra_world_sleep](https://github.com/SMB-M87/Kinetra/blob/main/tests/world_sleep_tests.cpp) that a sleeper stays the same to the bit.
-- **In 3D.** [kinetra_solid3](https://github.com/SMB-M87/Kinetra/blob/main/tests/solid3_tests.cpp) compares the distance to each solid shape with a dense sampling of its surface, and looks for a gap between a bowl and its deck. [kinetra_quaternion](https://github.com/SMB-M87/Kinetra/blob/main/tests/quaternion_tests.cpp) covers turning, blending and an arm that reaches.
+- **In 3D.** [kinetra_solid3](https://github.com/SMB-M87/Kinetra/blob/main/tests/solid3_tests.cpp) compares the distance to each solid shape with a dense sampling of its surface, and looks for a gap between a bowl and its deck. [kinetra_solid_scene](https://github.com/SMB-M87/Kinetra/blob/main/tests/solid_scene_tests.cpp) compares a scene with checking every solid, and shoots balls and rays at a thin rail that they must never pass. [kinetra_quaternion](https://github.com/SMB-M87/Kinetra/blob/main/tests/quaternion_tests.cpp) covers turning, blending and an arm that reaches.
 - **Moves with a gap.** [kinetra_box_moves](https://github.com/SMB-M87/Kinetra/blob/main/tests/box_move_tests.cpp) runs thousands of random scenes with one and two moving boxes.
 
 [kinetra_convergence](https://github.com/SMB-M87/Kinetra/blob/main/tests/convergence_tests.cpp) measures the error of [moving in steps](Engine-math-physics-integration): half the step must give about half the error. It also holds a set of difficult encounters for `steer`, several taken from i4sim: no turning back and forth, no steering into a corner, no endless dance in a corridor.
