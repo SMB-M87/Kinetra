@@ -14,7 +14,6 @@
 #include <cstdlib>
 #include <functional>
 #include <memory>
-#include <numbers>
 #include <utility>
 #include <vector>
 
@@ -25,7 +24,6 @@ using Rgba = std::array<std::uint8_t, 4>;
 using Picture = std::vector<std::uint8_t>;
 
 constexpr Color grey{0.5f, 0.5f, 0.5f};
-constexpr float half_turn = std::numbers::pi_v<float>;
 constexpr int width = 320, height = 240;
 
 std::shared_ptr<const LitMesh> lit(Mesh mesh) {
