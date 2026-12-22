@@ -3104,6 +3104,8 @@ TEST_CASE("run_launcher plays its attract scenes in turn over an untouched menu,
                 event.type = SDL_KEYDOWN;
                 event.key.keysym.sym = SDLK_RETURN;
                 send(event);
+                event.type = SDL_KEYUP;
+                send(event);
             }
         };
         return session;
