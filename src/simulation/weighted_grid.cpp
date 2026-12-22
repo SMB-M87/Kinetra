@@ -109,11 +109,13 @@ template <typename Hit> bool WeightedGrid::touches(Vec2 start, Vec2 goal, Vec2 e
 bool WeightedGrid::clear(Vec2 start, Vec2 goal, Vec2 extent, RouteTies ties) const {
     if (!finite(start) || !finite(goal) || !finite(extent) || extent.x < 0 || extent.y < 0)
         throw std::invalid_argument("Grid clearance requires finite points and nonnegative half extents");
+    const auto open = [&](Vec2 end) {
+        return !blocked(cell(end)) || (ties == RouteTies::travel && !open_cells(end).empty());
+    };
     const Vec2 low{std::min(start.x, goal.x) - extent.x, std::min(start.y, goal.y) - extent.y};
     const Vec2 high{std::max(start.x, goal.x) + extent.x, std::max(start.y, goal.y) + extent.y};
     if (low.x < 0 || low.y < 0 || high.x > static_cast<float>(width_) * cell_size_.x ||
-        high.y > static_cast<float>(height_) * cell_size_.y ||
-        (ties != RouteTies::travel && (blocked(cell(start)) || blocked(cell(goal)))))
+        high.y > static_cast<float>(height_) * cell_size_.y || !open(start) || !open(goal))
         return false;
     return !touches(start, goal, extent, [this](int id) { return blocked_[slot(id)] != 0; });
 }
@@ -194,8 +196,6 @@ std::vector<Vec2> WeightedGrid::path_by_travel(Vec2 start, Vec2 goal, Vec2 exten
     if (!clear(start, start, extent, on_edge) || !clear(goal, goal, extent, on_edge))
         return {};
     const auto starts = open_cells(start), goals = open_cells(goal);
-    if (starts.empty() || goals.empty())
-        return {};
     if (start == goal || (starts.size() == 1 && starts == goals && clear(start, goal, extent, on_edge)))
         return {goal};
 
@@ -242,6 +242,13 @@ std::vector<Vec2> WeightedGrid::path_by_travel(Vec2 start, Vec2 goal, Vec2 exten
             previous[slot(to)] = from;
         }
     };
+    const auto ends_in = [&](int from, int entered) {
+        const Offset back = place(from) - place(sink), side = place(entered) - place(sink);
+        const auto agrees = [](double came, double lies, double half) {
+            return std::abs(std::abs(lies) - half) > half * 1e-3 || came * lies >= 0;
+        };
+        return agrees(back.x, side.x, cell_size_.x / 2.0) && agrees(back.y, side.y, cell_size_.y / 2.0);
+    };
     const auto leave = [&](int node, int id) {
         const int x = id % width_, y = id / width_;
         for (int dy = -1; dy <= 1; ++dy)
@@ -251,7 +258,8 @@ std::vector<Vec2> WeightedGrid::path_by_travel(Vec2 start, Vec2 goal, Vec2 exten
                 const int next = (y + dy) * width_ + x + dx;
                 if (blocked(next) || (dx && dy && (blocked(id + dx) || blocked(id + dy * width_))))
                     continue;
-                if (std::ranges::find(goals, next) != goals.end() && (node == source || next != id))
+                if (std::ranges::find(goals, next) != goals.end() && (next != node || goals.size() > 1) &&
+                    ends_in(node, next))
                     offer(node, sink, next);
                 if (next != id)
                     offer(node, next, next);

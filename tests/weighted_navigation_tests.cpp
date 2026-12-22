@@ -720,6 +720,62 @@ TEST_CASE("route_target with ties by travel follows a route to the far border an
     CHECK_FALSE(border.clear({35, 15}, {41, 15}, {}, RouteTies::travel));
 }
 
+TEST_CASE("on a weighted grid the last leg to a goal on an edge costs the cell it ends in") {
+    auto around = open_scene(4, 3, {35, 15}, {20, 15});
+    around.weights[6] = 10;
+    CHECK(around.route() == std::vector<Vec2>{{25, 5}, {15, 15}, {20, 15}});
+    check_turns(around);
+
+    int routes = 0, dearer = 0;
+    for (unsigned seed = 1; seed <= 4000; ++seed) {
+        std::mt19937 random(seed);
+        const auto pick = [&](int low, int high) {
+            return std::uniform_int_distribution<int>(low, high)(random);
+        };
+        auto scene = open_scene(pick(2, 12), pick(2, 12), {}, {});
+        for (std::size_t id = 0; id < scene.blocked.size(); ++id) {
+            scene.blocked[id] = pick(0, 99) < 20 ? 1 : 0;
+            scene.weights[id] = 0.5f * float(pick(0, 4));
+        }
+        const auto point = [&] {
+            return Vec2{5 * float(pick(0, 2 * scene.columns)), 5 * float(pick(0, 2 * scene.rows))};
+        };
+        scene.start = point();
+        scene.goal = point();
+        const auto grid = scene.grid();
+        const auto cost = [&](const std::vector<Vec2> &route) {
+            double total = 0;
+            Vec2 from = scene.start;
+            for (Vec2 to : route) {
+                const Vec2 leg = to - from, beside = Vec2{-leg.y, leg.x} * 0.001f;
+                double weight = std::numeric_limits<double>::infinity();
+                for (Vec2 side : {beside, beside * -1.f})
+                    if (const int id = grid.cell(to - leg * 0.01f + side); !grid.blocked(id))
+                        weight = std::min(weight, double(grid.weight(id)));
+                total += double(length(leg)) * (1.0 + weight);
+                from = to;
+            }
+            return total;
+        };
+        const auto by_index = scene.route(RouteTies::index), by_travel = scene.route();
+        if (by_index.size() < 2)
+            continue;
+        ++routes;
+        dearer += by_travel.empty() || cost(by_travel) > cost(by_index) * (1 + 1e-5) ? 1 : 0;
+    }
+    CHECK(routes > 1000);
+    CHECK(dearer == 0);
+}
+
+TEST_CASE("clear with ties by travel refuses the seam between two blocked cells") {
+    WeightedGrid grid({50, 30}, {10, 10});
+    grid.block(6);
+    grid.block(7);
+    CHECK_FALSE(grid.clear({20, 12}, {20, 18}, {}, RouteTies::travel));
+    CHECK(grid.path({20, 12}, {20, 18}, {}, RouteTies::travel).empty());
+    CHECK(grid.clear({20, 10}, {20, 5}, {}, RouteTies::travel));
+}
+
 TEST_CASE("ties by travel find a route at the largest and the smallest cell sizes") {
     for (const float side : {3e19f, 1e-24f}) {
         CAPTURE(side);
