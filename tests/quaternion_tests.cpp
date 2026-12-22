@@ -5,8 +5,10 @@
 #include <doctest/doctest.h>
 
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <random>
+#include <stdexcept>
 
 using namespace kinetra;
 
@@ -141,6 +143,16 @@ TEST_CASE("a reach stays finite at its limits") {
     const auto along = two_joint_reach({}, {1, 0, 0}, 1, 1, {1, 0, 0});
     CHECK(length(along.joint) == doctest::Approx(1));
     CHECK(finite(two_joint_reach({}, {}, 1, 1, {}).joint));
+    for (const float offset : {1e-7f, 1e-17f, 3e-23f, 1e-30f}) {
+        CAPTURE(offset);
+        const auto tiny = two_joint_reach({}, {offset, 0, 0}, 1, 0.6f, {0, 0, 1});
+        CHECK(length(tiny.joint) == doctest::Approx(1));
+        CHECK(length(tiny.end - tiny.joint) == doctest::Approx(0.6f));
+        CHECK_FALSE(tiny.reached);
+    }
+    CHECK_THROWS_AS(two_joint_reach({}, {1, 0, 0}, -1, 1, {0, 0, 1}), std::invalid_argument);
+    CHECK_THROWS_AS(two_joint_reach({}, {1, 0, 0}, 1, std::numeric_limits<float>::quiet_NaN(), {0, 0, 1}),
+                    std::invalid_argument);
 }
 
 TEST_CASE("a fingerprint covers each part of a 3D vector in order") {

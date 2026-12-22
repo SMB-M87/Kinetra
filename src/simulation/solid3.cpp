@@ -239,7 +239,7 @@ SurfacePoint nearest_local(const Basin &basin, Vec3 point) {
     }
 
     const float room_x = flat.x - std::abs(point.x), room_y = flat.y - std::abs(point.y);
-    const bool over_flat = room_x >= 0 && room_y >= 0;
+    const bool over_flat = beside <= touching;
     Vec2 to_rim{};
     if (!over_flat)
         to_rim = aside * ((radius - beside) / beside);
@@ -291,8 +291,11 @@ ProfilePoint nearest_on_profile(const Curve &curve, Vec2 point) {
     consider(nearest_on_line(point, {0, 0}, back, {0, -1}, inside));
     if (curve.foot() > 0)
         consider(nearest_on_line(point, {0, 0}, {0, curve.foot()}, {-1, 0}, inside));
-    if (from_center > touching && (inside || from_center <= size.radius) && arm.x >= 0 &&
-        cross(arm, lip - center) >= 0) {
+    if (from_center <= touching) {
+        const float middle = size.arc / 2;
+        consider(
+            {size.radius - from_center, {-kinetra::sin(middle), kinetra::cos(middle)}, SurfaceKind::smooth});
+    } else if ((inside || from_center <= size.radius) && arm.x >= 0 && cross(arm, lip - center) >= 0) {
         const ProfilePoint hollow{std::abs(size.radius - from_center), arm / -from_center,
                                   SurfaceKind::smooth};
         if (hollow.distance <= best.distance)
@@ -339,10 +342,10 @@ LinePoint nearest_on_tube_line(const Tube &tube, Vec3 point) {
     }
     const Vec2 arm{point.x, point.y - size.bend};
     const float beside = length(arm);
-    const float turned = beside > 0 ? kinetra::atan2(arm.x, -arm.y) : 0;
+    const float turned = beside > touching ? kinetra::atan2(arm.x, -arm.y) : 0;
     const float angle = turned < 0 ? turned + 2 * pi : turned;
     if (tube.closed() || angle * size.bend <= size.length) {
-        const Vec2 on = beside > 0 ? arm * (size.bend / beside) : Vec2{0, -size.bend};
+        const Vec2 on = beside > touching ? arm * (size.bend / beside) : Vec2{0, -size.bend};
         return {std::min(angle * size.bend, size.length), {on.x, on.y + size.bend, 0}};
     }
     const Vec3 end = tube_line_at(tube, size.length).point;

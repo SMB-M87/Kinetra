@@ -782,21 +782,62 @@ TEST_CASE("a point with many nearest places still gets one of them") {
     const Solid ring{Tube{{.radius = 0.2f, .length = 2 * pi, .bend = 1}}};
     const Solid bent{Tube{{.radius = 0.2f, .length = 1, .bend = 1}}};
     const Solid pipe{Tube{{.radius = 0.2f, .length = 1, .bend = 0}}};
+    const Solid quarter{Curve{{.radius = 1, .height = 1, .width = 2, .arc = arc_to_height(1, 1)}}};
+    const Solid eighth{Curve{{.radius = 1, .height = 0.8f, .width = 2, .arc = pi / 4}}};
+    const Solid trough{Basin{
+        {.flat_half_extents = {0, 0.5f}, .radius = 0.6f, .slab_half_extents = {1, 1.5f}, .slab_depth = 1}}};
+    const Solid hook{Tube{{.radius = 0.15f, .length = 1.2f, .bend = 0.7f}}};
     struct Case {
         const Solid &solid;
         Vec3 point;
         float distance;
     };
     const Solid cube{box_block({1, 1, 1})};
-    for (const auto &[solid, point, distance] :
-         {Case{bowl, {}, 1}, Case{bowl, {0, 0, -1e-7f}, 1}, Case{ring, {0, 1, 0}, 0.8f},
-          Case{bent, {0, 1, 0}, 0.8f}, Case{pipe, {0.5f, 0, 0}, -0.2f}, Case{ring, {0, 2, 0}, -0.2f},
-          Case{cube, {}, -1}}) {
+    for (const auto &[solid, point, distance] : {Case{bowl, {}, 1},
+                                                 Case{bowl, {0, 0, -1e-7f}, 1},
+                                                 Case{ring, {0, 1, 0}, 0.8f},
+                                                 Case{bent, {0, 1, 0}, 0.8f},
+                                                 Case{pipe, {0.5f, 0, 0}, -0.2f},
+                                                 Case{ring, {0, 2, 0}, -0.2f},
+                                                 Case{cube, {}, -1},
+                                                 Case{quarter, {0, 0, 1}, 1},
+                                                 Case{quarter, {1e-7f, 0, 0.9999999f}, 1},
+                                                 Case{quarter, {5e-7f, 1.5f, 0.9999995f}, std::sqrt(1.25f)},
+                                                 Case{quarter, {3e-23f, 0, 1}, 1},
+                                                 Case{eighth, {0, 0, 1.5071068f}, 1},
+                                                 Case{eighth, {1e-7f, 0, 1.5071067f}, 1},
+                                                 Case{trough, {0, 0, 0.1f}, std::sqrt(0.37f)},
+                                                 Case{trough, {3e-23f, 0, 0.1f}, std::sqrt(0.37f)},
+                                                 Case{trough, {1e-23f, 0, 0.1f}, std::sqrt(0.37f)},
+                                                 Case{trough, {1e-7f, 0, 0.1f}, std::sqrt(0.37f)},
+                                                 Case{trough, {1e-23f, 0, -1e-23f}, 0.6f},
+                                                 Case{hook, {3e-23f, 0.7f, 0}, 0.55f},
+                                                 Case{hook, {-3e-23f, 0.7f, 1e-23f}, 0.55f},
+                                                 Case{pipe, {0.5f, 3e-23f, 1e-23f}, -0.2f}}) {
         const auto found = nearest_surface(solid, point);
+        CAPTURE(point.x);
         CAPTURE(point.y);
+        CAPTURE(point.z);
         CHECK(found.distance == doctest::Approx(distance));
         CHECK(length(found.normal) == doctest::Approx(1));
         CHECK(std::abs(nearest_surface(solid, found.on_surface(point)).distance) <= 1e-5f);
+    }
+}
+
+TEST_CASE("a full quarter pipe answers everywhere around its axis") {
+    const Solid pipe{Curve{{.radius = 1.8f, .height = 1.8f, .width = 2, .arc = arc_to_height(1.8f, 1.8f)}}};
+    std::mt19937 random{70};
+    for (int i = 0; i < 20000; ++i) {
+        const float x = 2e-6f * uniform_signed_unit(random);
+        const float y = uniform_between(random, -2, 2);
+        const float z = 1.8f + 2e-6f * uniform_signed_unit(random);
+        CAPTURE(x);
+        CAPTURE(y);
+        CAPTURE(z);
+        const auto found = nearest_surface(pipe, {x, y, z});
+        const float beside = std::max(std::abs(y) - 1, 0.f);
+        REQUIRE(found.distance == doctest::Approx(std::hypot(1.8f, beside)).epsilon(1e-5));
+        REQUIRE(length(found.normal) == doctest::Approx(1).epsilon(1e-5));
     }
 }
 

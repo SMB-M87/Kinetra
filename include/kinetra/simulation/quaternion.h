@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <stdexcept>
 
 namespace kinetra {
 
@@ -116,12 +117,14 @@ struct Reach {
 };
 
 inline Reach two_joint_reach(Vec3 root, Vec3 target, float upper, float lower, Vec3 bend_toward) {
+    if (!(std::isfinite(upper) && std::isfinite(lower) && upper >= 0 && lower >= 0))
+        throw std::invalid_argument("A reach needs finite lengths that are not negative");
     const Vec3 offset = target - root;
     const float wanted = length(offset);
     const float nearest = std::abs(upper - lower), farthest = upper + lower;
     const float reach = std::clamp(wanted, nearest, farthest);
     const Vec3 hint = normalized(bend_toward);
-    const Vec3 forward = wanted > 0       ? offset / wanted
+    const Vec3 forward = wanted > 1e-18f  ? offset / wanted
                          : hint == Vec3{} ? Vec3{1, 0, 0}
                                           : any_perpendicular(hint);
     Vec3 side = hint - forward * dot(hint, forward);
