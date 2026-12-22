@@ -220,7 +220,6 @@ def with_note(body: str, note: str) -> str:
     return f"{head}{note}{''.join(lines)}"
 
 
-SUMMARY = re.compile(r"<summary><b>(.+?)</b>")
 FOLD_TAG = re.compile(r"<details\b[^>]*>|</details>|<summary\b[^>]*>(.*?)</summary>", re.IGNORECASE)
 FOLD_COUNT = re.compile(r"\s*\(\d+\)\s*$")
 HIDDEN = re.compile(

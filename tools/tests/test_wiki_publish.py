@@ -419,7 +419,7 @@ class DocsBranchTest(unittest.TestCase):
         )
         wiki = self.wiki("wiki", "--docs", str(self.docs))
         sidebar = (wiki / "_Sidebar.md").read_text()
-        titles = wiki_publish.SUMMARY.findall(sidebar)
+        titles = re.findall(r"<summary><b>(.+?)</b>", sidebar)
         self.assertLess(titles.index("Readme and policies"), titles.index("Engine"))
         self.assertEqual(titles.index("Engine") + 1, titles.index("Tools"))
         self.assertLess(titles.index("Tools"), titles.index("Way of working"))
