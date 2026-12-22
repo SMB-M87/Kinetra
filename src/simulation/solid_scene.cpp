@@ -17,6 +17,7 @@ constexpr float unbounded = std::numeric_limits<float>::infinity();
 constexpr float solid_rounding = 4e-6f;
 constexpr float path_rounding = 1e-6f;
 constexpr float grazing = 1e-5f;
+constexpr float edge_doubt = 1e-3f;
 
 void require(bool valid, const char *message) {
     if (!valid)
@@ -209,10 +210,11 @@ struct Clearance {
     float distance{};
     Vec3 normal{};
     float empty_ball{unbounded};
+    float doubt{};
 };
 
 float safe_step(const Clearance &at, Vec3 direction, float allowed) {
-    const float room = at.distance - allowed, away = dot(direction, at.normal);
+    const float room = at.distance - allowed, away = dot(direction, at.normal) - at.doubt;
     if (at.empty_ball == unbounded)
         return away < 0 ? room / -away : unbounded;
     const float ball = std::max(at.empty_ball, at.distance);
@@ -238,7 +240,7 @@ std::optional<float> first_touch(const Path &path, float radius, float tolerance
             const float toward = -dot(path.direction, at.normal);
             const float back = toward > 0 ? std::max(radius - at.distance, 0.f) / toward : 0;
             const float touching = std::max(path.start, along - back);
-            return nearest(path.at(touching)).distance <= radius + tolerance ? touching : along;
+            return nearest(path.at(touching)).distance <= radius + tolerance / 2 ? touching : along;
         }
         const float proven = safe_step(at, path.direction, allowed);
         if (!(along + proven <= path.end))
@@ -302,7 +304,7 @@ struct Triangle {
         }
         if (over || !(nearest > 0))
             return {std::abs(height), height < 0 ? -normal : normal};
-        return {nearest, away / nearest};
+        return {nearest, away / nearest, unbounded, edge_doubt};
     }
 };
 
@@ -388,23 +390,6 @@ class FieldSweep {
     std::optional<float> best_;
 };
 
-float closer(const Solid &solid, const Path &path, float along, float radius, float tolerance) {
-    constexpr int most_steps = 8;
-    SurfacePoint at = nearest_surface(solid, path.at(along));
-    for (int step = 0; step < most_steps && at.distance > radius + tolerance / 2; ++step) {
-        const float toward = -dot(path.direction, at.normal);
-        if (!(toward > grazing))
-            break;
-        const float next = std::min(along + (at.distance - radius) / toward, path.end);
-        const SurfacePoint there = nearest_surface(solid, path.at(next));
-        if (there.distance < radius - tolerance || there.distance >= at.distance)
-            break;
-        along = next;
-        at = there;
-    }
-    return along;
-}
-
 std::optional<float> touch_field(const Solid &solid, const Field &field, const Path &path, float radius,
                                  float tolerance, const SurfacePoint &first) {
     Path local{to_local(solid.pose(), path.origin), rotated(path.direction, conjugate(solid.pose().rotation)),
@@ -413,8 +398,7 @@ std::optional<float> touch_field(const Solid &solid, const Field &field, const P
     if (first.distance <= 2 * tolerance && ahead < path.end &&
         nearest_surface(solid, path.at(ahead)).distance >= 2 * tolerance)
         local.start = ahead;
-    const auto touch = FieldSweep{field, local, radius, tolerance}.run();
-    return touch && radius < 2 * tolerance ? closer(solid, path, *touch, radius, tolerance) : touch;
+    return FieldSweep{field, local, radius, tolerance}.run();
 }
 
 std::optional<float> touch_along(const Solid &solid, const Path &path, float radius, float tolerance) {
@@ -427,7 +411,8 @@ std::optional<float> touch_along(const Solid &solid, const Path &path, float rad
         return touch_field(solid, *field, path, fitting, tolerance, first);
     return first_touch(path, fitting, tolerance, [&](Vec3 point) {
         const SurfacePoint surface = nearest_surface(solid, point);
-        return Clearance{surface.distance, surface.normal, empty_ball(solid, surface.kind)};
+        return Clearance{surface.distance, surface.normal, empty_ball(solid, surface.kind),
+                         surface.kind == SurfaceKind::edge ? edge_doubt : 0.f};
     });
 }
 

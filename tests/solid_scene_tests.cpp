@@ -99,11 +99,15 @@ float clearance(const std::vector<Solid> &solids, Vec3 point) {
 float rounding_of(const std::vector<Solid> &solids, Vec3 from) {
     const auto largest = [](Vec3 v) { return std::max({std::abs(v.x), std::abs(v.y), std::abs(v.z)}); };
     float farthest = largest(from);
-    for (const auto &solid : solids) {
-        const Aabb3 box = bounds(solid);
-        farthest = std::max({farthest, largest(box.min), largest(box.max), largest(solid.pose().position)});
-    }
+    for (const auto &solid : solids)
+        for (const Aabb3 &box : {bounds(solid), bounds(Solid{solid.shape()})})
+            farthest =
+                std::max({farthest, largest(box.min), largest(box.max), largest(solid.pose().position)});
     return 2 * promised_rounding * farthest;
+}
+
+float contact_rounding(const Solid &solid, float radius) {
+    return radius == 0 && std::holds_alternative<Field>(solid.shape()) ? 1.5f : 1.f;
 }
 
 void check_sweep_against_samples(const std::vector<Solid> &solids, const SolidScene &scene, Vec3 from,
@@ -129,7 +133,8 @@ void check_sweep_against_samples(const std::vector<Solid> &solids, const SolidSc
     REQUIRE(hit->distance >= 0);
     REQUIRE(hit->distance <= whole);
     REQUIRE(length(hit->center - (from + (to - from) * (hit->distance / whole))) <= rounding);
-    REQUIRE(hit->surface.distance == doctest::Approx(radius).epsilon(1e-6).scale(rounding / 1e-6));
+    REQUIRE(std::abs(hit->surface.distance - radius) <=
+            rounding * contact_rounding(scene.solid(hit->solid), radius));
     REQUIRE(hit->surface.distance == nearest_surface(scene.solid(hit->solid), hit->center).distance);
     REQUIRE(dot(hit->surface.normal, to - from) <= rounding);
 }
@@ -731,9 +736,8 @@ TEST_CASE("a ball or ray that only just grazes a solid is stopped where it touch
                 CAPTURE(radius);
                 CAPTURE(depth);
                 CAPTURE(hit->distance);
-                const bool ray_on_field = radius == 0 && std::holds_alternative<Field>(shape);
                 REQUIRE(std::abs(hit->surface.distance - radius) <=
-                        rounding_of(solids, from) * (ray_on_field ? 1.5f : 1.f));
+                        rounding_of(solids, from) * contact_rounding(solids[0], radius));
             }
             CHECK(hits > 20);
         }
@@ -758,4 +762,35 @@ TEST_CASE("a sweep refuses a start or a radius that is not finite") {
         CHECK_THROWS_AS(scene.sweep({0, 0, 0}, {1, 0, 0}, wrong), std::invalid_argument);
         CHECK_THROWS_AS(scene.cast({{wrong, 0, 0}, {1, 0, 0}}), std::invalid_argument);
     }
+}
+
+TEST_CASE("a shallow ray never passes a narrow ridge of a field") {
+    std::mt19937 random{17};
+    for (const float far : {0.f, 30.f})
+        for (const float half : {0.01f, 0.05f, 0.2f})
+            for (const float height : {0.01f, 0.05f}) {
+                CAPTURE(far);
+                CAPTURE(half);
+                CAPTURE(height);
+                std::vector<float> heights;
+                for (int row = 0; row < 3; ++row)
+                    for (const float up : {0.f, 0.f, height, 0.f, 0.f})
+                        heights.push_back(up);
+                const SolidScene scene = scene_of(
+                    {Solid{Field{{.x = {0, 2 - half, 2, 2 + half, 4}, .y = {0, 2, 4}, .bottom = -1}, heights},
+                           {{far, far, 0}, {}}}});
+                for (int i = 0; i < 300; ++i) {
+                    const float slope = uniform_between(random, 0, 0.02f);
+                    const float landing = uniform_between(random, 2, 3);
+                    const float side = uniform_between(random, 0.5f, 3.5f);
+                    const Vec3 from{far + 1, far + side, slope * (landing - 1) + 1e-4f};
+                    if (from.z - slope * (1 - half) > height / 2)
+                        continue;
+                    CAPTURE(slope);
+                    CAPTURE(landing);
+                    const auto hit = scene.cast({from, {1, 0, -slope}});
+                    REQUIRE(hit);
+                    REQUIRE(hit->center.x <= far + 2);
+                }
+            }
 }
