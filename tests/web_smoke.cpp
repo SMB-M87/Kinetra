@@ -28,6 +28,7 @@ constexpr int checked_frame = 3;
 constexpr Color background{0.2f, 0.6f, 0.9f, 1};
 constexpr Vec2 block_offset{-4, 1};
 constexpr float block_height = 1;
+constexpr Vec2 mark_offset{0.3f, 0};
 constexpr Vec2 ball_offset{4, 1};
 constexpr float ball_radius = 1;
 
@@ -60,6 +61,12 @@ class SmokeSession final : public Session {
             runtime.renderer().box(block, {1.5f, 1.5f}, 0, {0, 0, 0});
             runtime.solids().box(block, {0.5f, 0.5f}, 0, {0, block_height}, {1, 0, 0});
             runtime.solids().circle(block + Vec2{0, 1}, 0.5f, {0, block_height}, {0, 1, 0});
+            {
+                const auto on_floor = runtime.raised(0, BehindSolids::hidden);
+                runtime.renderer().box(block + Vec2{0, block_height}, {0.1f, 0.1f}, 0, {0, 0, 1});
+            }
+            const auto on_top = runtime.raised(block_height, BehindSolids::hidden);
+            runtime.renderer().box(block + mark_offset, {0.1f, 0.1f}, 0, {0, 0, 1});
         }
         {
             const auto scene = runtime.scene(perspective_view);
@@ -72,7 +79,8 @@ class SmokeSession final : public Session {
         if (++frames_ != checked_frame)
             return;
         check_scene(runtime, *eye.screen(at_height(block, block_height)),
-                    *eye.screen(at_height(block + Vec2{0, 0.5f}, 0.2f)));
+                    *eye.screen(at_height(block + Vec2{0, 0.5f}, 0.2f)),
+                    *eye.screen(at_height(block + mark_offset, block_height)));
         check_mesh(runtime, *near_eye.screen(at_height(ball, 2 * ball_radius)),
                    *near_eye.screen(at_height(ball + Vec2{0, 1.2f}, 0.2f)),
                    *near_eye.screen(at_height(ball + Vec2{1.3f, -1.3f}, 0)));
@@ -99,11 +107,13 @@ class SmokeSession final : public Session {
                                        int(point.y * float(frame.height) / runtime.camera.viewport.y));
         return {pixel[0], pixel[1], pixel[2]};
     }
-    void check_scene(const Runtime &runtime, Vec2 top, Vec2 hidden) {
+    void check_scene(const Runtime &runtime, Vec2 top, Vec2 hidden, Vec2 mark) {
         if (at(runtime, top)[0] != 255 || at(runtime, top)[1] != 0)
             fail("the block's top face has another color");
         if (at(runtime, hidden)[1] != 0)
             fail("a far solid shines through the near block");
+        if (at(runtime, mark) != std::array{0, 0, 255})
+            fail("the mark on the block has another color");
     }
     void check_mesh(const Runtime &runtime, Vec2 top, Vec2 hidden, Vec2 floor) {
         const auto lit = at(runtime, top);

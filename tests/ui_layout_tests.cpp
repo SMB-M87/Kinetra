@@ -163,6 +163,25 @@ TEST_CASE("the default theme is the picked style, Calm") {
     CHECK(same(theme.style(TextRole::small).color, theme.colors.dim));
 }
 
+TEST_CASE("every icon of the default theme has a picture of its own, five pixels wide") {
+    using kinetra::ui::Icon;
+    constexpr auto theme = kinetra::ui::default_theme();
+    constexpr std::array icons{Icon::fold_closed, Icon::fold_open, Icon::check_off, Icon::check_on,
+                               Icon::radio_off,   Icon::radio_on,  Icon::close,     Icon::help,
+                               Icon::gear,        Icon::pause,     Icon::play,      Icon::step};
+    static_assert(icons.size() == kinetra::ui::icon_count);
+    for (std::size_t i = 0; i < icons.size(); ++i) {
+        CAPTURE(i);
+        const auto &picture = theme.icon(icons[i]);
+        CHECK(std::any_of(picture.begin(), picture.end(), [](unsigned char row) { return row != 0; }));
+        CHECK(std::all_of(picture.begin(), picture.end(), [](unsigned char row) { return row < 32; }));
+        for (std::size_t j = i + 1; j < icons.size(); ++j) {
+            CAPTURE(j);
+            CHECK(picture != theme.icon(icons[j]));
+        }
+    }
+}
+
 TEST_CASE("the default theme's legend colors are all different") {
     constexpr auto theme = kinetra::ui::default_theme();
     const auto &categories = theme.colors.categories;

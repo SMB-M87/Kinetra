@@ -25,10 +25,10 @@ class BatchRenderer {
     void begin_inset(int x, int y, int width, int height, Color background, float opacity = 1);
     void end_inset(int width, int height);
     void vertex(Vec2 point, Color color);
-    void begin_scene(const Mat4 &matrix);
+    void begin_scene(const Mat4 &matrix, const Mat4 &on_tops);
     void end_scene();
     void free_released_meshes();
-    void floor_vertex(Vec2 world, Color color);
+    void scene_vertex(Vec3 point, Color color, BehindSolids behind);
     SolidRenderer &solids();
     void flush();
     void image(const std::shared_ptr<const RgbaImage> &image, std::span<const std::uint8_t> pixels,
@@ -47,7 +47,16 @@ class BatchRenderer {
         float x, y, u, v, r, g, b, a;
     };
 
+    struct SceneVertex {
+        Vec3 point;
+        Color color;
+    };
+    struct Scene {
+        Mat4 matrix, on_tops;
+    };
+
     void flush_shapes();
+    void flush_scene_shapes();
     void flush_solids();
     void flush_glyphs();
 
@@ -55,9 +64,11 @@ class BatchRenderer {
                             std::span<const std::uint8_t> pixels);
 
     unsigned int program_{}, vao_{}, vbo_{};
-    unsigned int floor_program_{};
-    int floor_scene_{};
-    std::optional<Mat4> scene_;
+    unsigned int scene_program_{}, scene_vao_{}, scene_vbo_{};
+    int scene_matrix_{};
+    std::optional<Scene> scene_;
+    std::vector<SceneVertex> scene_vertices_;
+    BehindSolids behind_solids_{BehindSolids::shown};
     std::unique_ptr<SolidRenderer> solids_;
     unsigned int image_program_{}, texture_{};
     int image_bounds_{};

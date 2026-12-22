@@ -23,6 +23,7 @@ class SolidRenderer {
               Color color);
     void prism(const Mesh &mesh, SolidHeight rise, Color color);
     bool pending() const { return pending_; }
+    bool drawn_in_scene() const { return depth_is_clear_; }
     void flush(const Mat4 &matrix);
 
   private:
