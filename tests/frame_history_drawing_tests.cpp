@@ -5,6 +5,7 @@
 #include <kinetra/runtime/engine.h>
 #include <kinetra/runtime/scene.h>
 #include <kinetra/runtime/solids.h>
+#include <kinetra/simulation/log.h>
 
 #include <doctest/doctest.h>
 
@@ -27,7 +28,7 @@ constexpr FrameHistorySettings every_frame{.seconds = 1, .frames_per_second = 10
 struct Stage {
     Runtime runtime;
 
-    Stage(int width, int height) : runtime("Kinetra frame history", width, height) {
+    Stage(int width, int height, Log *log = nullptr) : runtime("Kinetra frame history", width, height, log) {
         runtime.pacer().fix_frame_times(tick);
         runtime.pacer().limit_frames(false);
         runtime.reader().read_back(true);
@@ -229,4 +230,245 @@ TEST_CASE("the history keeps nothing until it is asked to, and nothing after it 
     history.keep(every_frame);
     CHECK_FALSE(stage.settled().empty());
     CHECK(glGetError() == GL_NO_ERROR);
+}
+
+namespace {
+template <class Function> struct Replaced {
+    Function &place;
+    const Function real;
+
+    Replaced(Function &replaced, Function other) : place(replaced), real(replaced) { place = other; }
+    ~Replaced() { place = real; }
+    Replaced(const Replaced &) = delete;
+    Replaced &operator=(const Replaced &) = delete;
+};
+
+struct Card {
+    bool busy{};
+    int waits{}, maps{}, reads{}, made{};
+};
+Card card;
+PFNGLCLIENTWAITSYNCPROC real_wait = nullptr;
+PFNGLMAPBUFFERRANGEPROC real_map = nullptr;
+PFNGLREADPIXELSPROC real_read = nullptr;
+PFNGLGENTEXTURESPROC real_textures = nullptr;
+PFNGLGENBUFFERSPROC real_buffers = nullptr;
+PFNGLGENFRAMEBUFFERSPROC real_framebuffers = nullptr;
+
+GLenum APIENTRY watched_wait(GLsync fence, GLbitfield flags, GLuint64 timeout) {
+    if (timeout > 0)
+        ++card.waits;
+    return card.busy ? GL_TIMEOUT_EXPIRED : real_wait(fence, flags, timeout);
+}
+void *APIENTRY watched_map(GLenum target, GLintptr offset, GLsizeiptr size, GLbitfield access) {
+    ++card.maps;
+    return real_map(target, offset, size, access);
+}
+void APIENTRY watched_read(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type,
+                           void *pixels) {
+    ++card.reads;
+    real_read(x, y, width, height, format, type, pixels);
+}
+void APIENTRY watched_textures(GLsizei count, GLuint *names) {
+    card.made += count;
+    real_textures(count, names);
+}
+void APIENTRY watched_buffers(GLsizei count, GLuint *names) {
+    card.made += count;
+    real_buffers(count, names);
+}
+void APIENTRY watched_framebuffers(GLsizei count, GLuint *names) {
+    card.made += count;
+    real_framebuffers(count, names);
+}
+GLenum APIENTRY refused_framebuffer(GLenum) {
+    return GL_FRAMEBUFFER_UNSUPPORTED;
+}
+
+struct WatchedCard {
+    Replaced<PFNGLCLIENTWAITSYNCPROC> wait{glad_glClientWaitSync, watched_wait};
+    Replaced<PFNGLMAPBUFFERRANGEPROC> map{glad_glMapBufferRange, watched_map};
+    Replaced<PFNGLREADPIXELSPROC> read{glad_glReadPixels, watched_read};
+    Replaced<PFNGLGENTEXTURESPROC> textures{glad_glGenTextures, watched_textures};
+    Replaced<PFNGLGENBUFFERSPROC> buffers{glad_glGenBuffers, watched_buffers};
+    Replaced<PFNGLGENFRAMEBUFFERSPROC> framebuffers{glad_glGenFramebuffers, watched_framebuffers};
+
+    WatchedCard() {
+        card = {};
+        real_wait = wait.real;
+        real_map = map.real;
+        real_read = read.real;
+        real_textures = textures.real;
+        real_buffers = buffers.real;
+        real_framebuffers = framebuffers.real;
+    }
+};
+
+constexpr FrameHistorySettings three_seconds{.seconds = 3, .frames_per_second = 10, .longest_side = 100};
+
+Color numbered(int number) {
+    return {float(number * 10) / 255, 0, 0, 1};
+}
+
+void number_frames(Stage &stage, int first, int last) {
+    for (int number = first; number <= last; ++number) {
+        stage.frame(numbered(number));
+        glFinish();
+    }
+}
+
+std::vector<int> first_numbers(const KeptFrames &frames, std::size_t count) {
+    REQUIRE(frames.size() >= count);
+    std::vector<int> result;
+    for (std::size_t i = 0; i < count; ++i)
+        result.push_back(first_pixel(*frames[i])[0] / 10);
+    return result;
+}
+
+std::size_t kept_bytes(const KeptFrames &frames) {
+    std::size_t bytes = 0;
+    for (const auto &frame : frames)
+        bytes += frame->bytes();
+    return bytes;
+}
+}
+
+TEST_CASE("a slow frame lengthens the picture that stood on the screen before it, not itself") {
+    Stage stage(200, 100);
+    number_frames(stage, 0, 0);
+    stage.runtime.history().keep(three_seconds);
+    number_frames(stage, 1, 2);
+    stage.runtime.pacer().fix_frame_times(0.4);
+    number_frames(stage, 3, 3);
+    stage.runtime.pacer().fix_frame_times(tick);
+    number_frames(stage, 4, 9);
+    CHECK(first_numbers(stage.runtime.history().frames(), 8) == std::vector<int>{1, 2, 2, 2, 2, 3, 4, 5});
+}
+
+TEST_CASE("a graphics card that falls behind costs pictures and never a wait") {
+    Stage stage(200, 100);
+    stage.runtime.reader().read_back(false);
+    number_frames(stage, 0, 0);
+    stage.runtime.history().keep(three_seconds);
+    const WatchedCard watched;
+    card.busy = true;
+    number_frames(stage, 1, 6);
+    CHECK(stage.runtime.history().frames().empty());
+    CHECK_MESSAGE(card.maps == 0, "mapping a buffer the card still writes would wait for it");
+    CHECK(card.reads == 3);
+    card.busy = false;
+    number_frames(stage, 7, 11);
+    CHECK(card.waits == 0);
+    const auto numbers = first_numbers(stage.runtime.history().frames(), 8);
+    CHECK_MESSAGE((numbers == std::vector<int>{1, 2, 3, 3, 3, 3, 7, 8}),
+                  "the picture before a skipped one fills its place");
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("pictures under way when the window or the settings change never reach the new history") {
+    Stage stage(300, 160);
+    auto &history = stage.runtime.history();
+    const WatchedCard watched;
+    const auto only_blue = [&](int width, int height) {
+        card.busy = false;
+        for (int step = 0; step < 5; ++step) {
+            stage.frame({0, 0, 1, 1});
+            glFinish();
+        }
+        const auto kept = history.frames();
+        REQUIRE(kept.size() >= 3);
+        for (const auto &frame : kept) {
+            CHECK(frame->width() == width);
+            CHECK(frame->height() == height);
+            CHECK((first_pixel(*frame) == std::array<std::uint8_t, 3>{0, 0, 255}));
+        }
+    };
+    const auto red_under_way = [&] {
+        card.busy = true;
+        for (int step = 0; step < 4; ++step)
+            stage.frame({1, 0, 0, 1});
+    };
+    history.keep(three_seconds);
+    red_under_way();
+    SDL_SetWindowSize(SDL_GL_GetCurrentWindow(), 200, 100);
+    REQUIRE(stage.runtime.poll());
+    only_blue(100, 50);
+    red_under_way();
+    FrameHistorySettings smaller = three_seconds;
+    smaller.longest_side = 50;
+    history.keep(smaller);
+    CHECK(history.frames().empty());
+    only_blue(50, 25);
+    red_under_way();
+    history.keep(std::nullopt);
+    history.keep(smaller);
+    only_blue(50, 25);
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("a driver that refuses the history costs one warning, and the game goes on") {
+    Log log{LogLevel::warn};
+    const auto &records = log.add_sink<RingLogSink>(8);
+    Stage stage(200, 100, &log);
+    const auto before = records.records().size();
+    {
+        const Replaced<PFNGLCHECKFRAMEBUFFERSTATUSPROC> refused{glad_glCheckFramebufferStatus,
+                                                                refused_framebuffer};
+        stage.runtime.history().keep(every_frame);
+        for (int step = 0; step < 6; ++step) {
+            stage.frame({0, 1, 0, 1});
+            glFinish();
+            CHECK((stage.runtime.reader().frame().pixel(100, 50) ==
+                   std::array<std::uint8_t, 4>{0, 255, 0, 255}));
+        }
+    }
+    CHECK(stage.runtime.history().frames().empty());
+    REQUIRE(records.records().size() == before + 1);
+    CHECK(records.records().back().level == LogLevel::warn);
+    CHECK(records.records().back().category == "runtime.history");
+    CHECK(glGetError() == GL_NO_ERROR);
+    stage.runtime.history().keep(std::nullopt);
+    stage.runtime.history().keep(every_frame);
+    CHECK_MESSAGE(!stage.settled().empty(), "asking again after a stop tries again");
+}
+
+TEST_CASE("without a history a frame reads nothing back and makes nothing on the graphics card") {
+    Stage stage(200, 100);
+    stage.runtime.reader().read_back(false);
+    const auto shapes = [&] { stage.runtime.renderer().circle(stage.runtime.camera.position, 1, {1, 1, 1}); };
+    stage.runtime.draw_over(shapes);
+    stage.frame({1, 0, 0, 1}, shapes);
+    const WatchedCard watched;
+    for (int step = 0; step < 5; ++step)
+        stage.frame({1, 0, 0, 1}, shapes);
+    CHECK(card.reads == 0);
+    CHECK(card.made == 0);
+    stage.runtime.history().keep(every_frame);
+    stage.frame({1, 0, 0, 1}, shapes);
+    CHECK(card.reads == 1);
+    CHECK(card.made > 0);
+    stage.runtime.history().keep(std::nullopt);
+    card = {};
+    stage.frame({1, 0, 0, 1}, shapes);
+    CHECK(card.reads == 0);
+    CHECK(card.made == 0);
+}
+
+TEST_CASE("a full history stays within its bytes at every window size") {
+    FrameHistorySettings tight = every_frame;
+    tight.bytes = std::size_t{10} * 200 * KeptFrame::bytes_per_pixel;
+    Stage stage(400, 360);
+    stage.runtime.history().keep(tight);
+    for (const auto &[width, height] : {std::array{400, 300}, std::array{120, 360}, std::array{200, 100}}) {
+        CAPTURE(width);
+        CAPTURE(height);
+        SDL_SetWindowSize(SDL_GL_GetCurrentWindow(), width, height);
+        REQUIRE(stage.runtime.poll());
+        number_frames(stage, 0, 14);
+        const auto kept = stage.runtime.history().frames();
+        CHECK(stage.runtime.reader().frame().width == width);
+        CHECK(kept.size() == 10);
+        CHECK(kept_bytes(kept) <= tight.bytes);
+        CHECK(kept_bytes(kept) > tight.bytes / 3);
+    }
 }
