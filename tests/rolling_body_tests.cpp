@@ -246,19 +246,19 @@ TEST_CASE("the turning circle follows from wheelbase, steering and lean, forward
                 }
 }
 
-TEST_CASE("nothing but a push, a moved weight or help adds energy") {
+float most_gained(float lean_rate, float lean) {
     const auto solids = park();
     const SolidScene scene = scene_of(solids);
     std::mt19937 random{41};
     float most = 0;
     for (int ride = 0; ride < 60; ++ride) {
-        CAPTURE(ride);
         RollingBody body = random_rider(random);
         RollingSettings strict = body.settings();
         strict.balance_help = strict.landing_help = 0;
-        strict.lean_rate = 0;
+        strict.lean_rate = lean_rate;
         body.settings(strict);
         RollingControls controls = holding(0.8f);
+        controls.lean = lean;
         float least = energy(body);
         for (int i = 0; i < 480; ++i) {
             if (i % 60 == 0)
@@ -269,7 +269,91 @@ TEST_CASE("nothing but a push, a moved weight or help adds energy") {
             least = std::min(least, now);
         }
     }
-    CHECK(most < 0.02f * gravity);
+    return most / gravity;
+}
+
+TEST_CASE("with a lean rate of zero nothing but a push, a moved weight or help adds energy") {
+    CHECK(most_gained(0, 0) < 0.02f);
+}
+
+TEST_CASE("at the default lean rate, leaning and coming upright add less than 30 centimetres of height") {
+    for (const float lean : {-0.3f, 0.f, 0.3f}) {
+        CAPTURE(lean);
+        CHECK(most_gained(RollingSettings{}.lean_rate, lean) < 0.3f);
+    }
+}
+
+TEST_CASE("a body in a narrowing gap never stands still while it reports speed") {
+    for (const float turned : {0.05f, 0.1f, 0.2f, 0.3f})
+        for (const float room : {0.2f, 0.3f})
+            for (const float speed : {2.f, 5.f, 8.f})
+                for (const float yaw : {-0.2f, -0.1f, 0.f, 0.1f, 0.2f, 0.3f}) {
+                    CAPTURE(turned);
+                    CAPTURE(room);
+                    CAPTURE(speed);
+                    CAPTURE(yaw);
+                    SolidScene scene;
+                    scene.insert(floor_block());
+                    for (const float side : {-1.f, 1.f})
+                        scene.insert(Solid{box_block({5, 0.5f, 1.5f}),
+                                           Pose{{1.5f, side * (room + 0.5f), 1.5f}, yawed(-side * turned)}});
+                    RollingBody body = rider_at({}, {-2, 0, wheel_radius}, yawed(yaw), 0.6f,
+                                                rotated({speed, 0, 0}, yawed(yaw)));
+                    StandStill still;
+                    int longest = 0;
+                    for (int i = 0; i < 240; ++i) {
+                        still.step(body, scene, {});
+                        longest = std::max(longest, still.steps);
+                    }
+                    CHECK(longest < 5);
+                }
+}
+
+TEST_CASE("a straight hit on a wall turns a body to neither side and is no load on the floor") {
+    SolidScene scene;
+    scene.insert(floor_block());
+    scene.insert(Solid{box_block({0.5f, 5, 3}), Pose{{1.5f, 0, 3}, {}}});
+    for (const float speed : {2.f, 5.f, 8.f}) {
+        CAPTURE(speed);
+        RollingBody body = rider_at({}, {0, 0, wheel_radius}, {}, 0.6f, {speed, 0, 0});
+        float turned = 0, load = 0;
+        for (int i = 0; i < 120; ++i) {
+            body.step(scene, {}, step);
+            turned = std::max(turned, std::abs(body.state().angular_velocity.z));
+            for (const auto &wheel : body.state().wheels)
+                if (wheel && wheel->normal.z > 0.9f)
+                    load = std::max(load, wheel->load);
+        }
+        CHECK(body.state().velocity.x < 0.1f * speed);
+        CHECK(turned < 0.02f * speed);
+        CHECK(load < 75 * speed / step / 6);
+    }
+}
+
+TEST_CASE("a weight keeps its acceleration when a hit cuts the step") {
+    SolidScene scene;
+    scene.insert(floor_block());
+    for (int bar = 0; bar < 9; ++bar)
+        scene.insert(tube_between({static_cast<float>(bar) * 0.2f - 0.8f, -2, 0.1f},
+                                  {static_cast<float>(bar) * 0.2f - 0.8f, 2, 0.1f}, 0.02f));
+    for (const float seconds : {step, 1.f / 30})
+        for (const float fall : {2.f, 5.f, 9.f}) {
+            RollingBody body = rider_at({}, {0, 0, 0.6f}, {}, 0.6f, {1, 0, -fall});
+            float fastest = 0;
+            for (int i = 0; i < 30 && !body.state().weight_contact; ++i) {
+                const RollingControls controls = holding(i % 8 < 4 ? 0.9f : 0.5f);
+                const Vec3 before = body.state().weight_velocity;
+                body.step(scene, controls, seconds);
+                fastest = std::max(fastest, length(body.state().weight_velocity - before) / seconds);
+            }
+            CHECK(fastest < 10.1f);
+        }
+}
+
+TEST_CASE("a pose with a rotation of another size places the body as the turn it stands for") {
+    const Vec3 weight{0.1f, 0, 0.6f};
+    const auto large = rolling_state_at({{0, 0, 1}, {2, 0, 0, 2}}, weight);
+    CHECK(length(large.pose().position - Vec3{0, 0, 1}) < 1e-5f);
 }
 
 TEST_CASE("a landing keeps the speed along the ground and loses the fall") {
@@ -647,6 +731,66 @@ TEST_CASE("a slide starts only close to an edge, at a small angle and when asked
     CHECK(body.state().pose().position.z > 0.7f);
 }
 
+Solid ledge(float half_width) {
+    const std::array pairs{Block::CornerPair{4, 5}, Block::CornerPair{6, 7}};
+    return Solid{Block{box_block({6, half_width, 0.2f}).corners(), pairs}, Pose{{0, 0, 0.5f}, {}}};
+}
+
+int steps_slid(RollingBody &body, const Solid &solid, float lean, int steps) {
+    SolidScene scene;
+    scene.insert(solid);
+    RollingControls controls = holding(0.6f);
+    controls.slide = true;
+    controls.lean = lean;
+    int slid = 0;
+    for (int i = 0; i < steps; ++i) {
+        body.step(scene, controls, step);
+        slid += body.state().sliding();
+    }
+    return slid;
+}
+
+RollingSettings with_help() {
+    RollingSettings settings;
+    settings.balance_help = 300;
+    settings.landing_help = 150;
+    return settings;
+}
+
+TEST_CASE("a body that lands on a square rail slides, also when it is turned or off the middle") {
+    for (const float half_width : {0.025f, 0.04f})
+        for (const float turned : {-0.4f, -0.05f, 0.f, 0.01f, 0.05f, 0.2f, 0.4f})
+            for (const float aside : {0.f, 0.01f}) {
+                CAPTURE(half_width);
+                CAPTURE(turned);
+                CAPTURE(aside);
+                RollingBody body = rider_at(with_help(), {-3, aside, 0.82f}, yawed(turned), 0.6f, {4, 0, 0});
+                CHECK(steps_slid(body, ledge(half_width), 0, 90) > 75);
+                CHECK(body.state().sliding());
+                CHECK(body.state().velocity.x > 2.5f);
+            }
+}
+
+TEST_CASE("a lean to either side neither brakes nor ends a slide on the edge of a block") {
+    for (const float side : {-1.f, 1.f})
+        for (const float lean : {-0.3f, -0.1f, -0.03f, 0.f, 0.03f, 0.1f, 0.3f}) {
+            CAPTURE(side);
+            CAPTURE(lean);
+            RollingBody body = rider_at(with_help(), {-3, side, 0.7f + wheel_radius}, {}, 0.6f, {5, 0, 0});
+            CHECK(steps_slid(body, ledge(1), lean, 60) == 60);
+            CHECK(body.state().velocity.x > 4.1f);
+            CHECK(std::abs(body.state().pose().position.z - 0.7f - wheel_radius) < 0.01f);
+        }
+}
+
+TEST_CASE("a body on its side or upside down catches no edge") {
+    for (const float roll : {1.2f, 2.4f, pi}) {
+        CAPTURE(roll);
+        RollingBody body = rider_at({}, {-5, 0, 1.1f}, rotation_about({1, 0, 0}, roll), 0.6f, {4, 0, -1});
+        CHECK(steps_slid(body, tube_between({-9, 0, 1}, {9, 0, 1}, 0.03f), 0, 200) == 0);
+    }
+}
+
 TEST_CASE("a slide on a solid that is gone ends") {
     SolidScene scene;
     const SolidHandle rail = scene.insert(tube_between({0, 0, 0.4f}, {6, 0, 0.4f}, 0.03f));
@@ -710,6 +854,15 @@ TEST_CASE("a stored state that is cut off or not finite is refused") {
     RollingState broken;
     broken.velocity.x = std::numeric_limits<float>::quiet_NaN();
     CHECK_THROWS_AS(RollingBody(RollingSettings{}, broken), std::invalid_argument);
+    RollingState turnless, pulled;
+    turnless.rotation = {0, 0, 0, 0};
+    pulled.wheels[2] = RollingContact{.load = -1};
+    for (const auto &state : {turnless, pulled}) {
+        std::stringstream stored;
+        state.store(stored);
+        CHECK_THROWS_AS(RollingState::restored(stored), std::runtime_error);
+        CHECK_THROWS_AS(RollingBody(RollingSettings{}, state), std::invalid_argument);
+    }
 }
 
 TEST_CASE("a fingerprint covers every part of a state") {
@@ -776,5 +929,5 @@ TEST_CASE("one ride has one fingerprint on every platform") {
             hash.add(body.state().fingerprint());
         }
     }
-    CHECK(hash.value() == 16749302973799661400u);
+    CHECK(hash.value() == 14501469511184150706u);
 }

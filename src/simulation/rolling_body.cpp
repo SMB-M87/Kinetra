@@ -26,6 +26,7 @@ constexpr float upright = 0.5f;
 constexpr float swept_part = 0.85f;
 constexpr int most_pieces = 8;
 constexpr float least_piece = 1.f / 16;
+constexpr float shorter_piece = 0.25f;
 constexpr float steepest_turn = 0.3f;
 constexpr int place_rounds = 8;
 constexpr float place_accuracy = 1e-6f;
@@ -157,6 +158,18 @@ class Contacts {
         if (count_ < capacity)
             contacts_[count_++] = contact;
     }
+    void hold_back(Contact contact) {
+        contact.gap = 0;
+        const auto same = std::find_if(begin(), end(), [&](const Contact &other) {
+            return other.hold == contact.hold && other.index == contact.index &&
+                   other.wheels[0].has_value() == contact.wheels[0].has_value() &&
+                   (!contact.wheels[0] || other.wheels[0]->solid == contact.wheels[0]->solid);
+        });
+        if (same == end())
+            add(contact);
+        else
+            *same = contact;
+    }
     Contact *begin() { return contacts_.data(); }
     Contact *end() { return contacts_.data() + count_; }
     const Contact *begin() const { return contacts_.data(); }
@@ -203,8 +216,10 @@ class Stepper {
     }
 
     void run(float seconds) {
+        const Vec3 up = state_.up();
         for (std::size_t i = 0; i < wheel_count; ++i)
-            earlier_load_[i / 2] += state_.wheels[i] ? state_.wheels[i]->load : 0;
+            if (const auto &wheel = state_.wheels[i]; wheel && dot(wheel->normal, up) > support_slope)
+                earlier_load_[i / 2] += wheel->load;
         search(seconds);
         keep_slides();
         float left = seconds;
@@ -255,26 +270,36 @@ class Stepper {
         return {at.at(middle + out), at.at(middle - out)};
     }
 
+    static NearestSlideEdge nearest_on_edge(const Solid &solid, std::size_t edge, Vec3 point) {
+        if (const auto nearest = nearest_slide_edge(solid, point); nearest->edge == edge)
+            return *nearest;
+        const auto start = slide_edge_at(solid, edge, 0);
+        const auto line = slide_edge(solid, edge);
+        const float along = std::clamp(dot(point - start.point, start.direction), 0.f, line.length);
+        const auto at = slide_edge_at(solid, edge, along);
+        return {edge, along, length(point - at.point) - line.radius, at};
+    }
+
     std::optional<Contact> slide_contact(const Place &at, std::size_t axle, SolidHandle solid,
-                                         std::optional<std::size_t> edge) const {
+                                         std::size_t edge) const {
         const Vec3 center = at.at({axle_x(axle), 0, 0});
-        const auto nearest = nearest_slide_edge(scene_.solid(solid), center);
-        if (!nearest || (edge && nearest->edge != *edge))
+        if (edge >= slide_edge_count(scene_.solid(solid)))
             return std::nullopt;
-        const auto line = slide_edge(scene_.solid(solid), nearest->edge);
-        const Vec3 direction = nearest->at.direction, offset = center - nearest->at.point;
+        const auto line = slide_edge(scene_.solid(solid), edge);
+        const auto nearest = nearest_on_edge(scene_.solid(solid), edge, center);
+        const Vec3 direction = nearest.at.direction, offset = center - nearest.at.point;
         const Vec3 normal = normalized(across(up_, direction));
         if (normal == Vec3{} || (!line.closed && std::abs(dot(offset, direction)) > slide_end_slack))
             return std::nullopt;
         Contact contact{.hold = Hold::slide, .index = axle};
-        contact.wheels[0] = Touch{solid, {0, normal, SurfaceKind::smooth}, nearest->at.point, 0};
+        contact.wheels[0] = Touch{solid, {0, normal, SurfaceKind::smooth}, nearest.at.point, 0};
         contact.normal = normal;
         contact.forward = direction;
         contact.side = cross(normal, direction);
         contact.arm = center - at.position;
         contact.ground = contact.arm - normal * set_.wheel_radius;
         contact.gap = dot(offset, normal) - line.radius - set_.wheel_radius;
-        contact.along = nearest->along;
+        contact.along = nearest.along;
         contact.side_speed = -dot(offset, contact.side) * slide_pull_rate;
         contact.forward_grip = set_.slide_grip;
         contact.side_hold = set_.slide_hold;
@@ -332,7 +357,8 @@ class Stepper {
     }
 
     void add_ball(Contacts &contacts, const Place &at, Hold hold, std::size_t index, Vec3 center,
-                  float radius, const std::optional<Touch> &under) const {
+                  float radius, const std::optional<Touch> &under,
+                  std::optional<SolidHandle> slid = std::nullopt) const {
         for (const auto &near : near_) {
             const auto found = touch(near.solid, center, radius, touch_gap);
             if (!found || (under && under->solid == found->solid))
@@ -347,7 +373,9 @@ class Stepper {
             contact.arm = center - at.position;
             contact.ground = found->point - at.position;
             contact.gap = found->gap;
-            if (hold == Hold::weight || !under)
+            if (slid == found->solid)
+                contact.forward_grip = contact.side_grip = set_.slide_grip;
+            else if (hold == Hold::weight || !under)
                 contact.forward_grip = contact.side_grip = set_.weight_grip;
             contacts.add(contact);
         }
@@ -358,7 +386,9 @@ class Stepper {
         Contacts contacts;
         for (std::size_t axle = 0; axle < axle_count; ++axle) {
             std::array<std::optional<Touch>, 2> under{};
+            std::optional<SolidHandle> slid;
             if (const auto &slide = state_.slides[axle]) {
+                slid = slide->solid;
                 if (const auto contact = slide_contact(at, axle, slide->solid, slide->edge))
                     contacts.add(*contact);
             } else if (const auto contact = axle_contact(at, axle, leans[axle], rounds)) {
@@ -368,7 +398,7 @@ class Stepper {
             const auto centers = wheel_centers(at, axle, leans[axle]);
             for (std::size_t side = 0; side < 2; ++side)
                 add_ball(contacts, at, Hold::wheel_side, 2 * axle + side, centers[side], set_.wheel_radius,
-                         under[side]);
+                         under[side], slid);
         }
         add_ball(contacts, at, Hold::weight, 0, at.position, set_.weight_radius, std::nullopt);
         return contacts;
@@ -384,7 +414,7 @@ class Stepper {
         const Place at = place();
         const auto fits = [&](const Contact &contact) {
             const float aside = contact.side_speed / slide_pull_rate;
-            return contact.gap > -set_.wheel_radius &&
+            return dot(at.up(), contact.normal) >= upright && contact.gap > -set_.wheel_radius &&
                    contact.gap * contact.gap + aside * aside <= set_.slide_reach * set_.slide_reach &&
                    !(contact.gap > touch_gap && axle_speed(contact) > slide_leave_speed) &&
                    std::abs(dot(at.forward(), contact.forward)) >= kinetra::cos(set_.slide_angle);
@@ -403,27 +433,35 @@ class Stepper {
         }
         if (!controls_.slide || (state_.slides[0] && state_.slides[1]))
             return;
-        const bool held = state_.sliding();
         for (const auto &near : near_) {
-            std::array<std::optional<Contact>, axle_count> found{};
-            std::array<std::size_t, axle_count> edges{};
-            for (std::size_t axle = 0; axle < axle_count; ++axle) {
-                if (state_.slides[axle])
-                    continue;
-                found[axle] = slide_contact(at, axle, near.solid, std::nullopt);
-                if (found[axle] && !fits(*found[axle]))
-                    found[axle].reset();
-                if (found[axle])
-                    edges[axle] =
-                        nearest_slide_edge(scene_.solid(near.solid), at.at({axle_x(axle), 0, 0}))->edge;
+            const Solid &solid = scene_.solid(near.solid);
+            std::array<std::optional<SlideHold>, axle_count> best{};
+            float closest = unbounded;
+            for (std::size_t source = 0; source < axle_count; ++source) {
+                const auto nearest = nearest_slide_edge(solid, at.at({axle_x(source), 0, 0}));
+                if (!nearest)
+                    break;
+                auto held = state_.slides;
+                float off = 0;
+                for (std::size_t axle = 0; axle < axle_count; ++axle) {
+                    if (held[axle])
+                        continue;
+                    const auto contact = slide_contact(at, axle, near.solid, nearest->edge);
+                    if (!contact || !fits(*contact))
+                        break;
+                    const float aside = contact->side_speed / slide_pull_rate;
+                    off += contact->gap * contact->gap + aside * aside;
+                    held[axle] = SlideHold{near.solid, nearest->edge, contact->along};
+                }
+                if (held[0] && held[1] && off < closest) {
+                    closest = off;
+                    best = held;
+                }
             }
-            if (!held && !(found[0] && found[1] && edges[0] == edges[1]))
-                continue;
-            for (std::size_t axle = 0; axle < axle_count; ++axle)
-                if (found[axle])
-                    state_.slides[axle] = SlideHold{near.solid, edges[axle], found[axle]->along};
-            if (state_.slides[0] && state_.slides[1])
-                break;
+            if (best[0]) {
+                state_.slides = best;
+                return;
+            }
         }
     }
 
@@ -738,29 +776,35 @@ class Stepper {
         return share;
     }
 
+    bool deep(const Contact &contact) const { return contact.gap < -(1 - swept_part) * set_.wheel_radius; }
     bool sunk(const Contacts &contacts) const {
-        return std::ranges::any_of(contacts, [&](const Contact &contact) {
-            return contact.gap < -(1 - swept_part) * set_.wheel_radius;
-        });
+        return std::ranges::any_of(contacts, [&](const Contact &contact) { return deep(contact); });
     }
 
     Contacts pushed_out(Place &at, std::array<float, axle_count> &leans) const {
         for (int round = 0;; ++round) {
             const Contacts contacts = contacts_at(at, leans, round < leaning_push_rounds ? lean_rounds : 0);
             const Inertia inertia = this->inertia(at.rotation);
-            bool clear = true;
-            Motion move{};
-            for (const Contact &contact : contacts) {
-                if (contact.gap >= -place_accuracy)
-                    continue;
-                clear = false;
-                const Row row = row_of(inertia, contact.normal, contact.arm, {});
-                const float missing = -contact.gap - row.speed(move);
-                if (missing > 0)
-                    row.apply(move, missing * row.mass, 1 / set_.mass);
-            }
-            if (clear || round == push_rounds)
+            std::array<Row, Contacts::capacity> rows{};
+            std::array<float, Contacts::capacity> missing{};
+            std::size_t count = 0;
+            for (const Contact &contact : contacts)
+                if (contact.gap < -place_accuracy) {
+                    missing[count] = -contact.gap;
+                    rows[count++] = row_of(inertia, contact.normal, contact.arm, {});
+                }
+            if (count == 0 || round == push_rounds)
                 return contacts;
+            Motion move{};
+            float change = unbounded;
+            for (int sweep = 0; sweep < impulse_rounds && change > place_accuracy; ++sweep) {
+                change = 0;
+                for (std::size_t i = 0; i < count; ++i) {
+                    const float before = rows[i].impulse;
+                    rows[i].solve(move, missing[i], 0, unbounded, 1 / set_.mass);
+                    change = std::max(change, std::abs(rows[i].impulse - before) / rows[i].mass);
+                }
+            }
             at.position = at.position + move.velocity;
             at.rotation = advanced(at.rotation, move.turning, 1);
         }
@@ -772,19 +816,26 @@ class Stepper {
         const Contacts all = contacts_at(start, leans);
         state_.axle_lean = leans;
         const Contacts contacts = touching(all);
+        const Vec3 weight_velocity = state_.weight_velocity;
         move_weight(left);
         const Push push = push_at(start, contacts, left);
         float seconds = left;
         Drift moved = drift(start, contacts, push, seconds);
-        if (const float share = free_share(start, moved.place, moved.leans); share < 1) {
-            seconds = std::min(left, std::max(left * share, least));
+        const auto shorten = [&](float wanted) {
+            seconds = std::min(left, std::max(wanted, least));
+            state_.weight_velocity = weight_velocity;
+            move_weight(seconds);
             moved = drift(start, contacts, push, seconds);
-        }
-        finish(moved, start, contacts, push, seconds);
+        };
+        if (const float share = free_share(start, moved.place, moved.leans); share < 1)
+            shorten(left * share);
+        while (!finish(moved, start, contacts, push, seconds, seconds <= least))
+            shorten(seconds * shorter_piece);
         return seconds;
     }
 
-    void finish(Drift &moved, const Place &start, const Contacts &before, const Push &push, float seconds) {
+    bool finish(Drift &moved, const Place &start, const Contacts &before, const Push &push, float seconds,
+                bool last_try) {
         Place at = moved.place;
         Motion motion = moved.motion;
         Contacts after = pushed_out(at, moved.leans);
@@ -798,9 +849,17 @@ class Stepper {
                         state_.axle_lean[axle] + (leans[axle] - state_.axle_lean[axle]) * part;
                 after = contacts_at(at, moved.leans, 0);
             };
-            stop_at(share < 1 ? share : 0);
-            if (sunk(after))
+            if (share < 1)
+                stop_at(share);
+            if (sunk(after)) {
+                if (!last_try)
+                    return false;
+                const Contacts blocking = after;
                 stop_at(0);
+                for (const Contact &contact : blocking)
+                    if (deep(contact))
+                        after.hold_back(contact);
+            }
         }
         after = touching(after);
         const Inertia inertia = this->inertia(at.rotation);
@@ -843,6 +902,7 @@ class Stepper {
         state_.velocity = motion.velocity;
         state_.angular_velocity = motion.turning;
         last_ = after;
+        return true;
     }
 
     void stop_tumbling(const Contacts &contacts, const ContactRows &rows, Motion &motion,
@@ -874,7 +934,7 @@ class Stepper {
                 loads_[2 * axle + 1] += impulse;
                 break;
             case Hold::wheel_side:
-                loads_[contact.index] += impulse;
+                side_loads_[contact.index] += impulse;
                 break;
             case Hold::weight:
                 weight_load_ += impulse;
@@ -902,7 +962,7 @@ class Stepper {
                         note(state_.wheels[wheel], *contact.wheels[side], loads_[wheel] + shifted);
                 }
             else if (contact.hold == Hold::wheel_side)
-                note(state_.wheels[contact.index], *contact.wheels[0], loads_[contact.index]);
+                note(state_.wheels[contact.index], *contact.wheels[0], side_loads_[contact.index]);
             else if (contact.hold == Hold::weight)
                 note(state_.weight_contact, *contact.wheels[0], weight_load_);
         }
@@ -915,7 +975,7 @@ class Stepper {
     std::vector<SceneSurface> &near_;
     Vec3 up_{};
     std::array<float, axle_count> earlier_load_{}, shift_{};
-    std::array<float, wheel_count> loads_{};
+    std::array<float, wheel_count> loads_{}, side_loads_{};
     float weight_load_{};
     Contacts last_;
 };
@@ -963,12 +1023,20 @@ bool all_finite(const RollingState &state) {
            std::ranges::all_of(state.slides, slide);
 }
 
-RollingState valid(RollingState state) {
+bool sound(const RollingState &state) {
+    const auto pressed = [](const std::optional<RollingContact> &held) { return !held || held->load >= 0; };
     const float size = dot(state.rotation, state.rotation);
-    require(all_finite(state) && size > 0 && std::isfinite(size),
-            "A rolling body's state must be finite, with a rotation");
-    if (std::abs(size - 1) > 1e-5f)
-        state.rotation = normalized(state.rotation);
+    return all_finite(state) && size > 0 && std::isfinite(size) &&
+           std::ranges::all_of(state.wheels, pressed) && pressed(state.weight_contact);
+}
+
+Quaternion turn_of(Quaternion rotation) {
+    return std::abs(dot(rotation, rotation) - 1) > 1e-5f ? normalized(rotation) : rotation;
+}
+
+RollingState valid(RollingState state) {
+    require(sound(state), "A rolling body's state must be finite, with a rotation and no negative load");
+    state.rotation = turn_of(state.rotation);
     return state;
 }
 
@@ -1119,8 +1187,9 @@ RollingState RollingState::restored(std::istream &stream) {
     for (auto &slide : state.slides)
         slide = read_slide(in);
     in.end_line();
-    if (!all_finite(state))
-        throw std::runtime_error("Invalid state: a rolling body with a value that is not finite");
+    if (!sound(state))
+        throw std::runtime_error(
+            "Invalid state: a rolling body needs finite values, a rotation and no negative load");
     return state;
 }
 
@@ -1128,7 +1197,8 @@ RollingState rolling_state_at(const Pose &pose, Vec3 weight) {
     RollingState state;
     state.rotation = pose.rotation;
     state.weight = weight;
-    state.position = to_world(pose, weight);
+    state = valid(state);
+    state.position = to_world({pose.position, state.rotation}, weight);
     return valid(state);
 }
 
