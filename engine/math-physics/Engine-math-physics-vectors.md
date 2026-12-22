@@ -27,9 +27,9 @@ The functions on this page are flat. Vectors of three numbers serve [the camera 
 
 ## Angles
 
-An angle that keeps turning grows without end, and a large float has little precision left for the part that matters. `wrapped_angle` brings it back between −π and π exactly, so it stays as precise as a fresh one. An odd multiple of π may come out at either end of that range.
+An angle that keeps turning grows without end, and a large float has little precision left for the part that matters. `wrapped_angle` brings it back between −π and π exactly, so it stays as precise as a fresh one. An odd multiple of π may come out at either end of that range. For the turns you write most, `half_turn` is π and `quarter_turn` is half of that.
 
-`lerp_angle` blends two angles along the shorter way around, and does not wrap its result. `lerp` blends two points and does not clamp its parameter: ask for 1.5 and you go past the end.
+`lerp_angle` blends two angles along the shorter way around, and does not wrap its result. `lerp` blends two points or two numbers and does not clamp its parameter: ask for 1.5 and you go past the end. For two numbers, 0 and 1 give exactly the first and the second.
 
 For `sin`, `cos`, `exp`, `atan2` and `asin`, simulation code uses Kinetra's own versions and never the `std::` ones on floats. The standard ones differ in the last bit between platforms, and one bit is enough to change a long run. [Same seed, same run](Engine-simulation-determinism) explains how they work and which compiler flags break them.
 
