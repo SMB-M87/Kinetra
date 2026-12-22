@@ -2,6 +2,7 @@
 
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/view/actions.h>
+#include <kinetra/view/scene_camera.h>
 
 #include <algorithm>
 #include <cmath>
@@ -608,20 +609,18 @@ void named_bar(Frame &frame, Rect rect, std::string_view label, float value, flo
               theme.colors.bright);
 }
 
-Rect tag_rect(const Frame &frame, const Camera2D &camera, Vec2 point, float radius, std::string_view text) {
+namespace {
+Rect tag_above(const Frame &frame, Vec2 middle_below, std::string_view text) {
     const Theme &theme = frame.theme();
     const float scale = frame.scale();
     const float pad = theme.metrics.padding / 2 * scale;
     const Vec2 size{text_width(theme, TextRole::small, text) * scale + 2 * pad,
                     text_height(theme, TextRole::small) * scale + 2 * pad};
-    const Vec2 at = camera.world_to_screen(point);
-    const float bottom = at.y - std::max(0.f, radius) * camera.pixels_per_unit - theme.metrics.gap * scale;
-    return {{at.x - size.x / 2, bottom - size.y}, size};
+    const float bottom = middle_below.y - theme.metrics.gap * scale;
+    return {{middle_below.x - size.x / 2, bottom - size.y}, size};
 }
 
-Rect tag(Frame &frame, const Camera2D &camera, Vec2 point, float radius, std::string_view text, Color color,
-         std::string_view card) {
-    const Rect rect = tag_rect(frame, camera, point, radius, text);
+void draw_tag(Frame &frame, Rect rect, std::string_view text, Color color, std::string_view card) {
     frame.explain(rect, card);
     if (Runtime *runtime = frame.runtime()) {
         const Theme &theme = frame.theme();
@@ -631,6 +630,35 @@ Rect tag(Frame &frame, const Camera2D &camera, Vec2 point, float radius, std::st
         draw_text(*runtime, theme, TextRole::small, text,
                   text_origin(frame, rect, TextRole::small, text, 0, true), frame.scale(), color);
     }
+}
+}
+
+Rect tag_rect(const Frame &frame, const Camera2D &camera, Vec2 point, float radius, std::string_view text) {
+    const Vec2 at = camera.world_to_screen(point);
+    return tag_above(frame, {at.x, at.y - std::max(0.f, radius) * camera.pixels_per_unit}, text);
+}
+
+std::optional<Rect> tag_rect(const Frame &frame, const SceneCamera &eye, Vec3 point, float radius,
+                             std::string_view text) {
+    const Vec2 up_the_screen = rotated({0, std::max(0.f, radius)}, eye.view().turn);
+    const auto at = eye.screen(point), rim = eye.screen(point + at_height(up_the_screen, 0));
+    if (!at || !rim)
+        return std::nullopt;
+    return tag_above(frame, {at->x, rim->y}, text);
+}
+
+Rect tag(Frame &frame, const Camera2D &camera, Vec2 point, float radius, std::string_view text, Color color,
+         std::string_view card) {
+    const Rect rect = tag_rect(frame, camera, point, radius, text);
+    draw_tag(frame, rect, text, color, card);
+    return rect;
+}
+
+std::optional<Rect> tag(Frame &frame, const SceneCamera &eye, Vec3 point, float radius, std::string_view text,
+                        Color color, std::string_view card) {
+    const auto rect = tag_rect(frame, eye, point, radius, text);
+    if (rect)
+        draw_tag(frame, *rect, text, color, card);
     return rect;
 }
 

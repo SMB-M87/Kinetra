@@ -11,6 +11,10 @@
 #include <string_view>
 #include <vector>
 
+namespace kinetra {
+class SceneCamera;
+}
+
 namespace kinetra::ui {
 
 inline constexpr double explain_delay = 0.4;
@@ -45,8 +49,11 @@ inline void explain(Frame &frame, const ConvexShape &shape, std::string_view car
 
 bool explains_point(const ExplainRegistry &registry, const ExplainEntry &entry, Vec2 pointer,
                     const Camera2D &camera);
+bool explains_point(const ExplainRegistry &registry, const ExplainEntry &entry, Vec2 pointer,
+                    const SceneCamera &eye);
 
 const ExplainEntry *explained_at(const ExplainRegistry &registry, Vec2 pointer, const Camera2D &camera);
+const ExplainEntry *explained_at(const ExplainRegistry &registry, Vec2 pointer, const SceneCamera &eye);
 
 std::vector<ExplainEntry> unexplained(const ExplainRegistry &registry, const CardCatalog &catalog);
 
@@ -54,6 +61,8 @@ std::string card_body(const ExplainCard &card);
 
 ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatalog &catalog,
                           const Camera2D &camera, double elapsed, std::span<const Rect> avoid = {});
+ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatalog &catalog,
+                          const SceneCamera &eye, double elapsed, std::span<const Rect> avoid = {});
 
 bool help_button(Frame &frame, Rect rect, ExplainModeState &explain, std::string_view card,
                  std::span<const Rect> rivals = {});
