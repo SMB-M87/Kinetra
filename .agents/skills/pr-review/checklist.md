@@ -82,6 +82,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **Save and restore OpenGL state with the object it belongs to bound** (`GL_READ_BUFFER` belongs to the read framebuffer).
 - **Size a spatial grid's cells from the widest query that runs on it, and test the tuning that widens that query most.**
 - **Count the total cells visited when a query repeats along a route**: a sweep per waypoint can turn cubic.
+- **Trial: when a constant-time check becomes a loop, find its most frequent caller and measure there** (case: SMB-M87/Kinetra#718, where every flat shape asked whether solids wait; look again at the v0.3.0 retro).
 - **When a change adds a second path (a storage, a fast path), check which path each existing test now takes, and keep a test on the old one.**
 - **When a policy gates a transition, gate every code path that performs it**: search every caller that sets the goal.
 - **Check a grid id before indexing per-cell data with it**: `WeightedGrid::cell` returns `-1` off the grid.
