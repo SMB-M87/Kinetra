@@ -25,7 +25,7 @@ With ``--docs`` (a checkout of the wiki branch, ``DOCS_BRANCH``) the explaining 
 there instead, copied as they are with a banner that sends an edit to a pull request against
 that branch, each in its folder on the branch, or, for a page at the branch's root, in the folder
 of its section in the branch's ``_Sidebar.md``; the files that stay on ``main`` (``STAYS``, a list per
-repository: in Kinetra a skill's steps and other files, the impact table, ``README.md``, ``SECURITY.md``;
+repository: in Kinetra a skill's steps and other files, the impact table, the cards, ``README.md``, ``SECURITY.md``;
 in Kinetra-Lab also the release texts, the cards and the media) are still published from the checkout, and the
 sidebar merges the wiki branch's ``_Sidebar.md`` with theirs. ``export`` writes the pages of the
 files that leave ``main`` (``moves``) in the wiki branch's layout: ``<Page>.md`` under today's
@@ -61,6 +61,7 @@ LAB = "SMB-M87/Kinetra-Lab"
 STAYS = {
     KINETRA.lower(): re.compile(
         r"README\.md|SECURITY\.md|\.agents/skills/[^/]+/(?!README\.md$)[^/]+\.md|tools/verify/impact\.md|resources/fonts/README\.md"
+        r"|tools/cards/[^/]+\.md"
     ),
     LAB.lower(): re.compile(
         r"README\.md|SECURITY\.md|docs/releases/v[^/]+\.md|docs/media/.+\.md|labs/[^/]+/docs/cards\.md"

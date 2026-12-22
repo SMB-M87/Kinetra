@@ -1029,6 +1029,7 @@ TEST_CASE("of overlapping solids the highest top shows, from the smallest differ
     turned_perspective.turn = radians(20);
     std::vector<SceneView> views(tilted_views.begin(), tilted_views.end());
     views.push_back(turned_perspective);
+    views.push_back({ViewMode::perspective, radians(45), radians(20), minimum_field_of_view});
     for (const Vec2 position : {Vec2{0, 0}, Vec2{300, -200}})
         for (const SceneView &view : views)
             for (const Vec2 spot : {Vec2{160, 120}, Vec2{160, 60}}) {
