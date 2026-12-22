@@ -48,6 +48,8 @@ A frame time runs from the end of one frame to the end of the next, waiting incl
 
 A program that saves frames to files calls `fix_frame_times(1.0 / 60)`. Each frame then counts as one refresh, however long it took, and the graph in a picture is the same every time.
 
+`FrameTimeGraph::bounds` gives the rectangle of its dark backdrop, for the same origin and scale as you draw it with. Use it to give the graph a card in [explain mode](Engine-ui-explain). Below an [inspector](Engine-launcher-overlays-inspector#where-it-stands), `explain_inspector` does that for you.
+
 ## Choosing a frame rate
 
 The pacer has the switches: `vsync(false)` stops waiting for the screen, `frame_limit(120)` sets the limiter, from 1 to 1,000 frames per second. The limit works only while the pacing is `limited`, so to go above or below the screen's own rate you have to switch vsync off.
