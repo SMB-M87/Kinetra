@@ -3,6 +3,7 @@
 #include <kinetra/simulation/math3.h>
 #include <kinetra/view/camera.h>
 #include <kinetra/view/ui/layout.h>
+#include <kinetra/view/view_mode.h>
 
 #include <algorithm>
 #include <array>
@@ -15,12 +16,6 @@
 #include <stdexcept>
 
 namespace kinetra {
-
-enum class ViewMode {
-    flat,
-    angled,
-    perspective,
-};
 
 constexpr float radians(float degrees) {
     return degrees * std::numbers::pi_v<float> / 180;

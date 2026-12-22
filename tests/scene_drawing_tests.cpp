@@ -1030,6 +1030,7 @@ TEST_CASE("an ellipse seen from straight above in a scene is the one of the 2D p
         stage.runtime.renderer().ellipse({1.3f, -0.4f}, {4, 1.2f}, 0.5f, green);
         stage.runtime.renderer().ellipse_outline({1.3f, -0.4f}, {2, 5}, 0.5f, 0.3f, white);
     };
+    stage.runtime.renderer().smooth_edges(false);
     stage.frame(draw);
     const auto flat = stage.pixels();
     stage.scene_frame(above, draw);
@@ -1084,6 +1085,7 @@ TEST_CASE("a view from straight above shows the 2D picture") {
         stage.runtime.solids().box({1, -1}, {1.03f, 0.53f}, 0, {0, 2}, red);
         stage.runtime.solids().polygon(pentagon_at({-2, 1}), {0, 1}, blue);
     };
+    stage.runtime.renderer().smooth_edges(false);
     stage.scene_frame({}, draw);
     const auto flat = stage.pixels();
     stage.scene_frame(above, draw);
@@ -2063,7 +2065,7 @@ TEST_CASE(
             for (int y = 0; y < 240; ++y)
                 for (int x = 0; x < 320; ++x) {
                     const Vec2 pixel = Vec2{float(x), float(y)} + pixel_center;
-                    if (length(eye.ground(pixel, rise.top()) - position) < 0.65f * size)
+                    if (length(eye.ground(pixel, rise.top()) - position) < 0.63f * size)
                         wrong += stage.at(pixel) != solid_pixel(green);
                 }
             CHECK(wrong == 0);
@@ -2147,6 +2149,7 @@ TEST_CASE("a hidden shape hides nothing itself, and needs no solid to be drawn")
 }
 
 namespace {
+constexpr int onto_the_window = 1;
 int draw_calls = 0;
 PFNGLDRAWARRAYSPROC real_draw_arrays = nullptr;
 void APIENTRY counted_draw_arrays(GLenum mode, GLint first, GLsizei count) {
@@ -2179,7 +2182,7 @@ TEST_CASE("raised shapes cost one draw call per run, whatever their heights") {
                 stage.runtime.renderer().circle({float(i % 8), float(i) / 8}, 0.1f, green);
             }
         });
-        CHECK(draw_calls == 1);
+        CHECK(draw_calls == 1 + onto_the_window);
         draw_calls = 0;
         stage.scene_frame(view, [&] {
             stage.runtime.renderer().circle({0, 0}, 1, green);
@@ -2188,7 +2191,7 @@ TEST_CASE("raised shapes cost one draw call per run, whatever their heights") {
                 stage.runtime.renderer().circle({float(i % 8), float(i) / 8}, 0.1f, white);
             }
         });
-        CHECK_MESSAGE(draw_calls == 1, "the floor and the heights above it share a run");
+        CHECK_MESSAGE(draw_calls == 1 + onto_the_window, "the floor and the heights above it share a run");
     }
 }
 
@@ -2556,6 +2559,7 @@ TEST_CASE("a mesh with rounded light pressed flat is a plate without garbage") {
 
 TEST_CASE("a mesh without height is a plate in the color of the lab up to its edge") {
     Stage stage;
+    stage.runtime.renderer().smooth_edges(false);
     const Color color = bytes(240, 200, 120);
     for (const Mesh &mesh : {gem_mesh(), sphere_mesh(), cylinder_mesh()})
         for (const SceneView &view : tilted_views) {

@@ -24,7 +24,7 @@ layout(location=2) in vec4 place;
 layout(location=3) in vec4 size;
 layout(location=4) in vec4 tint;
 uniform mat4 scene;
-out vec4 color;
+centroid out vec4 color;
 const vec3 light = vec3(-2, -3, 6) / 7.0;
 const float contrast = 0.45;
 vec2 turned(vec2 v) { return vec2(place.z * v.x - place.w * v.y, place.w * v.x + place.z * v.y); }
@@ -44,7 +44,7 @@ void main() {
 }
 )";
 constexpr const char *fragment_shader = R"(precision highp float;
-in vec4 color;
+centroid in vec4 color;
 out vec4 pixel;
 void main() { pixel = color; }
 )";

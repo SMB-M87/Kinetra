@@ -19,11 +19,16 @@ in vec4 color;
 out vec4 pixel;
 void main() { pixel=color; }
 )";
+constexpr const char *scene_fragment_shader = R"(precision highp float;
+centroid in vec4 color;
+out vec4 pixel;
+void main() { pixel=color; }
+)";
 constexpr const char *scene_vertex_shader = R"(precision highp float;
 layout(location=0) in vec3 point;
 layout(location=1) in vec4 tint;
 uniform mat4 scene;
-out vec4 color;
+centroid out vec4 color;
 void main() { gl_Position=scene*vec4(point,1); color=tint; }
 )";
 constexpr const char *glyph_vertex_shader = R"(precision highp float;
@@ -56,7 +61,7 @@ void main() {
 )";
 }
 
-BatchRenderer::BatchRenderer() {
+BatchRenderer::BatchRenderer(Log &log) : scene_target_(log) {
     program_ = shader_program(R"(precision highp float;
 layout(location=0) in vec2 point;
 layout(location=1) in vec4 tint;
@@ -93,6 +98,7 @@ BatchRenderer::~BatchRenderer() {
 }
 
 void BatchRenderer::begin(int width, int height, Color background) {
+    scene_target_.begin_frame(width, height);
     glViewport(0, 0, width, height);
     glClearColor(background.r, background.g, background.b, background.a);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -127,9 +133,9 @@ void BatchRenderer::vertex(Vec2 point, Color color) {
     vertices_.push_back({point.x, point.y, color.r, color.g, color.b, color.a});
 }
 
-void BatchRenderer::begin_scene(const Mat4 &matrix, const Mat4 &on_tops) {
+void BatchRenderer::begin_scene(const Mat4 &matrix, const Mat4 &on_tops, bool smooth) {
     if (!scene_program_) {
-        scene_program_ = shader_program(scene_vertex_shader, shape_fragment_shader);
+        scene_program_ = shader_program(scene_vertex_shader, scene_fragment_shader);
         scene_matrix_ = glGetUniformLocation(scene_program_, "scene");
         glGenVertexArrays(1, &scene_vao_);
         glGenBuffers(1, &scene_vbo_);
@@ -143,14 +149,17 @@ void BatchRenderer::begin_scene(const Mat4 &matrix, const Mat4 &on_tops) {
         glEnableVertexAttribArray(1);
     }
     flush();
-    scene_ = Scene{matrix, on_tops};
     if (solids_)
         solids_->begin_scene();
+    if (smooth)
+        scene_target_.open();
+    scene_ = Scene{matrix, on_tops};
 }
 
 void BatchRenderer::end_scene() {
     flush();
     scene_.reset();
+    scene_target_.close();
 }
 
 void BatchRenderer::free_released_meshes() {
