@@ -1903,6 +1903,58 @@ TEST_CASE("a mesh with rounded light pressed flat is a plate without garbage") {
         }
 }
 
+TEST_CASE("a mesh without height is a plate in the color of the lab up to its edge") {
+    Stage stage;
+    const Color color = bytes(240, 200, 120);
+    for (const Mesh &mesh : {gem_mesh(), sphere_mesh(), cylinder_mesh()})
+        for (const SceneView &view : tilted_views) {
+            CAPTURE(mesh.vertices.size());
+            CAPTURE(int(view.mode));
+            CAPTURE(view.turn);
+            const auto solid = shared_mesh(mesh);
+            stage.scene_frame(view,
+                              [&] { stage.runtime.solids().mesh(solid, {0, 0, 0}, {2, 2, 0}, 0.4f, color); });
+            int plate = 0, other = 0;
+            for (int y = 0; y < 240; ++y)
+                for (int x = 0; x < 320; ++x) {
+                    const Rgba pixel = stage.at(Vec2{float(x), float(y)} + pixel_center);
+                    if (near(pixel, color))
+                        ++plate;
+                    else if (pixel != solid_pixel(black))
+                        ++other;
+                }
+            CHECK(plate > 500);
+            CHECK(other == 0);
+        }
+}
+
+TEST_CASE("a mesh without width on either axis is lit as a very thin one") {
+    Stage stage;
+    stage.runtime.camera.pixels_per_unit = 40;
+    const Color color = bytes(240, 200, 120);
+    for (const Mesh &mesh : {gem_mesh(), sphere_mesh(), ramp_mesh()})
+        for (const SceneView &view : tilted_views)
+            for (const bool along_x : {true, false}) {
+                CAPTURE(mesh.vertices.size());
+                CAPTURE(int(view.mode));
+                CAPTURE(view.turn);
+                CAPTURE(along_x);
+                const auto solid = shared_mesh(mesh);
+                const auto picture = [&](float width) {
+                    const Vec3 scale = along_x ? Vec3{width, 1.5f, 2} : Vec3{1.5f, width, 2};
+                    stage.scene_frame(
+                        view, [&] { stage.runtime.solids().mesh(solid, {0, 0, 0}, scale, 0.6f, color); });
+                    return stage.pixels();
+                };
+                const auto thin = picture(0.00001f), flat = picture(0);
+                CHECK(stage.inked());
+                std::size_t apart = 0;
+                for (std::size_t i = 0; i < flat.size(); ++i)
+                    apart += std::abs(int(flat[i]) - int(thin[i])) > 2;
+                CHECK(apart <= 60);
+            }
+}
+
 TEST_CASE("the ray of a pixel meets a free mesh where the mesh is drawn, in every view") {
     Stage stage;
     stage.runtime.camera.position = {-81.2f, 53.3f};

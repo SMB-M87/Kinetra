@@ -29,9 +29,16 @@ out vec4 color;
 const vec3 light = vec3(-2, -3, 6) / 7.0;
 const float contrast = 0.45;
 vec2 turned(vec2 v) { return vec2(place.z * v.x - place.w * v.y, place.w * v.x + place.z * v.y); }
+vec3 scaled_normal() {
+    const float thinnest = 1e-6;
+    if (size.w <= 0.0)
+        return vec3(0, 0, 1);
+    vec3 scale = max(size.xyw / max(size.x, max(size.y, size.w)), thinnest);
+    return normalize(normal * scale.yxx * scale.zzy);
+}
 void main() {
-    vec3 facing = normal * size.yxx * size.wwy;
-    facing = normalize(vec3(turned(facing.xy), facing.z));
+    vec3 facing = scaled_normal();
+    facing.xy = turned(facing.xy);
     float shade = 1.0 - contrast * (light.z - dot(facing, light));
     color = vec4(tint.rgb * shade, tint.a);
     gl_Position = scene * vec4(place.xy + turned(position.xy * size.xy), size.z + position.z * size.w, 1);
