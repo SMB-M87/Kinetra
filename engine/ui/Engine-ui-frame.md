@@ -44,7 +44,7 @@ When you write a widget of your own, use the same tools. `id(label, card)` gives
 
 ## When something lies on top
 
-Widgets called later are drawn on top, but input is answered in the order of the calls, so a button below would take the click first. `cover(rect)` solves that. Every widget called after it ignores the pointer inside that rectangle, until the next `cover()`; an empty rectangle covers nothing.
+Widgets called later are drawn on top, but input is answered in the order of the calls, so a button below would take the click first. `cover(rect)` solves that. Every widget called after it ignores the pointer inside that rectangle, until the next `cover()`; an empty rectangle covers nothing. It returns the rectangle it replaces, so a widget that covers something for a moment can put the caller's back.
 
 A panel that grows over others uses it like this: at the start of the frame, cover the place the panel had in the *previous* frame, call the widgets below, then uncover and call the panel's own. `covered(point)` answers the same question for the position of a finger.
 
