@@ -258,6 +258,65 @@ void check_root_values(const Game &game, const typename Game::State &root,
     }
 }
 
+struct TracedGame : GraphGame {
+    struct Step {
+        State from;
+        Move move;
+        bool operator==(const Step &) const = default;
+    };
+    std::vector<std::int64_t> ranks;
+    mutable std::vector<Step> steps;
+    mutable std::uint64_t listed = 0;
+
+    void moves(State s, std::vector<Move> &out) const {
+        GraphGame::moves(s, out);
+        listed += vertices[s].next.size();
+    }
+    State apply(State s, Move m) const {
+        steps.push_back({s, m});
+        return m;
+    }
+    std::int64_t move_rank(State, Move m) const { return ranks[m]; }
+    std::vector<Move> tried_from(State s) const {
+        std::vector<Move> tried;
+        for (const Step &step : steps)
+            if (step.from == s)
+                tried.push_back(step.move);
+        return tried;
+    }
+};
+
+RankedGraphGame random_ranked_dag(std::mt19937 &random, std::size_t n, bool rounds) {
+    RankedGraphGame game;
+    static_cast<RoundGraphGame &>(game) = random_dag(random, n, rounds);
+    for (std::size_t i = 0; i < n; ++i)
+        game.ranks.push_back(small_value(random));
+    return game;
+}
+
+struct TreeSize {
+    std::uint64_t positions{};
+    bool horizon{};
+};
+
+template <class Game>
+TreeSize minimax_tree(const Game &game, const typename Game::State &state, std::size_t depth) {
+    TreeSize size{1, false};
+    if (game.terminal_value(state))
+        return size;
+    if (depth == 0)
+        return {1, true};
+    std::vector<typename Game::Move> moves;
+    game.moves(state, moves);
+    for (const auto &move : moves) {
+        const std::size_t remaining = depth - std::min(depth, reference_cost(game, state, move));
+        const TreeSize child = minimax_tree(game, game.apply(state, move), remaining);
+        size.positions += child.positions;
+        size.horizon = size.horizon || child.horizon;
+    }
+    return size;
+}
+
 TicTacToe::State board(const char *cells, bool x_to_move) {
     TicTacToe::State s;
     std::copy(cells, cells + 9, s.cells.begin());
@@ -524,6 +583,226 @@ TEST_CASE("a search without a depth limit proves the result only when it reaches
     }
     CHECK(proofs > 400);
     CHECK(estimates > 50);
+}
+
+TEST_CASE("a search without pruning visits the whole minimax tree and is solved when no line is cut off") {
+    std::mt19937 random(69801);
+    int budgets = 0;
+    int solved_below_limit = 0;
+    for (int trial = 0; trial < 150; ++trial) {
+        const RankedGraphGame game = random_ranked_dag(random, 10 + random() % 20, trial % 2 == 1);
+        if (game.terminal_value(0))
+            continue;
+        std::uint64_t total = 0;
+        for (std::size_t depth = 1; depth <= 6; ++depth) {
+            const TreeSize tree = minimax_tree(game, std::size_t{0}, depth);
+            AlphaBetaSettings settings = to_depth(depth);
+            settings.prune = false;
+            settings.root_values = true;
+            if (depth > 1) {
+                settings.node_budget = total + tree.positions - 1;
+                const auto stopped = alpha_beta_search(game, std::size_t{0}, settings);
+                CHECK(stopped.depth == depth - 1);
+                CHECK_FALSE(stopped.solved);
+                CHECK(stopped.nodes == settings.node_budget);
+                CHECK(stopped.value == minimax(game, std::size_t{0}, depth - 1).value);
+                check_root_values(game, 0, stopped);
+                ++budgets;
+            }
+            total += tree.positions;
+            settings.node_budget = total;
+            const auto result = alpha_beta_search(game, std::size_t{0}, settings);
+            CHECK(result.depth == depth);
+            CHECK(result.nodes == total);
+            CHECK(result.solved == !tree.horizon);
+            const auto pruned = alpha_beta_search(game, std::size_t{0}, to_depth(depth));
+            CHECK((pruned.solved || !result.solved));
+            if (result.solved) {
+                solved_below_limit += depth < 6 ? 1 : 0;
+                break;
+            }
+        }
+    }
+    CHECK(budgets > 100);
+    CHECK(solved_below_limit > 10);
+}
+
+TEST_CASE("cut branches are the moves a search listed and never tried") {
+    std::mt19937 random(69802);
+    std::uint64_t cuts = 0;
+    for (int trial = 0; trial < 120; ++trial) {
+        TracedGame game;
+        static_cast<GraphGame &>(game) = random_tree(random, 2 + random() % 5);
+        if (game.terminal_value(0))
+            continue;
+        for (std::size_t i = 0; i < game.vertices.size(); ++i)
+            game.ranks.push_back(small_value(random));
+        std::uint64_t cut_before = 0;
+        std::uint64_t nodes_before = 0;
+        for (std::size_t depth = 1; depth <= 6; ++depth) {
+            AlphaBetaSettings settings = to_depth(depth);
+            settings.root_values = trial % 2 == 1;
+            game.steps.clear();
+            game.listed = 0;
+            const auto result = alpha_beta_search(game, std::size_t{0}, settings);
+            CHECK(result.table_hits == 0);
+            CHECK(result.cut_branches == game.listed - game.steps.size());
+            CHECK(result.nodes == result.depth + game.steps.size());
+            if (depth > 1 && result.depth == depth) {
+                settings.node_budget = (nodes_before + result.nodes) / 2;
+                const auto stopped = alpha_beta_search(game, std::size_t{0}, settings);
+                CHECK(stopped.depth == depth - 1);
+                CHECK(stopped.cut_branches >= cut_before);
+                CHECK(stopped.cut_branches <= result.cut_branches);
+            }
+            cut_before = result.cut_branches;
+            nodes_before = result.nodes;
+            cuts += result.cut_branches;
+            if (result.solved)
+                break;
+        }
+    }
+    CHECK(cuts > 0);
+}
+
+TEST_CASE("the table's move goes first, then the higher rank, then the game's own order") {
+    TracedGame game;
+    game.vertices.resize(12);
+    game.vertices[0].maximizing = true;
+    game.vertices[0].next = {1, 2, 3, 4};
+    game.vertices[1].next = {5};
+    game.vertices[2].next = {6};
+    game.vertices[3].next = {8, 9, 10};
+    game.vertices[4].next = {7};
+    game.vertices[3].estimate = 9;
+    for (const std::size_t leaf : {5u, 6u, 7u})
+        game.vertices[leaf].value = 1;
+    for (const std::size_t leaf : {8u, 9u, 10u})
+        game.vertices[leaf].value = 5;
+    game.keys = ZobristKeys(game.vertices.size());
+    game.ranks.assign(game.vertices.size(), 0);
+    game.ranks[2] = std::numeric_limits<std::int64_t>::max();
+    game.ranks[4] = std::numeric_limits<std::int64_t>::max();
+    game.ranks[3] = std::numeric_limits<std::int64_t>::min();
+    game.ranks[8] = 1;
+    game.ranks[9] = 4;
+    game.ranks[10] = 4;
+
+    const auto result = alpha_beta_search(game, std::size_t{0}, to_depth(2));
+    CHECK(result.value == 5);
+    CHECK(result.solved);
+    CHECK(result.principal_variation == std::vector<std::size_t>{3, 8});
+    CHECK(game.tried_from(0) == std::vector<std::size_t>{2, 4, 1, 3, 3, 2, 4, 1});
+    CHECK(game.tried_from(3) == std::vector<std::size_t>{9, 10, 8});
+}
+
+TEST_CASE("a small table changes neither root values nor the best move of a ranked game") {
+    std::mt19937 random(69803);
+    for (int trial = 0; trial < 120; ++trial) {
+        const RankedGraphGame game = random_ranked_dag(random, 10 + random() % 30, trial % 2 == 1);
+        if (game.terminal_value(0))
+            continue;
+        for (std::size_t depth = 1; depth <= 6; ++depth) {
+            const auto expected = minimax(game, std::size_t{0}, depth);
+            AlphaBetaSettings settings = to_depth(depth);
+            settings.prune = false;
+            const auto plain = alpha_beta_search(game, std::size_t{0}, settings);
+            for (const unsigned table_bits : {0u, 2u, 16u})
+                for (const bool root_values : {false, true}) {
+                    settings = to_depth(depth, table_bits);
+                    settings.root_values = root_values;
+                    const auto result = alpha_beta_search(game, std::size_t{0}, settings);
+                    CHECK(result.value == expected.value);
+                    REQUIRE_FALSE(result.principal_variation.empty());
+                    CHECK(result.principal_variation.front() == expected.moves.front());
+                    CHECK(result.nodes <= plain.nodes);
+                    if (root_values)
+                        check_root_values(game, 0, result);
+                }
+        }
+    }
+}
+
+TEST_CASE("the largest and smallest values survive every way of searching") {
+    std::mt19937 random(69804);
+    constexpr std::array<GameValue, 3> extremes{-game_value_limit + 1, 0, game_value_limit - 1};
+    for (int trial = 0; trial < 80; ++trial) {
+        RankedGraphGame game = random_ranked_dag(random, 10 + random() % 20, trial % 2 == 1);
+        for (auto &vertex : game.vertices) {
+            vertex.value = extremes[random() % 3];
+            vertex.estimate = extremes[random() % 3];
+        }
+        if (game.terminal_value(0))
+            continue;
+        for (std::size_t depth = 1; depth <= 5; ++depth)
+            for (const bool prune : {true, false})
+                for (const bool root_values : {true, false}) {
+                    AlphaBetaSettings settings = to_depth(depth);
+                    settings.prune = prune;
+                    settings.root_values = root_values;
+                    const auto expected = minimax(game, std::size_t{0}, depth);
+                    const auto result = alpha_beta_search(game, std::size_t{0}, settings);
+                    CHECK(result.value == expected.value);
+                    CHECK(result.principal_variation == expected.moves);
+                    if (root_values)
+                        check_root_values(game, 0, result);
+                }
+    }
+}
+
+TEST_CASE("a game that can go round for ever stops at the budget and is never proven") {
+    GraphGame game;
+    game.vertices.resize(3);
+    game.vertices[0].maximizing = true;
+    game.vertices[0].next = {1};
+    game.vertices[1].next = {0, 2};
+    game.vertices[2].value = 4;
+    game.vertices[0].estimate = 9;
+    game.vertices[1].estimate = 9;
+    game.keys = ZobristKeys(3);
+    for (const bool prune : {true, false}) {
+        AlphaBetaSettings settings{no_depth_limit, 500, 16};
+        settings.prune = prune;
+        settings.root_values = true;
+        const auto result = alpha_beta_search(game, std::size_t{0}, settings);
+        CHECK_FALSE(result.solved);
+        CHECK(result.nodes == 500);
+        CHECK(result.depth > 2);
+        CHECK(result.value == 4);
+        check_root_values(game, 0, result);
+    }
+}
+
+TEST_CASE("one search object reports each search on its own") {
+    std::mt19937 random(69805);
+    for (const bool prune : {true, false}) {
+        AlphaBetaSettings settings{no_depth_limit, 300, 8};
+        settings.prune = prune;
+        settings.root_values = true;
+        AlphaBetaSearch<RankedGraphGame> search(settings);
+        for (int trial = 0; trial < 60; ++trial) {
+            const RankedGraphGame game = random_ranked_dag(random, 10 + random() % 30, trial % 2 == 1);
+            const std::size_t end = game.vertices.size() - 1;
+            for (const std::size_t root : {std::size_t{0}, end, std::size_t{1}}) {
+                const auto reused = search.search(game, root);
+                const auto fresh = alpha_beta_search(game, root, settings);
+                CHECK(same(reused, fresh));
+                REQUIRE(reused.root_values.size() == fresh.root_values.size());
+                for (std::size_t i = 0; i < fresh.root_values.size(); ++i) {
+                    CHECK(reused.root_values[i].move == fresh.root_values[i].move);
+                    CHECK(reused.root_values[i].value == fresh.root_values[i].value);
+                }
+                if (game.terminal_value(root)) {
+                    CHECK(reused.solved);
+                    CHECK(reused.depth == 0);
+                    CHECK(reused.value == game.vertices[root].value);
+                    CHECK(reused.root_values.empty());
+                    CHECK(reused.cut_branches == 0);
+                    CHECK(reused.table_hits == 0);
+                }
+            }
+        }
+    }
 }
 
 TEST_CASE("the same search gives the same result twice") {
