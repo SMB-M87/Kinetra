@@ -413,6 +413,30 @@ TEST_CASE("a straight hit on a wall turns a body to neither side and is no load 
     }
 }
 
+TEST_CASE("wheels that hit a wall report the momentum the body loses there and not the floor's load") {
+    SolidScene scene;
+    scene.insert(floor_block());
+    scene.insert(Solid{box_block({0.5f, 5, 3}), Pose{{1.5f, 0, 3}, {}}});
+    for (const float speed : {4.5f, 5.5f}) {
+        CAPTURE(speed);
+        RollingBody body = rider_at({}, {0, 0, wheel_radius}, {}, 0.6f, {speed, 0, 0});
+        int hits = 0;
+        for (int i = 0; i < 60 && hits == 0; ++i) {
+            const float before = body.state().velocity.x;
+            body.step(scene, {}, step);
+            float load = 0;
+            for (const auto &wheel : body.state().wheels)
+                if (wheel && wheel->normal.x < -0.9f) {
+                    load += wheel->load;
+                    ++hits;
+                }
+            if (hits > 0)
+                CHECK(load * step == doctest::Approx(75 * (before - body.state().velocity.x)).epsilon(0.03));
+        }
+        CHECK(hits == 2);
+    }
+}
+
 TEST_CASE("a weight keeps its acceleration when a hit cuts the step") {
     SolidScene scene;
     scene.insert(floor_block());
@@ -1083,5 +1107,5 @@ TEST_CASE("one ride has one fingerprint on every platform") {
             hash.add(body.state().fingerprint());
         }
     }
-    CHECK(hash.value() == 13087697192308416417u);
+    CHECK(hash.value() == 13303179443910061423u);
 }

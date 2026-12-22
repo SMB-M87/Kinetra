@@ -945,6 +945,10 @@ class Stepper {
         motion.turning = inertia.turning(momentum - clamped(momentum, held));
     }
 
+    float &ball_load(const Contact &contact) {
+        return (dot(contact.normal, state_.up()) > support_slope ? loads_ : side_loads_)[contact.index];
+    }
+
     void note_loads(const Contacts &contacts, const ContactRows &rows) {
         for (std::size_t i = 0; i < contacts.size(); ++i) {
             const float impulse = rows[i].normal.impulse;
@@ -962,8 +966,7 @@ class Stepper {
                 loads_[2 * axle + 1] += impulse;
                 break;
             case Hold::wheel_side:
-                (dot(contact.normal, state_.up()) > support_slope ? loads_ : side_loads_)[contact.index] +=
-                    impulse;
+                ball_load(contact) += impulse;
                 break;
             case Hold::weight:
                 weight_load_ += impulse;
@@ -991,8 +994,7 @@ class Stepper {
                         note(state_.wheels[wheel], *contact.wheels[side], loads_[wheel] + shifted);
                 }
             else if (contact.hold == Hold::wheel_side)
-                note(state_.wheels[contact.index], *contact.wheels[0],
-                     loads_[contact.index] + side_loads_[contact.index]);
+                note(state_.wheels[contact.index], *contact.wheels[0], ball_load(contact));
             else if (contact.hold == Hold::weight)
                 note(state_.weight_contact, *contact.wheels[0], weight_load_);
         }
