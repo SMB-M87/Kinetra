@@ -218,6 +218,8 @@ class SolidMesh {
             high_ = {std::max(high_.x, p.x), std::max(high_.y, p.y), std::max(high_.z, p.z)};
         }
     }
+    SolidMesh(const SolidMesh &) = default;
+    SolidMesh &operator=(const SolidMesh &) = delete;
 
     const Mesh &mesh() const { return mesh_; }
     Vec3 low() const { return low_; }
@@ -231,6 +233,7 @@ class SolidMesh {
     static Exact cross(Exact a, Exact b) {
         return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
     }
+    static double length(Exact a) { return std::sqrt(dot(a, a)); }
     static Exact between(Vec3 from, Vec3 to) {
         return {double(to.x) - from.x, double(to.y) - from.y, double(to.z) - from.z};
     }
@@ -252,6 +255,15 @@ class SolidMesh {
             if (index >= mesh_.vertices.size())
                 throw std::invalid_argument("A solid mesh has an index without a vertex");
     }
+    static bool flat_within_rounding(Vec3 a, Vec3 b, Vec3 c, Exact face) {
+        constexpr double rounding_steps = 4;
+        constexpr Vec3 origin{};
+        const double farthest =
+            std::max({length(between(origin, a)), length(between(origin, b)), length(between(origin, c))});
+        const double rounding = rounding_steps * double(std::numeric_limits<float>::epsilon()) * farthest;
+        const double around = length(between(a, b)) + length(between(b, c)) + length(between(c, a));
+        return length(face) <= rounding * (around + 3 * rounding);
+    }
     void require_outward_faces() const {
         const Vec3 origin = mesh_.vertices[mesh_.indices.front()].position;
         double volume = 0;
@@ -259,7 +271,7 @@ class SolidMesh {
             const Vec3 a = position(i), b = position(i + 1), c = position(i + 2);
             const Exact face = cross(between(a, b), between(a, c));
             volume += dot(between(origin, a), face);
-            if (dot(face, face) > 0)
+            if (!flat_within_rounding(a, b, c, face))
                 for (std::size_t corner = i; corner < i + 3; ++corner) {
                     const Vec3 normal = mesh_.vertices[mesh_.indices[corner]].normal;
                     if (!(dot(face, {normal.x, normal.y, normal.z}) > 0))

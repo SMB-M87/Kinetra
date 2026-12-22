@@ -15,14 +15,14 @@ class SolidRenderer {
     SolidRenderer(const SolidRenderer &) = delete;
     SolidRenderer &operator=(const SolidRenderer &) = delete;
 
-    void begin_scene();
+    void begin_scene() { depth_is_clear_ = false; }
     void free_released_meshes();
     void box(Vec2 center, Vec2 half_extents, Rotation rotation, SolidHeight rise, Color color);
     void cylinder(Vec2 center, float radius, SolidHeight rise, Color color);
     void mesh(const std::shared_ptr<const SolidMesh> &mesh, Vec3 place, Vec3 scale, Rotation rotation,
               Color color);
     void prism(const Mesh &mesh, SolidHeight rise, Color color);
-    bool pending() const;
+    bool pending() const { return pending_; }
     bool drawn_in_scene() const { return depth_is_clear_; }
     void flush(const Mat4 &matrix);
 
@@ -41,7 +41,6 @@ class SolidRenderer {
     template <typename Item> struct Queue {
         std::vector<Item> opaque, translucent;
         std::vector<Item> &of(Color color) { return color.a < 1 ? translucent : opaque; }
-        bool empty() const { return opaque.empty() && translucent.empty(); }
         void clear() {
             opaque.clear();
             translucent.clear();
@@ -64,6 +63,10 @@ class SolidRenderer {
         for (auto &free : free_shapes_)
             visit(free.shape);
     }
+    template <typename Item> std::vector<Item> &queued(Queue<Item> &queue, Color color) {
+        pending_ = true;
+        return queue.of(color);
+    }
     Shape &shape_of(const std::shared_ptr<const SolidMesh> &mesh);
     static void create(Shape &shape, const Mesh &mesh);
     static void destroy(Shape &shape);
@@ -80,6 +83,6 @@ class SolidRenderer {
     std::vector<FreeShape> free_shapes_;
     unsigned int loose_vao_{}, loose_vertices_{};
     Queue<LooseVertex> loose_;
-    bool depth_is_clear_{};
+    bool depth_is_clear_{}, pending_{};
 };
 }

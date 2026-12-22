@@ -62,6 +62,57 @@ float volume(const Mesh &mesh) {
     }
     return sum;
 }
+
+Mesh block_with_a_corner_halfway_an_edge() {
+    constexpr Vec3 up{0, 0, 1};
+    const Mesh block = kinetra::box_mesh();
+    Mesh mesh{block.vertices, {}};
+    for (std::size_t i = 0; i < block.indices.size(); i += 3)
+        if (block.vertices[block.indices[i]].normal != up)
+            for (std::size_t j = i; j < i + 3; ++j)
+                mesh.indices.push_back(block.indices[j]);
+    REQUIRE(mesh.indices.size() == block.indices.size() - 6);
+    const std::size_t first = mesh.vertices.size();
+    for (const Vec3 corner : {Vec3{-1, -1, 1}, Vec3{0, -1, 1}, Vec3{1, -1, 1}, Vec3{1, 1, 1}, Vec3{-1, 1, 1}})
+        mesh.vertices.push_back({corner, up});
+    for (const std::size_t corner : {0u, 1u, 4u, 1u, 3u, 4u, 1u, 2u, 3u})
+        mesh.indices.push_back(static_cast<std::uint16_t>(first + corner));
+    return mesh;
+}
+
+Mesh closed_with_a_flat_triangle(Mesh mesh) {
+    const std::size_t first = mesh.vertices.size() - 5;
+    for (const std::size_t corner : {0u, 2u, 1u})
+        mesh.indices.push_back(static_cast<std::uint16_t>(first + corner));
+    return mesh;
+}
+
+Mesh placed(Mesh mesh, Vec3 center, float size, float angle, float tilt) {
+    const kinetra::Rotation around{angle}, over{tilt};
+    const auto turned = [&](Vec3 v) {
+        const Vec2 side = rotated({v.y, v.z}, over);
+        const Vec2 floor = rotated({v.x, side.x}, around);
+        return Vec3{floor.x, floor.y, side.y};
+    };
+    for (auto &[position, normal] : mesh.vertices) {
+        position = center + turned(position * size);
+        normal = turned(normal);
+    }
+    return mesh;
+}
+
+float radians(int degrees) {
+    return static_cast<float>(degrees) * std::numbers::pi_v<float> / 180;
+}
+
+bool is_solid(const Mesh &mesh) {
+    try {
+        const SolidMesh solid{mesh};
+        return true;
+    } catch (const std::invalid_argument &) {
+        return false;
+    }
+}
 }
 
 TEST_CASE("a box mesh is a closed block of half extent 1 that stands on the floor with height 1") {
@@ -176,6 +227,12 @@ TEST_CASE("a solid mesh may have a triangle without area, two parts and a hollow
     for (const std::uint16_t index : {std::uint16_t{0}, std::uint16_t{1}, std::uint16_t{1}})
         mesh.indices.push_back(index);
     CHECK_NOTHROW(SolidMesh{mesh});
+}
+
+TEST_CASE("a solid mesh cannot change once it is made, and a copy keeps its shape") {
+    static_assert(!std::is_copy_assignable_v<SolidMesh> && !std::is_move_assignable_v<SolidMesh>);
+    const SolidMesh solid{kinetra::box_mesh()}, copy{solid};
+    CHECK(copy.mesh().indices == solid.mesh().indices);
 }
 
 TEST_CASE("a mesh that is no solid is refused where it is made") {
@@ -298,27 +355,83 @@ TEST_CASE("two blocks that touch along an edge are a solid mesh, also where one 
 }
 
 TEST_CASE("a corner halfway a neighbor's edge leaves the surface open, until a flat triangle closes it") {
-    constexpr Vec3 up{0, 0, 1};
+    const Mesh open = block_with_a_corner_halfway_an_edge();
+    CHECK_THROWS_AS(SolidMesh{open}, std::invalid_argument);
+    CHECK_NOTHROW(SolidMesh{closed_with_a_flat_triangle(open)});
+}
+
+TEST_CASE("a flat triangle closes a mesh at any angle and any place, and without it the mesh stays open") {
+    const Mesh open = block_with_a_corner_halfway_an_edge(), closed = closed_with_a_flat_triangle(open);
+    for (const float size : {0.01f, 1.f, 300.f})
+        for (const Vec3 center :
+             {Vec3{0, 0, 0}, Vec3{0.9f, -0.4f, 0}, Vec3{100, -50, 0}, Vec3{-3000, 2000, 50}}) {
+            if (size < 1 && center.x < -100)
+                continue;
+            int accepted = 0, open_accepted = 0;
+            for (int degrees = 0; degrees < 360; ++degrees) {
+                const float angle = radians(degrees);
+                accepted += is_solid(placed(closed, center, size, angle, 0));
+                accepted += is_solid(placed(closed, center, size, angle, 1.234f * angle));
+                open_accepted += is_solid(placed(open, center, size, angle, 0));
+            }
+            CAPTURE(size);
+            CAPTURE(center.x);
+            CHECK(accepted == 2 * 360);
+            CHECK(open_accepted == 0);
+        }
+}
+
+TEST_CASE("a small part that is inside out is refused at any angle and any place") {
     const Mesh block = kinetra::box_mesh();
-    Mesh mesh{block.vertices, {}};
-    for (std::size_t i = 0; i < block.indices.size(); i += 3)
-        if (block.vertices[block.indices[i]].normal != up)
-            for (std::size_t j = i; j < i + 3; ++j)
-                mesh.indices.push_back(block.indices[j]);
-    REQUIRE(mesh.indices.size() == block.indices.size() - 6);
-    const auto first = static_cast<std::uint16_t>(mesh.vertices.size());
-    for (const Vec3 corner : {Vec3{-1, -1, 1}, Vec3{0, -1, 1}, Vec3{1, -1, 1}, Vec3{1, 1, 1}, Vec3{-1, 1, 1}})
-        mesh.vertices.push_back({corner, up});
-    const auto triangle = [&](int a, int b, int c) {
-        for (const int corner : {a, b, c})
-            mesh.indices.push_back(static_cast<std::uint16_t>(first + corner));
+    const auto with_part = [&](bool reversed) {
+        constexpr float small = 0.01f;
+        Mesh mesh = block;
+        for (const auto &[position, normal] : block.vertices)
+            mesh.vertices.push_back({Vec3{3, 0, 0} + position * small, normal});
+        for (std::size_t i = 0; i < block.indices.size(); i += 3)
+            for (const std::size_t j : {i, i + (reversed ? 2 : 1), i + (reversed ? 1 : 2)})
+                mesh.indices.push_back(static_cast<std::uint16_t>(block.vertices.size() + block.indices[j]));
+        return mesh;
     };
-    triangle(0, 1, 4);
-    triangle(1, 3, 4);
-    triangle(1, 2, 3);
-    CHECK_THROWS_AS(SolidMesh{mesh}, std::invalid_argument);
-    triangle(0, 2, 1);
-    CHECK_NOTHROW(SolidMesh{mesh});
+    const Mesh right = with_part(false), wrong = with_part(true);
+    for (const Vec3 center : {Vec3{0, 0, 0}, Vec3{100, -50, 0}, Vec3{-1000, 700, 50}}) {
+        int right_accepted = 0, wrong_accepted = 0;
+        for (int degrees = 0; degrees < 360; ++degrees) {
+            const float angle = radians(degrees);
+            right_accepted += is_solid(placed(right, center, 1, angle, 1.234f * angle));
+            wrong_accepted += is_solid(placed(wrong, center, 1, angle, 1.234f * angle));
+        }
+        CAPTURE(center.x);
+        CHECK(right_accepted == 360);
+        CHECK(wrong_accepted == 0);
+    }
+}
+
+TEST_CASE("one reversed triangle is refused at any angle, also when it is far smaller than its mesh") {
+    const Mesh ball = kinetra::sphere_mesh();
+    for (const std::size_t triangle : {std::size_t{0}, ball.indices.size() / 6 * 3}) {
+        Mesh spoiled = ball;
+        std::swap(spoiled.indices[triangle + 1], spoiled.indices[triangle + 2]);
+        Mesh wrong_normals = ball;
+        for (std::size_t i = triangle; i < triangle + 3; ++i) {
+            const auto corner = ball.vertices[ball.indices[i]];
+            wrong_normals.indices[i] = static_cast<std::uint16_t>(wrong_normals.vertices.size());
+            wrong_normals.vertices.push_back({corner.position, -corner.normal});
+        }
+        for (const Vec3 center : {Vec3{0, 0, 0}, Vec3{100, -50, 0}}) {
+            int right_accepted = 0, wrong_accepted = 0;
+            for (int degrees = 0; degrees < 360; degrees += 5) {
+                const float angle = radians(degrees);
+                right_accepted += is_solid(placed(ball, center, 1, angle, 1.234f * angle));
+                wrong_accepted += is_solid(placed(spoiled, center, 1, angle, 1.234f * angle));
+                wrong_accepted += is_solid(placed(wrong_normals, center, 1, angle, 1.234f * angle));
+            }
+            CAPTURE(triangle);
+            CAPTURE(center.x);
+            CHECK(right_accepted == 72);
+            CHECK(wrong_accepted == 0);
+        }
+    }
 }
 
 TEST_CASE("meshes that cannot be closed are refused") {

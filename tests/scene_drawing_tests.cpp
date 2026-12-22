@@ -144,6 +144,13 @@ std::shared_ptr<const SolidMesh> shared_mesh(Mesh mesh) {
     return std::make_shared<const SolidMesh>(std::move(mesh));
 }
 
+int vertex_arrays() {
+    int count = 0;
+    for (GLuint name = 1; name < 200; ++name)
+        count += glIsVertexArray(name) == GL_TRUE;
+    return count;
+}
+
 Mesh ramp_mesh() {
     const Vec3 slope = normalized({-1, 0, 2}), left{0, -1, 0}, right{0, 1, 0}, back{1, 0, 0}, down{0, 0, -1};
     const Vec3 a{-1, -1, 0}, b{1, -1, 0}, c{1, 1, 0}, d{-1, 1, 0}, e{1, -1, 1}, f{1, 1, 1};
@@ -1705,12 +1712,6 @@ TEST_CASE("free meshes sort by depth with every other solid, and hide what is be
 
 TEST_CASE("a free mesh may go as soon as it is drawn, and the card frees it with the next scene") {
     Stage stage;
-    const auto vertex_arrays = [] {
-        int count = 0;
-        for (GLuint name = 1; name < 200; ++name)
-            count += glIsVertexArray(name) == GL_TRUE;
-        return count;
-    };
     stage.scene_frame(angled_view, [&] { stage.runtime.solids().box({0, 0}, {1, 1}, 0, {0, 1}, red); });
     const int before = vertex_arrays();
     const auto kept = shared_mesh(box_mesh());
@@ -1733,12 +1734,6 @@ TEST_CASE("a free mesh may go as soon as it is drawn, and the card frees it with
 
 TEST_CASE("a 2D scene frees the meshes the lab let go of and keeps its pixels") {
     Stage stage;
-    const auto vertex_arrays = [] {
-        int count = 0;
-        for (GLuint name = 1; name < 200; ++name)
-            count += glIsVertexArray(name) == GL_TRUE;
-        return count;
-    };
     const auto draw_flat = [&] {
         stage.frame([&] {
             stage.runtime.renderer().circle({-2, 0}, 1, red);
