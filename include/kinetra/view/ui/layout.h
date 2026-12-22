@@ -90,6 +90,37 @@ inline std::vector<Rect> columns(Rect rect, std::span<const float> widths, float
     return result;
 }
 
+inline std::vector<float> spaced(std::span<const float> wanted, float gap, float low, float high) {
+    std::vector<float> result;
+    if (wanted.empty())
+        return result;
+    const float room = std::max(0.f, high - low);
+    const auto steps = static_cast<float>(wanted.size() - 1);
+    const float step = steps > 0 ? std::min(std::max(0.f, gap), room / steps) : 0.f;
+    struct Block {
+        float sum{0};
+        std::size_t count{0};
+        float mean() const { return sum / static_cast<float>(count); }
+    };
+    std::vector<Block> blocks;
+    for (std::size_t i = 0; i < wanted.size(); ++i) {
+        blocks.push_back({wanted[i] - static_cast<float>(i) * step, 1});
+        while (blocks.size() > 1 && blocks[blocks.size() - 2].mean() > blocks.back().mean()) {
+            const Block last = blocks.back();
+            blocks.pop_back();
+            blocks.back().sum += last.sum;
+            blocks.back().count += last.count;
+        }
+    }
+    const float latest = low + std::max(0.f, room - steps * step);
+    result.reserve(wanted.size());
+    for (const Block &block : blocks)
+        for (std::size_t i = 0; i < block.count; ++i)
+            result.push_back(std::clamp(block.mean(), low, latest) +
+                             static_cast<float>(result.size()) * step);
+    return result;
+}
+
 inline std::vector<Vec2> rounded_outline(Rect rect, float radius, int segments) {
     const int steps = std::max(1, segments);
     const float r = std::clamp(radius, 0.f, std::min(rect.size.x, rect.size.y) / 2);
