@@ -152,3 +152,38 @@ TEST_CASE("a fingerprint covers each part of a 3D vector in order") {
     CHECK(of({1, 2, 3}) != of({2, 1, 3}));
     CHECK(of({1, 2, 3}) != of({1, 2, 4}));
 }
+
+TEST_CASE("one long step turns as far as many short ones, and a long run keeps its length") {
+    const Vec3 spin{1.2f, -0.7f, 2.1f};
+    const Quaternion start = rotation_about({0.3f, 1, -0.4f}, 1.9f);
+    Quaternion rotation = start;
+    for (int step = 0; step < 100; ++step)
+        rotation = advanced(rotation, spin, 0.01f);
+    const auto once = advanced(start, spin, 1);
+    for (const Vec3 arm : {Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, 1}})
+        check_near(rotated(arm, rotation), rotated(arm, once), 5e-5f);
+    for (int step = 0; step < 50000; ++step)
+        rotation = advanced(rotation, spin, 1.f / 120);
+    CHECK(dot(rotation, rotation) == doctest::Approx(1).epsilon(1e-6));
+}
+
+TEST_CASE("blending any two rotations covers an even share of the shortest turn") {
+    std::mt19937 random{5};
+    const auto apart = [](Quaternion a, Quaternion b) {
+        const Quaternion turn = b * conjugate(a);
+        return 2 * std::atan2(length(turn.vector()), std::abs(turn.w));
+    };
+    for (int i = 0; i < 300; ++i) {
+        const Quaternion start = random_rotation(random);
+        const float angle = uniform_between(random, 0.01f, pi - 0.01f);
+        const Quaternion end = rotation_about(random_vector(random, 1), angle) * start;
+        const Quaternion target = i % 2 == 0 ? end : -end;
+        for (const float t : {0.f, 0.2f, 0.7f, 1.f}) {
+            const auto between = slerp(start, target, t);
+            CAPTURE(angle);
+            CAPTURE(t);
+            CHECK(std::abs(apart(start, between) - angle * t) <= 1e-4f);
+            CHECK(std::abs(apart(between, end) - angle * (1 - t)) <= 1e-4f);
+        }
+    }
+}
