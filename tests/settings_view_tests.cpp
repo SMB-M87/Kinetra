@@ -1800,6 +1800,90 @@ TEST_CASE("the toolbar holds SETTINGS, the help cell and DEBUG, and no time cont
         {(SettingsOverlay::help_button_right + SettingsOverlay::debug_button_right) / 2, y}));
 }
 
+TEST_CASE("the GIF button is hidden until it is asked for, and then sits between the help cell and DEBUG") {
+    using kinetra::GifButton;
+    using kinetra::ToolbarButton;
+    namespace ui = kinetra::ui;
+    constexpr auto shown = GifButton::shown, hidden = GifButton::hidden;
+    constexpr auto mouse = kinetra::Device::mouse, touch = kinetra::Device::touch;
+    CHECK(SettingsOverlay::debug_cell(hidden).left() == SettingsOverlay::help_button_right);
+    CHECK(SettingsOverlay::debug_cell(hidden).right() == SettingsOverlay::debug_button_right);
+    const ui::Rect gif = SettingsOverlay::gif_cell(shown), debug_cell = SettingsOverlay::debug_cell(shown);
+    CHECK(gif.left() == SettingsOverlay::help_button_right);
+    CHECK(debug_cell.left() == gif.right());
+    CHECK(debug_cell.size == SettingsOverlay::debug_cell(hidden).size);
+    CHECK(SettingsOverlay::toolbar_at(gif.center(), mouse) == ToolbarButton::debug);
+    CHECK(SettingsOverlay::toolbar_at(gif.center(), mouse, 1, shown) == ToolbarButton::gif);
+    CHECK(SettingsOverlay::toolbar_at(debug_cell.center(), mouse, 1, shown) == ToolbarButton::debug);
+    CHECK(SettingsOverlay::toolbar_at({76, 12}, mouse, 1, shown) == ToolbarButton::help);
+    INFO("on a phone a tap just below the button reaches it");
+    const Vec2 below{gif.center().x, gif.bottom() + 8};
+    CHECK(SettingsOverlay::toolbar_at(below, touch, 1, shown) == ToolbarButton::gif);
+    CHECK_FALSE(SettingsOverlay::toolbar_at(below, mouse, 1, shown));
+
+    DebugHarness h;
+    h.debug = true;
+    CHECK(h.overlay.gif_button() == hidden);
+    h.overlay.show_gif_button(shown);
+    const kinetra::SettingsCards cards{.settings_button = "app.settings_button",
+                                       .debug_button = "app.debug_button",
+                                       .gif_button = "app.gif_button"};
+    const ui::Theme theme = ui::default_theme();
+    ui::FrameState state;
+    const kinetra::Input input = h.device.next_frame();
+    ui::Frame frame(input, theme, 1, state);
+    h.overlay.explain(frame, h.viewport, cards);
+    CHECK(cards_of(frame) ==
+          std::vector<std::string>{"app.settings_button", "app.gif_button", "app.debug_button"});
+    CHECK(frame.explained().entries()[1].rect.contains(gif.center()));
+    CHECK(frame.explained().entries()[2].rect.contains(debug_cell.center()));
+}
+
+TEST_CASE("a press on the GIF button is told once, is the overlay's, and leaves the debug menu open") {
+    DebugHarness h;
+    h.debug = true;
+    const Vec2 gif = SettingsOverlay::gif_cell(kinetra::GifButton::shown).center(),
+               debug_cell = SettingsOverlay::debug_cell(kinetra::GifButton::shown).center();
+    const auto update = [&] {
+        const kinetra::Input input = h.device.next_frame();
+        const bool taken = h.overlay.update(input, h.camera);
+        h.overlay.update_debug(input, h.viewport, h.menu, h.entries);
+        return taken;
+    };
+    h.device.move_to(gif).click();
+    CHECK_FALSE(update());
+    CHECK_FALSE_MESSAGE(h.overlay.gif_pressed(), "a hidden button is not pressed");
+    CHECK_MESSAGE(h.menu.visible, "that place is DEBUG while the GIF button is hidden");
+
+    h.overlay.show_gif_button(kinetra::GifButton::shown);
+    h.device.move_to(gif);
+    CHECK_FALSE(update());
+    CHECK_FALSE_MESSAGE(h.overlay.gif_pressed(), "the pointer over the button is no press");
+    h.device.click();
+    CHECK(update());
+    CHECK(h.overlay.gif_pressed());
+    CHECK_FALSE(h.overlay.visible());
+    CHECK(h.menu.visible);
+    CHECK_FALSE(update());
+    CHECK_FALSE_MESSAGE(h.overlay.gif_pressed(), "a press lasts one update");
+
+    h.device.move_to(debug_cell).click();
+    update();
+    CHECK_FALSE(h.overlay.gif_pressed());
+    CHECK_FALSE_MESSAGE(h.menu.visible, "DEBUG works at its moved place");
+
+    h.device.touch_tap(1, gif + Vec2{0, 20});
+    CHECK(update());
+    CHECK(h.overlay.gif_pressed());
+
+    h.device.move_to({10, 10}).click();
+    CHECK(update());
+    REQUIRE(h.overlay.visible());
+    h.device.move_to(gif).click();
+    update();
+    CHECK_FALSE_MESSAGE(h.overlay.gif_pressed(), "the open panel hides the button");
+}
+
 namespace {
 struct ActionHarness {
     bool flag = false;

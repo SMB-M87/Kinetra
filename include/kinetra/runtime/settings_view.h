@@ -78,7 +78,7 @@ struct ActionRow {
 };
 
 struct SettingsCards {
-    std::string panel{}, settings_button{}, debug_button{};
+    std::string panel{}, settings_button{}, debug_button{}, gif_button{};
     std::string leave{}, resume{}, exit{};
 };
 
@@ -89,7 +89,9 @@ struct LeaveAction {
     SessionRequest request{SessionRequest::menu};
 };
 
-enum class ToolbarButton { settings, help, debug };
+enum class ToolbarButton { settings, help, debug, gif };
+
+enum class GifButton { hidden, shown };
 
 class SettingsOverlay {
   public:
@@ -102,6 +104,7 @@ class SettingsOverlay {
     static constexpr float settings_button_right = 64;
     static constexpr float help_button_right = settings_button_right + toolbar_height;
     static constexpr float debug_button_right = 136;
+    static constexpr float gif_button_width = 34;
     static constexpr float toolbar_inset = 3;
 
     static constexpr ui::Rect toolbar_cell(float left, float right) {
@@ -111,11 +114,19 @@ class SettingsOverlay {
         const float side = toolbar_height - 2 * toolbar_inset;
         return {{settings_button_right + toolbar_inset, toolbar_inset}, {side, side}};
     }
-    static constexpr std::array<ui::Rect, 3> toolbar_targets() {
-        return {toolbar_cell(0, settings_button_right), help_rect(),
-                toolbar_cell(help_button_right, debug_button_right)};
+    static constexpr ui::Rect gif_cell(GifButton gif) {
+        return gif == GifButton::shown ? toolbar_cell(help_button_right, help_button_right + gif_button_width)
+                                       : ui::Rect{};
     }
-    static std::optional<ToolbarButton> toolbar_at(Vec2 point, Device device, float density = 1);
+    static constexpr ui::Rect debug_cell(GifButton gif) {
+        const float shift = gif == GifButton::shown ? gif_button_width : 0;
+        return toolbar_cell(help_button_right + shift, debug_button_right + shift);
+    }
+    static constexpr std::array<ui::Rect, 4> toolbar_targets(GifButton gif = GifButton::hidden) {
+        return {toolbar_cell(0, settings_button_right), help_rect(), debug_cell(gif), gif_cell(gif)};
+    }
+    static std::optional<ToolbarButton> toolbar_at(Vec2 point, Device device, float density = 1,
+                                                   GifButton gif = GifButton::hidden);
 
     explicit SettingsOverlay(std::vector<SettingsRow> rows, bool *debug_mode = nullptr,
                              LeaveAction leave = {});
@@ -124,6 +135,10 @@ class SettingsOverlay {
 
     bool update_debug(const Input &input, Vec2 viewport, DebugMenu &menu,
                       std::span<const DebugEntry> entries);
+
+    void show_gif_button(GifButton gif) { gif_ = gif; }
+    GifButton gif_button() const { return gif_; }
+    bool gif_pressed() const { return gif_pressed_; }
 
     void draw(Runtime &runtime) const;
     void draw(Runtime &runtime, const ui::Theme &theme) const;
@@ -168,6 +183,8 @@ class SettingsOverlay {
     bool modal_{};
     bool control_armed_{};
     bool debug_open_{};
+    GifButton gif_{GifButton::hidden};
+    bool gif_pressed_{};
     SessionRequest request_{SessionRequest::none};
     Vec2 pointer_{-1, -1};
     float density_{1};
