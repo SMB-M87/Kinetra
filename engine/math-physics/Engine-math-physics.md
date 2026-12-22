@@ -60,6 +60,7 @@ You can ask every question the world asks itself without having a world.
 
 - *Do these touch, and what does this one hit first on its way there?* [Contacts and sweeps](Engine-math-physics-contacts).
 - *How far apart are they, how deep do they overlap, when do they meet if they also turn?* [Distance and time of impact](Engine-math-physics-shapes).
+- *Do these floors together carry the whole of that part?* [Covered by several shapes](Engine-math-physics-shapes#covered-by-several-shapes).
 - *Which of these thousand bodies can touch at all?* [Finding what may touch](Engine-math-physics-broad-phase), which also covers walls drawn on a grid.
 - *How far may this box move if it has to keep a gap?* [Moving boxes yourself](Engine-math-physics-box-moves), for programs like i4sim in which nothing should bounce.
 

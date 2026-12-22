@@ -1,6 +1,6 @@
 # Distance between shapes and time of impact
 
-Two shapes do not touch. How far apart are they? Two others overlap: which shortest push separates them? And two that both move and turn: when do they meet? This page explains three methods that answer these questions for every convex shape, with the same code for a circle, a tilted box and a polygon.
+Two shapes do not touch. How far apart are they? Two others overlap: which shortest push separates them? And two that both move and turn: when do they meet? This page explains three methods that answer these questions for every convex shape, with the same code for a circle, a tilted box and a polygon. A fourth answers a question about many shapes: do these floors together carry the whole of that part?
 
 ## Table of contents
 
@@ -8,6 +8,7 @@ Two shapes do not touch. How far apart are they? Two others overlap: which short
 - [Distance](#distance)
 - [Penetration](#penetration)
 - [Time of impact](#time-of-impact)
+- [Covered by several shapes](#covered-by-several-shapes)
 - [Precision](#precision)
 - [Building shapes](#building-shapes)
 
@@ -15,7 +16,7 @@ Two shapes do not touch. How far apart are they? Two others overlap: which short
 
 ## One way to describe every shape
 
-Asking "which point of you lies furthest in this direction?" is enough to know a convex shape completely. For a circle it is the center plus the radius in that direction. For a box it is one of the corners. That question is called the *support*, and the methods below ask nothing else. That is why one routine serves all shapes.
+Asking "which point of you lies furthest in this direction?" is enough to know a convex shape completely. For a circle it is the center plus the radius in that direction. For a box it is one of the corners. That question is called the *support*, and distance, penetration and time of impact ask nothing else. That is why one routine serves all shapes.
 
 A `ConvexShape` in [geometry.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/geometry.h) is a set of core points, wrapped in a tight band, and then grown by a radius. One point with a radius is a circle. Four points without a radius are a box. Two points with a radius are a capsule. It holds at most 128 core points and has a fixed size, so making one allocates nothing.
 
@@ -30,7 +31,7 @@ flowchart LR
     Gap --> Time["time of impact: repeat while time moves on"]
 ```
 
-*Takeaway:* all three questions are about one point and one shape.
+*Takeaway:* these three questions are all about one point and one shape.
 
 ## Distance
 
@@ -61,6 +62,22 @@ When do two bodies touch that both move *and* turn? There is no neat formula, bu
 - A fixed body stands still, whatever its velocity says. Accelerations are ignored: this is the motion a [world step](Engine-math-physics-step) uses between two events.
 
 A `TimeOfImpact` holds the time, the normal, the contact point halfway between the nearest points, and the distance left at that moment.
+
+## Covered by several shapes
+
+A builder puts a ramp on a floor of separate tiles. No single tile lies under the whole ramp, but together they may. Testing the corners is not enough: a tile can be missing in the middle.
+
+`covered(shape, covers, tolerance)` works like a cookie cutter. It cuts away from the shape what the first cover takes, then cuts what is left with the next one, and so on. The shape is covered when nothing is left. There is no grid and no smallest cell, so the answer is exact up to rounding, at any angle.
+
+Tiles rarely fit perfectly, so every edge of every cover first moves outward by the `tolerance`, which is 0 by default. With a tolerance of 1 cm:
+
+- **Over an edge** the shape may hang out by 1 cm.
+- **At a corner** it may hang out a little further, at most about 1.4 cm, because both edges there have moved.
+- **A gap between two covers** may be 2 cm wide, because both sides move toward each other.
+
+At tolerance 0, tiles that touch at a slant can leave a gap as small as the rounding of their corners, and the answer is then no. Give a tolerance above the rounding of your positions.
+
+A cover without an area, such as a point or a line, covers nothing. Shapes with a radius are refused with `std::invalid_argument`, because moving straight edges outward is not exact for round ones; so is a tolerance that is negative or not finite.
 
 ## Precision
 
