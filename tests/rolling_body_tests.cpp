@@ -963,7 +963,7 @@ TEST_CASE("landing help brings a tumbling body to its wheels with no more energy
             RollingState state =
                 rolling_state_at({{0, 0, 2.5f}, rotation_about(axis, tilt) * yawed(yaw)}, {0, 0, 0.6f});
             state.velocity = random_vector(random, {-3, -3, 0}, {3, 3, 3});
-            state.angular_velocity = random_vector(random, {-4, -4, -4}, {4, 4, 4});
+            state.angular_velocity = random_vector(random, {-10, -10, -10}, {10, 10, 10});
             RollingBody body{settings, state};
             while (body.state().wheels_touching() == 0 && !body.state().weight_contact)
                 watch.step(body, scene, holding(0.6f), step);

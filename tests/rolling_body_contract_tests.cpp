@@ -452,7 +452,7 @@ TEST_CASE("landing help lifts no body that lies still, however large its limit")
     std::mt19937 random{3};
     float most = 0;
     int resting = 0;
-    for (int ride = 0; ride < 120; ++ride) {
+    for (int ride = 0; ride < 600; ++ride) {
         RollingBody body = random_rider(random);
         RollingSettings settings = landing_with(1e4f);
         settings.lean_rate = 0;
@@ -476,7 +476,7 @@ TEST_CASE("landing help lifts no body that lies still, however large its limit")
         resting += rested;
         most = std::max(most, gained);
     }
-    REQUIRE(resting > 25);
+    REQUIRE(resting > 125);
     CHECK(most < 0.02f);
 }
 
