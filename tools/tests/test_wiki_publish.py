@@ -93,10 +93,10 @@ class PageNameTest(unittest.TestCase):
 
     def test_sections_come_from_the_path(self) -> None:
         cases = {
-            "README.md": "Overview",
-            "docs/README.md": "Overview",
-            "CONTRIBUTING.md": "Overview",
-            "SECURITY.md": "Overview",
+            "README.md": "Readme and policies",
+            "docs/README.md": "Readme and policies",
+            "CONTRIBUTING.md": "Readme and policies",
+            "SECURITY.md": "Readme and policies",
             "labs/README.md": "Labs",
             "labs/i4sim/docs/cards.md": "Labs",
             "src/runtime/README.md": "Modules",
@@ -172,7 +172,7 @@ class PublishTest(unittest.TestCase):
                 "guides/Media.md",
                 "history/Review-lessons.md",
                 "modules/Sim.md",
-                "overview/Project-overview.md",
+                "readme-and-policies/Project-overview.md",
                 "skills/Skill-x-checklist.md",
                 "skills/Skill-x-steps.md",
                 "skills/Skill-x.md",
@@ -214,7 +214,7 @@ class PublishTest(unittest.TestCase):
 
     def test_images_and_front_matter(self) -> None:
         self.engine()
-        overview = (self.wiki / "overview/Project-overview.md").read_text()
+        overview = (self.wiki / "readme-and-policies/Project-overview.md").read_text()
         raw = f"https://github.com/{ENGINE}/raw/main/docs/media"
         self.assertIn(f"![Shot]({raw}/a.png)\n<img src=\"{raw}/b.gif\" alt=\"b\">\n[Docs](Home)\n", overview)
         steps = (self.wiki / "skills/Skill-x-steps.md").read_text().splitlines()
@@ -226,7 +226,7 @@ class PublishTest(unittest.TestCase):
         self.engine()
         sidebar = (self.wiki / "_Sidebar.md").read_text()
         self.assertIn(f"[Issues](https://github.com/{ENGINE}/issues)", sidebar.splitlines()[1])
-        self.assertIn("<details open>\n<summary><b>Overview</b> (1)</summary>\n\n- [Engine](Project-overview)\n", sidebar)
+        self.assertIn("<details open>\n<summary><b>Readme and policies</b> (1)</summary>\n\n- [Engine](Project-overview)\n", sidebar)
         self.assertNotIn("<b>Decisions</b>", sidebar)
         self.assertIn("- [x](Skill-x) · [steps](Skill-x-steps) · [checklist](Skill-x-checklist)\n", sidebar)
         self.assertIn(
@@ -420,7 +420,7 @@ class DocsBranchTest(unittest.TestCase):
         wiki = self.wiki("wiki", "--docs", str(self.docs))
         sidebar = (wiki / "_Sidebar.md").read_text()
         titles = wiki_publish.SUMMARY.findall(sidebar)
-        self.assertLess(titles.index("Overview"), titles.index("Engine"))
+        self.assertLess(titles.index("Readme and policies"), titles.index("Engine"))
         self.assertEqual(titles.index("Engine") + 1, titles.index("Tools"))
         self.assertLess(titles.index("Tools"), titles.index("Way of working"))
         self.assertIn("<details open>\n<summary><b>Engine</b> (2)</summary>\n\n- [Simulation](Sim)\n- [Navigation and steering](Engine-navigation)\n", sidebar)
@@ -428,6 +428,58 @@ class DocsBranchTest(unittest.TestCase):
         self.assertTrue((wiki / "engine/Engine-navigation.md").is_file())
         self.assertFalse((wiki / "Sim.md").exists())
         self.assertTrue((wiki / "tools/Media.md").is_file())
+
+    def test_the_groups_of_the_docs_branch_are_published_with_their_own_counts(self) -> None:
+        (self.docs / "engine/deep").mkdir(parents=True)
+        for name in ("Engine-a", "Engine-b", "Engine-c", "Engine-d", "Engine-e"):
+            (self.docs / f"engine/deep/{name}.md").write_text(f"# {name}\n")
+        (self.docs / "_Sidebar.md").write_text(
+            "**[Home](Home)**\n\n"
+            "<details>\n<summary><b>Engine</b> (97)</summary>\n\n- [Engine-a](Engine-a)\n  - [Engine-b](Engine-b)\n\n"
+            "<details>\n<summary>Deep (19)</summary>\n\n- [Engine-c](Engine-c)\n  - [Engine-d](Engine-d)\n\n</details>\n\n"
+            "- [Engine-e](Engine-e)\n\n</details>\n\n"
+            "<details>\n<summary><b>Tools</b></summary>\n\n<details>\n<summary>Films</summary>\n- [Media](Media)\n</details>\n</details>\n"
+        )
+        sidebar = (self.wiki("wiki", "--docs", str(self.docs)) / "_Sidebar.md").read_text()
+        self.assertIn(
+            "<details open>\n<summary><b>Engine</b> (5)</summary>\n\n- [Engine-a](Engine-a)\n  - [Engine-b](Engine-b)\n\n"
+            "<details>\n<summary>Deep (2)</summary>\n\n- [Engine-c](Engine-c)\n  - [Engine-d](Engine-d)\n\n</details>\n\n"
+            "- [Engine-e](Engine-e)\n\n</details>\n",
+            sidebar,
+        )
+        self.assertIn(
+            "<summary><b>Tools</b> (1)</summary>\n\n<details>\n<summary>Films (1)</summary>\n\n- [Media](Media)\n\n</details>\n\n</details>\n",
+            sidebar,
+        )
+        self.assertEqual(sidebar.count("<details"), sidebar.count("</details>"))
+
+    def test_a_grouped_root_page_keeps_its_sections_folder(self) -> None:
+        (self.docs / "_Sidebar.md").write_text(
+            "<details>\n<summary><b>Engine</b></summary>\n\n<details>\n<summary>Films</summary>\n\n"
+            "  - [Media](Media)\n\n</details>\n\n</details>\n"
+        )
+        wiki = self.wiki("wiki", "--docs", str(self.docs))
+        self.assertTrue((wiki / "engine/Media.md").is_file())
+
+    def test_a_skills_files_join_its_entry_inside_a_group(self) -> None:
+        (self.docs / "_Sidebar.md").write_text(
+            "<details>\n<summary><b>Skills</b></summary>\n\n- [Skills](Skills)\n\n"
+            "<details>\n<summary>Letters</summary>\n\n- [x](Skill-x)\n\n</details>\n\n</details>\n"
+        )
+        sidebar = (self.wiki("wiki", "--docs", str(self.docs)) / "_Sidebar.md").read_text()
+        self.assertIn(
+            "<summary>Letters (1)</summary>\n\n- [x](Skill-x) · [steps](Skill-x-steps) · [checklist](Skill-x-checklist)\n\n</details>\n",
+            sidebar,
+        )
+        self.assertIn("<b>Skills</b> (2)", sidebar)
+
+    def test_a_section_of_main_whose_folder_changed_leaves_no_stale_page(self) -> None:
+        wiki = self.wiki("wiki", "--docs", str(self.docs))
+        (wiki / "overview").mkdir()
+        (wiki / "readme-and-policies/Project-overview.md").rename(wiki / "overview/Project-overview.md")
+        self.run_tool("publish", "--root", str(self.root), "--repo", ENGINE, "--wiki", str(wiki), "--docs", str(self.docs))
+        found = [path.relative_to(wiki).as_posix() for path in wiki.rglob("Project-overview.md")]
+        self.assertEqual(found, ["readme-and-policies/Project-overview.md"])
 
     def history_sidebar(self, *names: str) -> None:
         lines = "".join(f"- [{name}]({name})\n" for name in names)
@@ -575,7 +627,7 @@ class LabDocsBranchTest(unittest.TestCase):
         }
         self.assertEqual(sources["releases/Releases-v0.1.0.md"], f"{MARK} docs/releases/v0.1.0.md -->")
         self.assertEqual(sources["labs/Evo-docs-cards.md"], f"{MARK} labs/evo/docs/cards.md -->")
-        self.assertEqual(sources["overview/Project-overview.md"], f"{MARK} README.md -->")
+        self.assertEqual(sources["readme-and-policies/Project-overview.md"], f"{MARK} README.md -->")
         self.assertEqual(sources["guides/Guide.md"], f"{MARK} {wiki_publish.DOCS_BRANCH}:Guide.md -->")
         self.assertEqual(sources["labs/Evo.md"], f"{MARK} {wiki_publish.DOCS_BRANCH}:Evo.md -->")
 
