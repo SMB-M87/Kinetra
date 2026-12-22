@@ -97,7 +97,7 @@ flowchart LR
 
 *Takeaway:* after every merge into Kinetra, Lab gets a pull request that moves `external/Kinetra` to the new `main`, and GitHub merges it once Lab's CI passes.
 
-Lab builds on one fixed commit of Kinetra, so without this every merge would cost somebody a pull request of one line. It waits while another Lab pull request moves the pointer, and the hourly run catches up. A pointer pull request whose tests fail stays open. That is how a change shows up that makes a game behave differently ([the Lab check](Work-workflow-lab#the-lab-check)). The rules are with [the script](Tools-lab).
+Lab builds on one fixed commit of Kinetra, so without this every merge would cost somebody a pull request of one line. It waits while another Lab pull request moves the pointer, and the hourly run catches up. A pointer pull request whose tests fail stays open. That is how a change shows up that makes a game behave differently in a way only Lab's long tests see ([the Lab check](Work-workflow-lab#the-lab-check)). The rules are with [the script](Tools-lab).
 
 ## wiki-history: the wiki
 

@@ -34,7 +34,7 @@ The pointer only moves forward. If Lab records a commit that is not part of Kine
 
 ## When it fails
 
-A pointer pull request whose tests fail stays open. That is not a fault of the script but its use: this is where a change shows up that compiles but makes a game behave differently. It is repaired like any other pointer move.
+A pointer pull request whose tests fail stays open. That is not a fault of the script but its use: this is where a change shows up that makes a game behave differently in a way only Lab's long tests see. It is repaired like any other pointer move.
 
 Every refusal by GitHub ends the run with an error, so it is red in Actions and never passes as "nothing to do".
 
@@ -42,7 +42,7 @@ The script needs two tokens, because the workflow's own token cannot write in an
 
 ## Which Lab to build against
 
-A change that breaks Lab's *build* should be caught earlier, before it merges into Kinetra. CI's `lab` job therefore builds Lab against every Kinetra pull request ([the Lab check](Work-workflow-lab#the-lab-check)). But against which Lab? If you rename a function in the engine, Lab's `main` still uses the old name. The fix is in your own Lab pull request.
+A change that breaks Lab's build or its quick tests should be caught earlier, before it merges into Kinetra. CI's `lab` job therefore builds and tests Lab against every Kinetra pull request ([the Lab check](Work-workflow-lab#the-lab-check)). But against which Lab? If you rename a function in the engine, Lab's `main` still uses the old name. The fix is in your own Lab pull request.
 
 [lab_ref.py](https://github.com/SMB-M87/Kinetra/blob/main/tools/lab_ref.py) picks it: the newest open Lab pull request that links your Kinetra pull request *and* changes `external/Kinetra`. If there is none, it takes Lab's `main`.
 
