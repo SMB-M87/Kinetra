@@ -79,6 +79,8 @@ LitMesh::LitMesh(SurfaceMesh shape, const std::vector<float> &sky_seen) : shape_
 void Runtime::draw(const LitScene &scene, const EyeCamera &eye) {
     renderer_.require_screen("A lit scene");
     require_light(scene.light);
+    require(scene.shadows.fixed_pixels >= 0 && scene.shadows.moving_pixels >= 0,
+            "Shadows need a map of 0 pixels or more");
     require_pieces(scene.fixed);
     require_pieces(scene.moving);
     if (renderer_.opacity() > 0)
