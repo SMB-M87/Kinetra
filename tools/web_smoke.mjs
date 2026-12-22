@@ -214,9 +214,47 @@ const smallerViewports = [
   await context.close();
 }
 failed ||= !(await touchCheck(browser));
+failed = !(await viewCheck(browser)) || failed;
 await browser.close();
 server.close();
 process.exit(failed ? 1 : 0);
+
+async function viewCheck(browser) {
+  const page = await browser.newPage();
+  const lines = [];
+  const errors = [];
+  page.on('console', (message) => (message.type() === 'error' ? errors : lines).push(message.text()));
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto(`${base}?arg=--view`);
+  const views = () => lines.filter((line) => line.startsWith('kinetra-web-smoke: view ')).map((line) => line.split(' ')[2]);
+  const until = async (test) => {
+    const deadline = Date.now() + 10000;
+    while (!test() && Date.now() < deadline && errors.length === 0) await page.waitForTimeout(20);
+    return test();
+  };
+  const problems = [];
+  if (!(await until(() => views().length > 0))) problems.push('the view page did not start');
+  await page.evaluate(() => {
+    for (const place of ['afterbegin', 'beforeend'])
+      document.body.insertAdjacentHTML(place, '<button>somewhere to go</button>');
+  });
+  const focused = () => page.evaluate(() => document.activeElement?.tagName ?? 'nothing');
+  const before = await focused();
+  const expected = ['2D'];
+  for (const next of ['2.5D', '3D', '2D', '2.5D']) {
+    expected.push(next);
+    await page.keyboard.press('Tab');
+    if (!(await until(() => views().length >= expected.length))) problems.push(`TAB did not go to ${next}`);
+    const now = await focused();
+    if (now !== before) problems.push(`TAB moved the page's focus from ${before} to ${now}`);
+  }
+  if (views().join() !== expected.join()) problems.push(`views ${views().join()}, expected ${expected.join()}`);
+  problems.push(...errors.map((error) => `error: ${error}`));
+  console.log(`${problems.length ? 'FAIL' : 'PASS'} view: TAB goes ${views().join(', ')} and the focus stays on ${before}`);
+  for (const problem of problems) console.log(`  ${problem}`);
+  await page.close();
+  return problems.length === 0;
+}
 
 async function touchCheck(browser) {
   const context = await browser.newContext({
