@@ -41,7 +41,15 @@ TEST_CASE("zenity gets one argument per title and filter, whatever they hold") {
                               {{"-Dotio \"replays\"", {"dotio", "tar.gz"}}, {"Every file", {}}}};
     CHECK(dialog_arguments(DialogProgram::zenity, request) ==
           Words{"--title=--help me \"open\" it's", "--file-selection",
-                "--file-filter=-Dotio \"replays\" | *.dotio *.tar.gz", "--file-filter=Every file | *"});
+                "--file-filter=-Dotio \"replays\" | *.[dD][oO][tT][iI][oO] *.[tT][aA][rR].[gG][zZ]",
+                "--file-filter=Every file | *"});
+}
+
+TEST_CASE("only zenity needs both cases of a letter, and no other character changes") {
+    const FileRequest request{"", {{"Mixed", {"TxT", "7z", "a_b-c+1"}}}};
+    CHECK(dialog_arguments(DialogProgram::zenity, request).back() ==
+          "--file-filter=Mixed | *.[tT][xX][tT] *.7[zZ] *.[aA]_[bB]-[cC]+1");
+    CHECK(dialog_arguments(DialogProgram::kdialog, request).back() == "Mixed (*.TxT *.7z *.a_b-c+1)");
 }
 
 TEST_CASE("kdialog gets its filters as one argument behind the end of its options") {
@@ -58,7 +66,7 @@ TEST_CASE("a request without a title or filters leaves both to the dialog") {
 
 TEST_CASE("a filter's name cannot start another filter or an escape") {
     const FileRequest request{"", {{"a|b\nc;;d\\n", {"x"}}}};
-    CHECK(dialog_arguments(DialogProgram::zenity, request).back() == "--file-filter=a b c,,d\\n | *.x");
+    CHECK(dialog_arguments(DialogProgram::zenity, request).back() == "--file-filter=a b c,,d\\n | *.[xX]");
     CHECK(dialog_arguments(DialogProgram::kdialog, request).back() == "a b c,,d\\\\n (*.x)");
 }
 
@@ -260,7 +268,7 @@ TEST_CASE("the program gets the request word for word, past no shell") {
     REQUIRE(dialog.open({"-x $(touch pwned) `id` 'q' \"d\" \\", {{"-a $HOME", {"txt"}}}}));
     REQUIRE(wait_for_answer(dialog));
     CHECK(desktop.lines("called") == Words{"zenity", "--title=-x $(touch pwned) `id` 'q' \"d\" \\",
-                                           "--file-selection", "--file-filter=-a $HOME | *.txt"});
+                                           "--file-selection", "--file-filter=-a $HOME | *.[tT][xX][tT]"});
 }
 
 TEST_CASE("one dialog at a time: a second request is refused until the first has answered") {

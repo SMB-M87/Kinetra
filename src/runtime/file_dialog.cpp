@@ -62,6 +62,21 @@ std::string escaped_backslashes(std::string_view text) {
     return escaped;
 }
 
+FileFilter any_case(FileFilter filter) {
+    for (std::string &extension : filter.extensions) {
+        std::string patterns;
+        for (const char c : extension) {
+            const bool lower = c >= 'a' && c <= 'z', upper = c >= 'A' && c <= 'Z';
+            if (lower || upper)
+                patterns.append({'[', static_cast<char>(c | 0x20), static_cast<char>(c & ~0x20), ']'});
+            else
+                patterns += c;
+        }
+        extension = std::move(patterns);
+    }
+    return filter;
+}
+
 }
 
 void validate(const FileRequest &request) {
@@ -97,7 +112,7 @@ std::vector<std::string> dialog_arguments(DialogProgram program, const FileReque
         arguments.emplace_back("--file-selection");
         for (const FileFilter &filter : request.filters)
             arguments.push_back("--file-filter=" + without_separators(filter.name) + " | " +
-                                filter_patterns(filter, " "));
+                                filter_patterns(any_case(filter), " "));
         return arguments;
     }
     arguments.emplace_back("--getopenfilename");
