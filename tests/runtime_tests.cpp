@@ -4963,6 +4963,20 @@ TEST_CASE("a translucent ellipse or outline covers no pixel twice and leaves no 
         }
 }
 
+TEST_CASE("a translucent outline of a circle covers no pixel twice where its hole closes") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    for (int radius = 2; radius <= 110; ++radius)
+        for (const int beyond : {-1, 0, 1}) {
+            CAPTURE(radius);
+            CAPTURE(beyond);
+            CHECK(brightest(stage.picture([&] {
+                      stage.renderer.ellipse_outline({}, Vec2{float(radius), float(radius)} * unit, 0,
+                                                     float(2 * radius + beyond) * unit, {1, 1, 1, 0.5f});
+                  })) <= 128);
+        }
+}
+
 TEST_CASE("an ellipse outline is centered on the edge and fills an ellipse thinner than itself") {
     EllipseStage stage;
     const float unit = stage.unit();

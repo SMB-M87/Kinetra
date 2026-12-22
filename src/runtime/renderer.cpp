@@ -174,7 +174,8 @@ class EllipseRim {
     };
 
     void add(Vec2 unit, Vec2 normal) {
-        const float room = radii_.y * length({flatness_ * unit.x, unit.y});
+        const float room = std::max(last_ < 0 ? 0.f : points_[static_cast<std::size_t>(last_)].room,
+                                    radii_.y * length({flatness_ * unit.x, unit.y}));
         for (const float cornered : cornered_rooms_) {
             if (last_ < 0 || cornered >= room)
                 break;
@@ -240,9 +241,8 @@ void Renderer::ellipse(Vec2 center, Vec2 radii, float angle, Color color) {
         return;
     }
     const EllipseRim rim(center, radii, angle, scale, 0, {half_pixel, half_pixel, half_pixel});
-    const float nearest_full = std::min({half_pixel, radii.x, radii.y});
     const auto tinted = [&](int index) {
-        return faded(color, 0.5f + 0.5f * std::min(1.f, rim.room(index) / nearest_full));
+        return faded(color, 0.5f + 0.5f * std::min(1.f, rim.room(index) / half_pixel));
     };
     const auto inner = rim.offset(-half_pixel), outer = rim.offset(half_pixel);
     for (int i = 0; i < rim.size() / 2; ++i) {
