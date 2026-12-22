@@ -1,0 +1,360 @@
+#include <kinetra/simulation/rolling_body.h>
+
+#include "rolling_rides.h"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <sstream>
+#include <stdexcept>
+#include <vector>
+
+using namespace kinetra;
+using namespace rolling_rides;
+
+namespace {
+
+constexpr float gravity = 9.81f;
+constexpr float height = 0.6f;
+
+RollingSettings without_drag() {
+    RollingSettings settings;
+    settings.rolling_drag = settings.air_drag = 0;
+    return settings;
+}
+
+Solid slab(float left, float right) {
+    const float half = (right - left) / 2;
+    return Solid{box_block({half, 40, 0.5f}), Pose{{left + half, 0, -0.5f}, {}}};
+}
+
+SolidScene floor_scene() {
+    return scene_of({slab(-40, 40)});
+}
+
+RollingBody rider(const RollingSettings &settings, Vec3 velocity, float weight_height = height) {
+    return rider_at(settings, {0, 0, wheel_radius}, {}, weight_height, velocity);
+}
+
+void run(RollingBody &body, const SolidScene &scene, const RollingControls &controls, int steps) {
+    for (int i = 0; i < steps; ++i)
+        body.step(scene, controls, step);
+}
+
+void check_near(Vec3 value, Vec3 expected, float room) {
+    CHECK(std::abs(value.x - expected.x) <= room);
+    CHECK(std::abs(value.y - expected.y) <= room);
+    CHECK(std::abs(value.z - expected.z) <= room);
+}
+
+Vec3 mirrored(Vec3 v) {
+    return {v.x, -v.y, v.z};
+}
+
+Vec3 quarter_turned(Vec3 v) {
+    return {-v.y, v.x, v.z};
+}
+
+RollingControls carving() {
+    RollingControls controls;
+    controls.lean = 0.25f;
+    controls.push = 80;
+    controls.weight = {0.02f, 0.03f, 0.65f};
+    return controls;
+}
+
+}
+
+TEST_CASE("a ride to the left is the mirror image of the same ride to the right") {
+    const SolidScene scene = floor_scene();
+    RollingBody left = rider({}, {4, 0, 0}), right = left;
+    RollingControls to_left = carving(), to_right = to_left;
+    to_right.lean = -to_left.lean;
+    to_right.weight.y = -to_left.weight.y;
+    run(left, scene, to_left, 120);
+    run(right, scene, to_right, 120);
+    CHECK(left.state().position.y > 0.5f);
+    check_near(right.state().position, mirrored(left.state().position), 0.002f);
+    check_near(right.state().velocity, mirrored(left.state().velocity), 0.002f);
+}
+
+TEST_CASE("a ride does not depend on the direction or the place it happens in") {
+    const SolidScene scene = floor_scene();
+    RollingBody here = rider({}, {4, 0, 0});
+    RollingBody there = rider_at({}, {8, -6, wheel_radius}, yawed(pi / 2), height, {0, 4, 0});
+    run(here, scene, carving(), 120);
+    run(there, scene, carving(), 120);
+    check_near(there.state().position - Vec3{8, -6, 0}, quarter_turned(here.state().position), 0.002f);
+    check_near(there.state().velocity, quarter_turned(here.state().velocity), 0.002f);
+}
+
+TEST_CASE("mass alone changes no ride when inertia, push and torque grow with it") {
+    const SolidScene scene = floor_scene();
+    RollingSettings light, heavy;
+    light.balance_help = 200;
+    heavy = light;
+    heavy.mass *= 2;
+    heavy.inertia = heavy.inertia * 2.f;
+    heavy.balance_help *= 2;
+    heavy.spin_torque *= 2;
+    heavy.slide_hold *= 2;
+    RollingControls light_push = carving(), heavy_push = light_push;
+    heavy_push.push *= 2;
+    heavy.air_drag = light.air_drag = 0;
+    RollingBody one = rider(light, {4, 0, 0}), two = rider(heavy, {4, 0, 0});
+    run(one, scene, light_push, 120);
+    run(two, scene, heavy_push, 120);
+    check_near(two.state().position, one.state().position, 0.002f);
+    check_near(two.state().velocity, one.state().velocity, 0.002f);
+}
+
+TEST_CASE("a seam between two level blocks costs no speed and lifts no wheel") {
+    const SolidScene whole = floor_scene(), split = scene_of({slab(-40, 0.7f), slab(0.7f, 40)});
+    for (const float speed : {0.5f, 3.f, 12.f}) {
+        CAPTURE(speed);
+        RollingBody on_whole = rider(without_drag(), {speed, 0, 0}), on_split = on_whole;
+        const int steps = static_cast<int>(1.5f / speed / step) + 1;
+        for (int i = 0; i < steps; ++i) {
+            on_whole.step(whole, {}, step);
+            on_split.step(split, {}, step);
+            CHECK(on_split.state().wheels_touching() == 4);
+        }
+        CHECK(on_split.wheel(3).x > 0.7f);
+        CHECK(on_split.state().velocity.x == doctest::Approx(speed).epsilon(0.001));
+        check_near(on_split.state().position, on_whole.state().position, 0.001f);
+    }
+}
+
+TEST_CASE("the lines inside a flat field cost no speed") {
+    const SolidScene scene =
+        scene_of({Solid{Field{{.x = even_lines(21, 0.4f), .y = even_lines(11, 0.4f), .bottom = -0.5f},
+                              std::vector<float>(21 * 11, 0.f)}}});
+    RollingBody body = rider_at(without_drag(), {1, 2.03f, wheel_radius}, {}, height, {3, 0.f, 0});
+    run(body, scene, {}, 120);
+    CHECK(body.state().wheels_touching() == 4);
+    CHECK(body.state().velocity.x == doctest::Approx(3).epsilon(0.001));
+    CHECK(body.state().velocity.z == doctest::Approx(0).epsilon(0.001));
+}
+
+TEST_CASE("a weight moved in the air leaves the path of the center of mass alone") {
+    const SolidScene empty;
+    RollingBody body = rider_at(without_drag(), {0, 0, 10}, {}, height, {3, 0, 2});
+    RollingControls controls;
+    controls.weight = {0.1f, -0.05f, 0.9f};
+    controls.push = 500;
+    controls.brake = 1;
+    const Vec3 start = body.state().position;
+    run(body, empty, controls, 60);
+    const float time = 60 * step;
+    check_near(body.state().velocity, {3, 0, 2 - gravity * time}, 0.001f);
+    check_near(body.state().position, start + Vec3{3 * time, 0, 2 * time - gravity * time * time / 2}, 0.03f);
+    check_near(body.state().weight, controls.weight, 0.001f);
+    check_near(body.state().pose().position,
+               body.state().position - rotated(controls.weight, body.state().rotation), 0.001f);
+}
+
+TEST_CASE("a weight keeps to its speed and its acceleration and stops at the place asked for") {
+    const SolidScene empty;
+    RollingControls controls;
+    controls.weight = {0.1f, 0.f, 1.2f};
+    controls.weight_speed = 1.5f;
+    controls.weight_acceleration = 12;
+    RollingBody body = rider_at({}, {0, 0, 10}, {}, height);
+    float fastest = 0;
+    for (int i = 0; i < 120; ++i) {
+        const Vec3 weight = body.state().weight, speed = body.state().weight_velocity;
+        body.step(empty, controls, step);
+        const auto &state = body.state();
+        fastest = std::max(fastest, length(state.weight_velocity));
+        CHECK(length(state.weight_velocity) <= 1.5f * 1.001f);
+        CHECK(length(state.weight - weight) <= 1.5f * step * 1.001f);
+        CHECK(length(state.weight_velocity - speed) <= 12 * step * 1.01f);
+        CHECK(state.weight.z <= 1.2f + 1.5f * step);
+    }
+    CHECK(fastest == doctest::Approx(1.5f).epsilon(0.01));
+    check_near(body.state().weight, controls.weight, 0.0005f);
+    CHECK(length(body.state().weight_velocity) == doctest::Approx(0).epsilon(0.001));
+}
+
+TEST_CASE("a brake stops a body within the distance of its grip and never sends it back") {
+    const SolidScene scene = floor_scene();
+    RollingSettings settings = without_drag();
+    settings.brake_grip = 0.2f;
+    settings.balance_help = 400;
+    for (const float direction : {1.f, -1.f}) {
+        CAPTURE(direction);
+        RollingBody body = rider(settings, {3 * direction, 0, 0});
+        RollingControls controls;
+        controls.brake = 1;
+        const float start = body.state().pose().position.x;
+        for (int i = 0; i < 360; ++i) {
+            body.step(scene, controls, step);
+            CHECK(body.state().velocity.x * direction > -0.01f);
+        }
+        const float way = (body.state().pose().position.x - start) * direction;
+        CHECK(way == doctest::Approx(9 / (2 * 0.2f * gravity)).epsilon(0.03));
+        CHECK(length(body.state().velocity) < 0.01f);
+    }
+}
+
+TEST_CASE("an axle leans up to its limit and no further, however much is asked") {
+    const SolidScene scene = floor_scene();
+    RollingSettings settings;
+    settings.lean_limit = 0.2f;
+    for (const float side : {1.f, -1.f}) {
+        CAPTURE(side);
+        RollingBody body = rider(settings, {4, 0, 0});
+        RollingControls controls;
+        controls.lean = 5 * side;
+        float most = 0;
+        for (int i = 0; i < 120; ++i) {
+            body.step(scene, controls, step);
+            for (const float lean : body.state().axle_lean) {
+                CHECK(std::abs(lean) <= 0.2f + 1e-4f);
+                most = std::max(most, lean * side);
+            }
+        }
+        CHECK(most > 0.15f);
+    }
+}
+
+TEST_CASE("a body whose ground is taken away falls, and one on ground that took its slot rolls on") {
+    SolidScene scene;
+    const SolidHandle ground = scene.insert(slab(-40, 40));
+    RollingBody body = rider(without_drag(), {2, 0, 0});
+    run(body, scene, {}, 30);
+    REQUIRE(body.state().wheels_touching() == 4);
+    RollingBody other = body;
+    scene.remove(ground);
+    const float speed = body.state().velocity.z;
+    body.step(scene, {}, step);
+    CHECK(body.state().wheels_touching() == 0);
+    CHECK(body.state().velocity.z == doctest::Approx(speed - gravity * step).epsilon(0.001));
+    const SolidHandle again = scene.insert(slab(-40, 40));
+    run(other, scene, {}, 30);
+    REQUIRE(other.state().wheels[0].has_value());
+    CHECK(other.state().wheels[0]->solid == again);
+    CHECK(other.state().velocity.x == doctest::Approx(2).epsilon(0.001));
+}
+
+TEST_CASE("a refused step and refused settings leave the body as it was") {
+    const SolidScene scene = floor_scene();
+    RollingBody body = rider({}, {3, 0, 0});
+    run(body, scene, carving(), 20);
+    const RollingState before = body.state();
+    RollingControls wrong = carving();
+    wrong.brake = 1.01f;
+    CHECK_THROWS_AS(body.step(scene, wrong, step), std::invalid_argument);
+    CHECK_THROWS_AS(body.step(scene, carving(), 0), std::invalid_argument);
+    RollingSettings settings;
+    settings.mass = 0;
+    CHECK_THROWS_AS(body.settings(settings), std::invalid_argument);
+    CHECK(body.state() == before);
+    CHECK(body.settings().mass == 75);
+}
+
+TEST_CASE("a rotation of another size is kept as the turn it stands for") {
+    for (const float size : {1e-3f, 2.f, 1e10f}) {
+        CAPTURE(size);
+        RollingState state;
+        state.rotation = {size, 0, 0, size};
+        const Quaternion kept = RollingBody{{}, state}.state().rotation;
+        CHECK(dot(kept, kept) == doctest::Approx(1));
+        CHECK(rotated({1, 0, 0}, kept).y == doctest::Approx(1));
+    }
+}
+
+TEST_CASE("a rotation too large to measure is refused or made a turn, never kept as none") {
+    RollingState state;
+    state.rotation = {0, 0, 0, 1e25f};
+    float size = 1;
+    try {
+        const Quaternion kept = RollingBody{{}, state}.state().rotation;
+        size = dot(kept, kept);
+    } catch (const std::invalid_argument &) {
+    }
+    CHECK(size == doctest::Approx(1));
+}
+
+TEST_CASE("a stored contact or slide with a value that is not finite is refused") {
+    const float infinite = std::numeric_limits<float>::infinity();
+    RollingState load, slide, point;
+    load.wheels[1] = RollingContact{.load = infinite};
+    point.weight_contact = RollingContact{.point = {0, infinite, 0}};
+    slide.slides[0] = SlideHold{.along = infinite};
+    for (const auto &state : {load, point, slide}) {
+        std::stringstream text;
+        state.store(text);
+        CHECK_THROWS_AS(RollingState::restored(text), std::runtime_error);
+    }
+}
+
+TEST_CASE("a body rides on a wall when gravity points into it") {
+    RollingSettings settings = without_drag();
+    settings.gravity = {-gravity, 0, 0};
+    const SolidScene scene = scene_of({Solid{box_block({0.5f, 40, 40}), Pose{{-0.5f, 0, 0}, {}}}});
+    RollingBody body =
+        rider_at(settings, {wheel_radius, 0, 0}, rotation_about({0, 1, 0}, pi / 2), height, {0, 0, -3});
+    run(body, scene, {}, 120);
+    CHECK(body.state().wheels_touching() == 4);
+    check_near(body.state().velocity, {0, 0, -3}, 0.01f);
+    float load = 0;
+    for (const auto &wheel : body.state().wheels)
+        load += wheel ? wheel->load : 0;
+    CHECK(load == doctest::Approx(75 * gravity).epsilon(0.01));
+}
+
+TEST_CASE("one body taken through two scenes rides as two fresh bodies do") {
+    const SolidScene full = scene_of(park()), flat = floor_scene();
+    RollingBody used = rider_at({}, {0, -4.2f, 2.3f}, {}, height, {1, 0, 0});
+    run(used, full, carving(), 60);
+    const RollingState start = rider({}, {4, 0, 0}).state();
+    used.state(start);
+    RollingBody fresh{{}, start};
+    run(used, flat, carving(), 60);
+    run(fresh, flat, carving(), 60);
+    CHECK(used.state() == fresh.state());
+}
+
+TEST_CASE("a slide runs the same both ways along an edge and ends when it is no longer asked for") {
+    const SolidScene scene = scene_of({tube_between({-4, 0, 1}, {4, 0, 1}, 0.03f)});
+    RollingControls controls;
+    controls.slide = true;
+    controls.weight = {0, 0, height};
+    RollingSettings settings;
+    settings.balance_help = 300;
+    settings.landing_help = 150;
+    RollingBody ahead = rider_at(settings, {0, 0, 1.05f}, {}, height, {3, 0, 0});
+    RollingBody back = rider_at(settings, {0, 0, 1.05f}, yawed(pi), height, {-3, 0, 0});
+    run(ahead, scene, controls, 40);
+    run(back, scene, controls, 40);
+    REQUIRE(ahead.state().sliding());
+    REQUIRE(back.state().sliding());
+    CHECK(ahead.state().velocity.x > 1);
+    CHECK(back.state().velocity.x == doctest::Approx(-ahead.state().velocity.x).epsilon(0.005));
+    controls.slide = false;
+    ahead.step(scene, controls, step);
+    CHECK_FALSE(ahead.state().sliding());
+}
+
+TEST_CASE("a slide goes on over the joint of two rails that meet") {
+    const SolidScene whole = scene_of({tube_between({-6, 0, 1}, {6, 0, 1}, 0.03f)});
+    const SolidScene split = scene_of(
+        {tube_between({-6, 0, 1}, {0.8f, 0, 1}, 0.03f), tube_between({0.8f, 0, 1}, {6, 0, 1}, 0.03f)});
+    RollingControls controls;
+    controls.slide = true;
+    RollingSettings settings;
+    settings.balance_help = 300;
+    RollingBody on_whole = rider_at(settings, {0, 0, 1.05f}, {}, height, {4, 0, 0}), on_split = on_whole;
+    for (int i = 0; i < 50; ++i) {
+        on_whole.step(whole, controls, step);
+        on_split.step(split, controls, step);
+        REQUIRE(on_whole.state().sliding() == on_split.state().sliding());
+    }
+    REQUIRE(on_split.state().pose().position.x > 1.2f);
+    CHECK(on_split.state().sliding());
+    check_near(on_split.state().velocity, on_whole.state().velocity, 0.02f);
+}
