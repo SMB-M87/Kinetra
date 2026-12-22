@@ -1179,3 +1179,47 @@ TEST_CASE("a lower card never shows a section that a higher one left out: a tabl
         lowers(end);
     }
 }
+
+TEST_CASE("a higher card never takes away a section, a table's view or a series' view, whatever stands "
+          "around them") {
+    const ui::EndSeries series{"SPEED", {0.f, 1.f}, 0.f, 1.f, {}, ui::EndView{"B", 0.4f, 2.f}};
+    ui::EndScreen end = table_screen(ladder(3));
+    SUBCASE("a series with a view after the table") {
+        end.sections.emplace_back(series);
+    }
+    SUBCASE("a series with a view before the table and notes after it") {
+        end.sections.insert(end.sections.begin(), series);
+        end.sections.emplace_back(ui::EndNotes{{"Not counted: a slower speed."}});
+    }
+    SUBCASE("a second table with a flat view") {
+        end.sections.emplace_back(
+            ui::EndTable{"SECOND", {{{"A", "1"}, false}}, ui::EndView{"FLAT", 0.5f, 12.f}});
+    }
+    SUBCASE("a second table that is a flat view alone") {
+        end.sections.emplace_back(ui::EndTable{"SECOND", {}, ui::EndView{"FLAT", 0.5f, 12.f}});
+        end.sections.emplace_back(ui::EndNotes{{"Not counted: a slower speed."}});
+    }
+    for (const float width : {400.f, 700.f}) {
+        CAPTURE(width);
+        const ui::EndScreenLayout full = laid_out(end, {{0, 0}, {width, 1400}}, 1);
+        std::vector<Vec2> sections(end.sections.size()), views(end.sections.size());
+        for (float height = 90; height <= 1400; height += 2) {
+            CAPTURE(height);
+            const ui::EndScreenLayout layout = laid_out(end, {{0, 0}, {width, height}}, 1);
+            for (std::size_t i = 0; i < end.sections.size(); ++i) {
+                CAPTURE(i);
+                CHECK(layout.sections[i].size.y >= sections[i].y - 0.51f);
+                CHECK(layout.views[i].size.y >= views[i].y - 0.51f);
+                CHECK((layout.sections[i].size.y > 0 || sections[i].y <= 0));
+                CHECK((layout.views[i].size.y > 0 || views[i].y <= 0));
+                CHECK(layout.sections[i].bottom() <= layout.action.top() + 0.51f);
+                sections[i] = layout.sections[i].size;
+                views[i] = layout.views[i].size;
+            }
+        }
+        for (std::size_t i = 0; i < end.sections.size(); ++i) {
+            CHECK(sections[i].y == doctest::Approx(full.sections[i].size.y));
+            CHECK(sections[i].y > 0);
+        }
+    }
+}

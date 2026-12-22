@@ -437,25 +437,41 @@ EndScreenLayout end_screen_layout(const Frame &frame, Rect area, const EndScreen
         layout.hint = {{layout.card.left(), layout.action.bottom()}, {}};
     const float limit = action_top - gap;
 
-    bool full = false;
+    const auto fits = [&](float top, float height) { return top + gap + height <= limit + fit_tolerance; };
     const auto place = [&](float height) {
-        if (!full && y + gap + height <= limit + fit_tolerance) {
-            const Rect rect{{left, y + gap}, {inner_width, height}};
-            y += gap + height;
-            return rect;
-        }
-        full = true;
-        return Rect{{left, y}, {inner_width, 0}};
+        const Rect rect{{left, y + gap}, {inner_width, height}};
+        y += gap + height;
+        return rect;
     };
+    const bool subtitle_left_out = subtitle_height > 0 && !fits(y, subtitle_height);
     if (subtitle_height > 0)
-        layout.subtitle = place(subtitle_height);
+        layout.subtitle = subtitle_left_out ? Rect{{left, y}, {inner_width, 0}} : place(subtitle_height);
+
+    std::vector<float> least = heights;
+    for (std::size_t i = 0; i < screen.sections.size(); ++i)
+        if (const auto *table = std::get_if<EndTable>(&screen.sections[i]))
+            least[i] = table_height(frame, *table);
+    std::size_t kept = 0;
+    float bottom = y;
+    while (!subtitle_left_out && kept < least.size() && fits(bottom, least[kept]))
+        bottom += gap + least[kept++];
+    float spare = kept == least.size() ? std::max(0.f, limit - bottom) : 0.f;
     for (std::size_t i = 0; i < screen.sections.size(); ++i) {
-        const auto *table = std::get_if<EndTable>(&screen.sections[i]);
-        const Rect room{{left, y + gap}, {inner_width, limit - y - gap}};
-        EndTableLayout parts = table ? table_layout(frame, *table, room, narrow) : EndTableLayout{};
-        layout.sections.push_back(place(table ? table_section_height(parts) : heights[i]));
-        const bool shown = layout.sections.back().size.y > 0;
-        layout.tables.push_back(shown ? std::move(parts) : EndTableLayout{});
+        layout.tables.emplace_back();
+        if (i >= kept) {
+            layout.sections.push_back({{left, y}, {inner_width, 0}});
+            continue;
+        }
+        float height = heights[i];
+        if (const auto *table = std::get_if<EndTable>(&screen.sections[i])) {
+            const Rect room{{left, y + gap}, {inner_width, least[i] + spare}};
+            EndTableLayout parts = table_layout(frame, *table, room, narrow);
+            height = table_section_height(parts);
+            spare = height + fit_tolerance < heights[i] ? 0.f : std::max(0.f, spare - (height - least[i]));
+            if (height > 0)
+                layout.tables.back() = std::move(parts);
+        }
+        layout.sections.push_back(place(height));
     }
     for (std::size_t i = 0; i < screen.sections.size(); ++i) {
         const Rect rect = layout.sections[i];
