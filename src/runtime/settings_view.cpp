@@ -397,8 +397,6 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     const Actions<> ui = ui_actions(input);
     density_ = input.density;
     pointer_ = ui.point.position;
-    gif_pressed_ = false;
-    gif_held_ = gif_held_ && ui.point.held && !ui.point.started;
     for (const auto &row : rows_)
         if (const auto *choice = std::get_if<ChoiceRow>(&row);
             choice && choice->next && ui[*choice->next].started && !input.focus_lost)
@@ -413,8 +411,12 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     if (tapped)
         control_armed_ = false;
     const auto pressed = !visible_ && ui.point.started
-                             ? toolbar_at(ui.point.position, ui.device, density_, gif_)
+                             ? toolbar_at(ui.point.position, ui.device, density_, gif_, debug_button())
                              : std::nullopt;
+    gif_pressed_ = pressed == ToolbarButton::gif;
+    const bool same_press = gif_held_ && !ui.point.started;
+    gif_held_ = gif_pressed_ || (same_press && ui.point.held);
+    pointer_taken_ = gif_held_ || same_press;
     if (tapped || pressed == ToolbarButton::settings) {
         visible_ = !visible_;
         focus_ = no_focus;
@@ -480,10 +482,8 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     }
     if (visible_ && !ui.point.started)
         navigate(ui, camera);
-    gif_pressed_ = pressed == ToolbarButton::gif;
-    gif_held_ = gif_held_ || gif_pressed_;
     if (!visible_ || !ui.point.started)
-        return modal_ || gif_held_;
+        return modal_;
     const Vec2 point = to_panel(ui.point.position);
     const auto hit = hit_at(point);
     if (!hit)
@@ -516,8 +516,8 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
 }
 
 std::optional<ToolbarButton> SettingsOverlay::toolbar_at(Vec2 point, Device device, float density,
-                                                         GifButton gif) {
-    const auto targets = toolbar_targets(gif);
+                                                         GifButton gif, DebugButton debug) {
+    const auto targets = toolbar_targets(gif, debug);
     const auto hit = ui::touch_hit(targets, point, ui::touch_minimum(device, density));
     if (!hit)
         return std::nullopt;
@@ -547,7 +547,7 @@ bool SettingsOverlay::update_debug(const Input &input, Vec2 viewport, DebugMenu 
     bool captured = menu.update(input, viewport, entries);
     const Actions<> ui = ui_actions(input);
     const PointState point = ui.point;
-    if (toolbar_at(point.position, ui.device, density_, gif_) == ToolbarButton::debug) {
+    if (toolbar_at(point.position, ui.device, density_, gif_, debug_button()) == ToolbarButton::debug) {
         if (point.started)
             menu.visible = !menu.visible;
         captured = true;

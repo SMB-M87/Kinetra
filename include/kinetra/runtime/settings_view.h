@@ -93,6 +93,8 @@ enum class ToolbarButton { settings, help, debug, gif };
 
 enum class GifButton { hidden, shown };
 
+enum class DebugButton { hidden, shown };
+
 class SettingsOverlay {
   public:
     static constexpr float panel_width = 208;
@@ -122,11 +124,14 @@ class SettingsOverlay {
         const float shift = gif == GifButton::shown ? gif_button_width : 0;
         return toolbar_cell(help_button_right + shift, debug_button_right + shift);
     }
-    static constexpr std::array<ui::Rect, 4> toolbar_targets(GifButton gif = GifButton::hidden) {
-        return {toolbar_cell(0, settings_button_right), help_rect(), debug_cell(gif), gif_cell(gif)};
+    static constexpr std::array<ui::Rect, 4> toolbar_targets(GifButton gif = GifButton::hidden,
+                                                             DebugButton debug = DebugButton::shown) {
+        return {toolbar_cell(0, settings_button_right), help_rect(),
+                debug == DebugButton::shown ? debug_cell(gif) : ui::Rect{}, gif_cell(gif)};
     }
     static std::optional<ToolbarButton> toolbar_at(Vec2 point, Device device, float density = 1,
-                                                   GifButton gif = GifButton::hidden);
+                                                   GifButton gif = GifButton::hidden,
+                                                   DebugButton debug = DebugButton::shown);
 
     explicit SettingsOverlay(std::vector<SettingsRow> rows, bool *debug_mode = nullptr,
                              LeaveAction leave = {});
@@ -139,6 +144,11 @@ class SettingsOverlay {
     void show_gif_button(GifButton gif) { gif_ = gif; }
     GifButton gif_button() const { return gif_; }
     bool gif_pressed() const { return gif_pressed_; }
+    bool pointer_taken() const { return pointer_taken_; }
+    DebugButton debug_button() const {
+        return gif_ == GifButton::hidden || (debug_mode_ && *debug_mode_) ? DebugButton::shown
+                                                                          : DebugButton::hidden;
+    }
 
     void draw(Runtime &runtime) const;
     void draw(Runtime &runtime, const ui::Theme &theme) const;
@@ -184,7 +194,7 @@ class SettingsOverlay {
     bool control_armed_{};
     bool debug_open_{};
     GifButton gif_{GifButton::hidden};
-    bool gif_pressed_{}, gif_held_{};
+    bool gif_pressed_{}, gif_held_{}, pointer_taken_{};
     SessionRequest request_{SessionRequest::none};
     Vec2 pointer_{-1, -1};
     float density_{1};
