@@ -55,6 +55,7 @@ enum class Key {
     pad_right,
     b,
     u,
+    f9,
     count
 };
 enum class MouseButton { left, right };
