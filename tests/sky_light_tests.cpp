@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <numbers>
 #include <stdexcept>
@@ -114,4 +115,46 @@ TEST_CASE("a mesh gets one value for each vertex, the same on every platform") {
         fingerprint.add(seen[i]);
     }
     CHECK(fingerprint.value() == 16645542451590319806u);
+}
+
+TEST_CASE("a slope sees the share of the sky its tilt leaves") {
+    const auto sky = sky_directions(1024);
+    for (const float tilt : {pi / 6, pi / 4, pi / 3, 2 * pi / 3}) {
+        CAPTURE(tilt);
+        const Pose pose{{20, -30, 4}, rotation_about({0.6f, 0.8f, 0}, tilt)};
+        const auto scene = scene_of({Solid{box_block({4, 4, 0.5f}), pose}});
+        const float seen =
+            sky_seen(scene, to_world(pose, {0, 0, 0.5f}), rotated({0, 0, 1}, pose.rotation), sky);
+        CHECK(std::abs(seen - (1 + kinetra::cos(tilt)) / 2) < 0.01f);
+    }
+}
+
+TEST_CASE("a roof takes the share of the sky it covers, up to the reach") {
+    const auto scene = scene_of({ground, box_at({5, 5, 0.1f}, {0, 0, 2.1f})});
+    const auto sky = sky_directions(1024);
+    const float wide = 5.f / 2, slant = std::sqrt(1 + wide * wide);
+    const float covered = 4 / pi * (wide / slant) * kinetra::atan2(wide, slant);
+    CHECK(std::abs(sky_seen(scene, {0, 0, 0}, {0, 0, 1}, sky) - (1 - covered)) < 0.01f);
+    CHECK(sky_seen(scene, {0, 0, 0}, {0, 0, 1}, sky, 1.9f) == doctest::Approx(1).epsilon(0.01));
+    CHECK(sky_seen(scene, {0, 0, 0}, {0, 0, 1}, sky, 2.5f) > 1 - covered + 0.1f);
+}
+
+TEST_CASE("another solid or a longer reach never shows a point more sky") {
+    const Solid quarter{Curve{{.radius = 1.5f, .height = 1.5f, .width = 4, .arc = pi / 2}}};
+    const auto mesh = solid_mesh(quarter, {0.02f, 0.5f}).mesh;
+    const auto sky = sky_directions();
+    auto scene = scene_of({ground, quarter});
+    const auto open = sky_seen(scene, mesh.vertices, sky);
+    const auto handle = scene.insert(box_at({0.5f, 3, 0.1f}, {0, 0, 3}));
+    const auto near = sky_seen(scene, mesh.vertices, sky, 2);
+    const auto covered = sky_seen(scene, mesh.vertices, sky);
+    std::size_t more = 0, less = 0;
+    for (std::size_t i = 0; i < open.size(); ++i) {
+        more += covered[i] > open[i] || covered[i] > near[i];
+        less += covered[i] < open[i];
+    }
+    CHECK(more == 0);
+    CHECK(less > 0);
+    scene.remove(handle);
+    CHECK(sky_seen(scene, mesh.vertices, sky) == open);
 }
