@@ -88,12 +88,13 @@
 </details>
 
 <details>
-<summary>Runtime and rendering: guide (15)</summary>
+<summary>Runtime and rendering: guide (16)</summary>
 
 - [Overview](Engine-runtime)
 - [Opening, closing and the inside](Engine-runtime-lifecycle)
 - [Drawing and reading frames back](Engine-runtime-drawing)
 - [Keyboard, mouse and controller](Engine-runtime-input)
+- [Letting the player open a file](Engine-runtime-file-dialog)
 - [Scripted input](Engine-runtime-scripted-input)
 - [Actions and bindings](Engine-runtime-actions)
 - [Fingers and gestures](Engine-runtime-touch)

@@ -54,7 +54,7 @@ Thirteen commands are built in:
 
 **Waiting commands.** `step` and `run-to` answer only when their ticks have run. Commands sent after them wait too. So a `get` behind a `step 3` reads the state after those three ticks. `run-to` runs at the normal speed of the run, and refuses a tick that has already passed.
 
-**Input** knows these events: `press`, `release` and `tap` with the name of a key; `button-down`, `button-up` and `click` with `left` or `right`; `move <x> <y>`; `scroll <notches>`; `type <text>`; `drop <path>` for a file dropped on the window; and `lose-focus`. The event acts in the next frame.
+**Input** knows these events: `press`, `release` and `tap` with the name of a key; `button-down`, `button-up` and `click` with `left` or `right`; `move <x> <y>`; `scroll <notches>`; `type <text>`; `drop <path>` for a file dropped on the window; `choose-file <path>`, `cancel-file` and `fail-file <reason>` for the answer of a [file dialog](Engine-runtime-file-dialog); and `lose-focus`. The event acts in the next frame.
 
 **Inspecting** gives groups of rows. Each has a text for people and a `value` for programs: a number, true or false, `[x, y]` or a string. It is `null` if there is only text.
 

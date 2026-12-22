@@ -82,10 +82,11 @@ If the port is taken, the constructor throws. In a browser there are no sockets,
 
 ## Why our own socket
 
-The code uses the sockets of the system itself, on Linux, macOS and Windows, without a library. Two settings prevent annoying surprises:
+The code uses the sockets of the system itself, on Linux, macOS and Windows, without a library. Three settings prevent annoying surprises:
 
 - A run that restarts can use the same port at once (`SO_REUSEADDR` on POSIX systems). Otherwise the closing connection of the previous run could keep it occupied for a while.
 - A client that disappears does not end the run. By default some systems send a program a signal that stops it when it writes to a closed connection. That is switched off.
+- A program that the run starts, such as the [file dialog](Engine-runtime-file-dialog) on Linux, does not inherit the socket. Otherwise a dialog left over after a crash would keep the port occupied.
 
 The socket is not thread-safe: use it from the frame loop only.
 

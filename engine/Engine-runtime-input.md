@@ -38,6 +38,7 @@ Most code should not look at keys at all but at [actions](Engine-runtime-actions
 - **Typed text.** `text` holds letters as the keyboard layout makes them, so Shift and accents are already applied. Use it for text fields. Enter and Backspace are keys and not text.
 - **Fingers.** Every finger on the screen, as [touch](Engine-runtime-touch) explains.
 - **Dropped files.** The paths of files that were dropped on the window. In a browser this stays empty; there the page has its own file picker.
+- **A chosen file.** What the player did in the [file dialog](Engine-runtime-file-dialog) you opened, in the one frame after it closed.
 - **Density.** How many window units go into one logical pixel. It matters only on [some Linux desktops](Engine-ui-sizing#display-density).
 
 ## When the window loses focus
