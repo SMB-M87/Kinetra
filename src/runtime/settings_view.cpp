@@ -398,6 +398,7 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     density_ = input.density;
     pointer_ = ui.point.position;
     gif_pressed_ = false;
+    gif_held_ = gif_held_ && ui.point.held && !ui.point.started;
     for (const auto &row : rows_)
         if (const auto *choice = std::get_if<ChoiceRow>(&row);
             choice && choice->next && ui[*choice->next].started && !input.focus_lost)
@@ -480,8 +481,9 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     if (visible_ && !ui.point.started)
         navigate(ui, camera);
     gif_pressed_ = pressed == ToolbarButton::gif;
+    gif_held_ = gif_held_ || gif_pressed_;
     if (!visible_ || !ui.point.started)
-        return modal_ || gif_pressed_;
+        return modal_ || gif_held_;
     const Vec2 point = to_panel(ui.point.position);
     const auto hit = hit_at(point);
     if (!hit)

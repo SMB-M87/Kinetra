@@ -184,7 +184,7 @@ class SettingsOverlay {
     bool control_armed_{};
     bool debug_open_{};
     GifButton gif_{GifButton::hidden};
-    bool gif_pressed_{};
+    bool gif_pressed_{}, gif_held_{};
     SessionRequest request_{SessionRequest::none};
     Vec2 pointer_{-1, -1};
     float density_{1};

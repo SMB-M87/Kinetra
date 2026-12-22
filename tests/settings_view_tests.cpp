@@ -2009,6 +2009,8 @@ TEST_CASE("a mouse button held down on the GIF button stays the overlay's until 
         CHECK_MESSAGE(h.frame(), "a game that acts on a held button must not see this press");
         CHECK_FALSE_MESSAGE(h.overlay.gif_pressed(), "holding the button does not repeat the press");
     }
+    h.device.move_to({600, 400});
+    CHECK_MESSAGE(h.frame(), "a press that slides off the button is still not the game's");
     h.device.release_button(kinetra::MouseButton::left);
     h.frame();
     CHECK_FALSE(h.frame());
