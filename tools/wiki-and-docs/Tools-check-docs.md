@@ -21,7 +21,7 @@ The explaining pages live on a branch of their own, `wiki`; the code and the fil
 flowchart LR
     MainPR["pull request on main"] --> A["links, issue forms,<br/>size budget"]
     MainPR --> B["main's links into the wiki,<br/>and the pages' links to files"]
-    WikiPR["pull request on wiki"] --> C["titles, names, links,<br/>diagrams, tables, folders"]
+    WikiPR["pull request on wiki"] --> C["titles, names, links,<br/>diagrams, tables,<br/>folders, sidebar"]
     WikiPR --> D["main's links into<br/>the changed pages"]
 ```
 
@@ -52,10 +52,14 @@ With `--wiki <dir>` it checks a checkout of the pages instead. Every page needs 
 
 - **Diagrams:** each must parse, stay small and have no box standing loose ([the rules](Work-documentation-writing#diagrams-the-check-holds)).
 - **Tables:** a page where more than half of the lines are table rows fails, with the advice to draw it or split it.
-- **Folders:** `.docs-themes` lists each folder with its prefix and its index page. A page in `tools/` must be named `Tools-…`; an unlisted folder, or one without its index page, fails. Pages at the root and stubs are free.
+- **Folders:** `.docs-themes` lists each folder with its prefix and its index page. A page in `tools/` must be named `Tools-…`; an unlisted folder, or one without its index page, fails.
+- **Titles:** a title that says nothing outside its folder, such as "Overview" or "The rules", fails, and so do two pages with the same title. The script knows a fixed list of such words; whether another title is clear is for the reviewer.
+- **The sidebar:** every page is listed in `_Sidebar.md` exactly once, under its own title, in the section and group of its folder ([the rules](Work-documentation-wiki#folders-groups-and-titles)). An entry that names no page of the branch fails too.
 - **Shape:** a page gets a warning when it has more than 2,000 words, a paragraph of more than 150, an issue number in the text, or a code name in its opening ([why](Work-documentation-writing#the-shape-of-a-page)). A warning does not fail the check. History pages and stubs are free.
 
-Faults older than a check are listed in `.docs-baseline`, one `<page>: <check>` per line. A listed fault does not fail, and a listed warning is silent. A line whose fault is gone does, and so does a repeated line, so the list can only get shorter. Links, titles and folders cannot be put on it.
+The rules for folders, titles and the sidebar hold on a branch that has `.docs-themes`. `Home` and the stubs in `moved/` are exempt from them; any other page at the root fails.
+
+Faults older than a check are listed in `.docs-baseline`, one `<page>: <check>` per line. A listed fault does not fail, and a listed warning is silent. A line whose fault is gone does, and so does a repeated line, so the list can only get shorter. Links, titles, folders and the sidebar cannot be put on it.
 
 ## Which repository it thinks it is in
 

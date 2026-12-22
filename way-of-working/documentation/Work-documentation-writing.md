@@ -18,6 +18,7 @@ You understand something and want someone else to understand it too. The hard pa
 
 A page is for someone who can program and does not know this project. It has this shape:
 
+- **Its title names the subject on its own,** [without help from the folder](Work-documentation-wiki#folders-groups-and-titles).
 - **It opens with two to four plain sentences and no code name:** what is this about, which problem does it solve, what will you find here.
 - **It is 500 to 1,500 words long.** A longer one becomes an overview that tells the whole story, with subpages named `<Parent>-<topic>`. A shorter one joins another page.
 - **A paragraph stays under about 120 words.** The problem or an example comes first, then the idea, then the name it has in the code, and the exact rule last.

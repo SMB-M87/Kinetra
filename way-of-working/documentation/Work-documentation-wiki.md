@@ -7,7 +7,7 @@ You found a mistake on a page, or want to add one. The wiki has an edit button, 
 - [Two branches and a copy](#two-branches-and-a-copy)
 - [Changing a page](#changing-a-page)
 - [Links](#links)
-- [Folders and names](#folders-and-names)
+- [Folders, groups and titles](#folders-groups-and-titles)
 - [Moving or renaming a page](#moving-or-renaming-a-page)
 - [Code and its page](#code-and-its-page)
 - [In Kinetra-Lab](#in-kinetra-lab)
@@ -46,7 +46,7 @@ Get the pages next to your checkout:
 git fetch origin wiki && git worktree add ../Kinetra-wiki origin/wiki
 ```
 
-Change the page and check it with `python3 tools/check_docs.py --wiki ../Kinetra-wiki`. Then open one pull request against `wiki`. The check there, *Docs check*, must pass: titles, names, links, diagrams. After the merge a workflow brings the page to the wiki.
+Change the page and check it with `python3 tools/check_docs.py --wiki ../Kinetra-wiki`. Then open one pull request against `wiki`. The check there, *Docs check*, must pass: titles, names, links, diagrams and the sidebar. After the merge a workflow brings the page to the wiki.
 
 Agents read the pages from the same worktree. The [map of the repository](Tools-session#the-map-of-the-repository) has one line about each page, to find the right one.
 
@@ -58,11 +58,25 @@ Agents read the pages from the same worktree. The [map of the repository](Tools-
 
 All three are checked, headings included.
 
-## Folders and names
+## Folders, groups and titles
 
-Every page is in the folder of its theme, and its name begins with that theme: `engine/Engine-…`, `tools/Tools-…`, `way-of-working/Work-…`, `skills/Skill-…`. Each folder has one index page, such as [Engine](Engine). `Home` is at the root. The names need the prefix because all pages of a wiki share one list of names; the sidebar shows a short label. The file `.docs-themes` holds the list of folders.
+Every page is in the folder of its theme, and its name begins with that theme: `engine/Engine-…`, `tools/Tools-…`, `way-of-working/Work-…`, `skills/Skill-…`. Each folder has one index page, such as [Engine](Engine). `Home` is at the root. The names need the prefix because all pages of a wiki share one list of names. The file `.docs-themes` holds the list of folders.
 
-A new page also needs a line in `_Sidebar.md`.
+A reader finds a page on the same shelf in the branch and in the sidebar. A theme's folder is one section of `_Sidebar.md`, and a subfolder is one group in that section:
+
+```text
+tools/                        section "Tools"
+  Tools.md                      its index page, first
+  wiki-and-docs/                group "Wiki and documentation"
+    Tools-wiki.md                 "How the wiki is published"
+    Tools-check-docs.md           "Checking the documentation for broken links"
+```
+
+- **A group holds at least two pages,** and there are no groups inside a group.
+- **A title stands alone.** Search results and links show it without its folder, so it names the subject: "How the simulation library is tested", not "Tests". No other page has the same title.
+- **The sidebar shows that title,** word for word.
+
+So a new page also needs a line in `_Sidebar.md`, `- [its title](Its-page)`, in the group of its folder. A new subfolder needs a group, and stays out of `.docs-themes`: a folder listed there is a theme with a section of its own. When you change a title, change its line too. The [check](Tools-check-docs#what-it-checks-on-the-wiki-branch) refuses a page that breaks one of these rules and says how to mend it.
 
 ## Moving or renaming a page
 
