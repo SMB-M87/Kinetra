@@ -1,5 +1,4 @@
 #include <kinetra/runtime/font.h>
-#include <kinetra/runtime/help_view.h>
 #include <kinetra/runtime/inspector_view.h>
 #include <kinetra/runtime/settings_view.h>
 #include <kinetra/view/synthetic_input.h>
@@ -1740,38 +1739,12 @@ TEST_CASE("the inspector registers its panel, close button and lock check") {
     CHECK(inspector.update(device.move_to(lock).click().next_frame(), snapshot, area).toggle_lock);
 }
 
-TEST_CASE("the help panel registers the rectangle it draws in, collapsed or expanded") {
-    namespace ui = kinetra::ui;
-    const kinetra::HelpStyle style{.card = "app.help"};
-    const Vec2 viewport{600, 420};
-    CHECK(kinetra::help_scale(viewport, style) == 2);
-    const auto collapsed = kinetra::help_rect(viewport, 5, false, style);
-    CHECK(collapsed.corner == Vec2{8, 8});
-    CHECK(collapsed.size == Vec2{216, 44});
-    const auto expanded = kinetra::help_rect(viewport, 5, true, style);
-    CHECK(expanded.size == Vec2{572, 124});
-
-    kinetra::HelpOverlay help;
-    help.expanded = true;
-    SyntheticInput device;
-    const ui::Theme theme = ui::default_theme();
-    ui::FrameState state;
-    const kinetra::Input input = device.next_frame();
-    ui::Frame frame(input, theme, 1, state);
-    help.explain(frame, viewport, 5, style);
-    REQUIRE(frame.explained().entries().size() == 1);
-    CHECK(frame.explained().entries()[0] == ui::ExplainEntry{expanded, "app.help"});
-}
-
-TEST_CASE("the help, settings and debug shortcuts are their actions, and no other key") {
+TEST_CASE("the settings and debug shortcuts are their actions, and no other key") {
     for (std::size_t k = 0; k < static_cast<std::size_t>(Key::count); ++k) {
         const auto key = static_cast<Key>(k);
         SyntheticInput device;
         const kinetra::Input input = device.tap(key).next_frame();
         const kinetra::Actions<> actions = kinetra::ui_actions(input);
-        kinetra::HelpOverlay help;
-        help.update(input);
-        CHECK_MESSAGE(help.expanded == actions[kinetra::UiAction::help].started, "key ", k);
         Harness h(1, {800, 600});
         h.tap(key);
         CHECK_MESSAGE(h.overlay.visible() == actions[kinetra::UiAction::settings].started, "key ", k);

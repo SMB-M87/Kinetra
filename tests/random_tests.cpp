@@ -210,6 +210,18 @@ TEST_CASE("the bits of the oldest last word that no draw uses do not change the 
     CHECK(next_words(*engine) == next);
 }
 
+TEST_CASE("last words that only differ from a seed's by their top bit keep their own draws") {
+    EngineWords last = last_words(engine_drawn(7, 0));
+    last.front() ^= upper_bit;
+    const auto engine = engine_after(last);
+    REQUIRE(engine.has_value());
+    const EngineWords next = next_words(*engine);
+    CHECK(next != next_words(engine_drawn(7, 0)));
+    const auto again = engine_after(last_words(*engine));
+    REQUIRE(again.has_value());
+    CHECK(next_words(*again) == next);
+}
+
 TEST_CASE("next words no engine draws are refused and leave the engine as it was") {
     EngineWords ones{};
     ones.fill(1);
