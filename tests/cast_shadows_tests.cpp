@@ -117,6 +117,7 @@ PFNGLTEXIMAGE2DPROC real_tex_image;
 PFNGLGETINTEGERVPROC real_get_integer;
 PFNGLGETERRORPROC real_get_error;
 PFNGLCHECKFRAMEBUFFERSTATUSPROC real_check_framebuffer;
+PFNGLGETSHADERIVPROC real_get_shader;
 int fixed_draws, moving_draws, questions, maps_made;
 
 void APIENTRY counted_draw(GLenum mode, GLsizei count, GLenum type, const void *indices) {
@@ -146,6 +147,17 @@ void APIENTRY no_depth_texture(GLenum target, GLint level, GLint format, GLsizei
     if (format == GL_DEPTH_COMPONENT16)
         across = -1;
     real_tex_image(target, level, format, across, up, border, layout, type, data);
+}
+void APIENTRY no_wide_depth_texture(GLenum target, GLint level, GLint format, GLsizei across, GLsizei up,
+                                    GLint border, GLenum layout, GLenum type, const void *data) {
+    if (format == GL_DEPTH_COMPONENT16 && across > 256)
+        across = -1;
+    real_tex_image(target, level, format, across, up, border, layout, type, data);
+}
+void APIENTRY no_shader_compiles(GLuint shader, GLenum name, GLint *value) {
+    real_get_shader(shader, name, value);
+    if (name == GL_COMPILE_STATUS)
+        *value = GL_FALSE;
 }
 GLenum APIENTRY unsupported_framebuffer(GLenum) {
     return GL_FRAMEBUFFER_UNSUPPORTED;
@@ -183,6 +195,14 @@ int living_framebuffers() {
 }
 
 constexpr int shaded = 40;
+
+LitScene two_blocks() {
+    LitScene scene = plain_day();
+    const auto cube = block({-1, -1, 0}, {1, 1, 2});
+    scene.fixed = {ground(), {cube, {grey}}};
+    scene.moving = {{cube, {grey}, {{3, 2, 1}, {}}}};
+    return scene;
+}
 }
 
 TEST_CASE("the shadow of a block lies where the sun says, whether the block stands still or moves") {
@@ -496,6 +516,117 @@ TEST_CASE("shadows stay available on a device that makes the maps, also while a 
     CHECK(available());
     CHECK(stage.picture(without_shadows(scene), view) != with_shadows);
     CHECK(available());
+}
+
+TEST_CASE("a driver that would refuse the maps counts as able until a scene casts a shadow") {
+    Stage stage;
+    const EyeView view = eye_at({0, -4, 14}, {});
+    const LitScene scene = two_blocks();
+    const Replaced refuse{glad_glTexImage2D, no_depth_texture, real_tex_image};
+    LitScene night = scene, overcast = scene, empty = scene;
+    night.light.toward_sun = {1, 0, -1};
+    overcast.light.sun_strength = 0;
+    empty.fixed.clear();
+    empty.moving.clear();
+    for (const LitScene &shadowless : {without_shadows(scene), night, overcast, empty}) {
+        stage.picture(shadowless, view);
+        CHECK(stage.runtime.renderer().shadows_available());
+    }
+    CHECK(stage.warnings.records().empty());
+    stage.picture(scene, view);
+    CHECK_FALSE(stage.runtime.renderer().shadows_available());
+}
+
+TEST_CASE("refusing the only kind of shadow a scene asks for makes shadows unavailable") {
+    Stage stage;
+    const EyeView view = eye_at({0, -4, 14}, {});
+    LitScene scene = two_blocks();
+    SUBCASE("of what stands still") {
+        scene.shadows = {256, 0};
+    }
+    SUBCASE("of what moves") {
+        scene.shadows = {0, 256};
+    }
+    const Replaced refuse{glad_glTexImage2D, no_depth_texture, real_tex_image};
+    stage.picture(scene, view);
+    CHECK_FALSE(stage.runtime.renderer().shadows_available());
+}
+
+TEST_CASE("a driver that cannot build the shadow programs makes shadows unavailable") {
+    Stage stage;
+    const EyeView view = eye_at({0, -4, 14}, {});
+    const LitScene scene = two_blocks();
+    const Picture plain = stage.picture(without_shadows(scene), view);
+    REQUIRE(stage.runtime.renderer().shadows_available());
+    const Replaced refuse{glad_glGetShaderiv, no_shader_compiles, real_get_shader};
+    CHECK(stage.picture(scene, view) == plain);
+    CHECK_FALSE(stage.runtime.renderer().shadows_available());
+}
+
+TEST_CASE(
+    "shadows that worked become unavailable when a larger map is refused, and stay so at the old size") {
+    Stage stage;
+    const EyeView view = eye_at({0, -4, 14}, {});
+    LitScene scene = two_blocks();
+    const Picture plain = stage.picture(without_shadows(scene), view);
+    const Replaced refuse{glad_glTexImage2D, no_wide_depth_texture, real_tex_image};
+    scene.shadows = {256, 256};
+    CHECK(stage.picture(scene, view) != plain);
+    CHECK(stage.runtime.renderer().shadows_available());
+    scene.shadows = {256, 512};
+    CHECK(stage.picture(scene, view) == plain);
+    CHECK_FALSE(stage.runtime.renderer().shadows_available());
+    scene.shadows = {256, 256};
+    CHECK(stage.picture(scene, view) == plain);
+    CHECK_FALSE(stage.runtime.renderer().shadows_available());
+}
+
+TEST_CASE("refused shadows stay unavailable as long as the window lives, and a new window asks again") {
+    const EyeView view = eye_at({0, -4, 14}, {});
+    const LitScene scene = two_blocks();
+    {
+        Stage refused;
+        const auto available = [&] { return refused.runtime.renderer().shadows_available(); };
+        const Picture plain = refused.picture(without_shadows(scene), view);
+        {
+            const Replaced refuse{glad_glTexImage2D, no_depth_texture, real_tex_image};
+            refused.picture(scene, view);
+        }
+        CHECK_FALSE(available());
+        refused.frame([] {});
+        CHECK_FALSE(available());
+        refused.picture(without_shadows(scene), view);
+        CHECK_FALSE(available());
+        CHECK(refused.picture(scene, view) == plain);
+        CHECK_FALSE(available());
+    }
+    Stage fresh;
+    CHECK(fresh.runtime.renderer().shadows_available());
+    const Picture plain = fresh.picture(without_shadows(scene), view);
+    CHECK(fresh.picture(scene, view) != plain);
+    CHECK(fresh.runtime.renderer().shadows_available());
+}
+
+TEST_CASE("within a frame the answer turns at the draw that is refused, and asking costs no OpenGL call") {
+    Stage stage;
+    const EyeView view = eye_at({0, -4, 14}, {});
+    const LitScene scene = two_blocks();
+    const Renderer &renderer = stage.runtime.renderer();
+    const auto asked_for_free = [&] {
+        const Counted counted;
+        const bool answer = renderer.shadows_available();
+        CHECK(questions == 0);
+        CHECK(maps_made == 0);
+        return answer;
+    };
+    CHECK(asked_for_free());
+    const Replaced refuse{glad_glCheckFramebufferStatus, unsupported_framebuffer, real_check_framebuffer};
+    stage.frame([&] {
+        CHECK(asked_for_free());
+        stage.runtime.draw(scene, stage.eye(view));
+        CHECK_FALSE(asked_for_free());
+    });
+    CHECK_FALSE(asked_for_free());
 }
 
 TEST_CASE("the map of a scene no longer drawn leaves the graphics card") {
