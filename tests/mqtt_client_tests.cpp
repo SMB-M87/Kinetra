@@ -328,6 +328,30 @@ TEST_CASE("a client that keeps publishing still finds out that the broker is sil
     CHECK(rig.now - start == rig.options.keep_alive + rig.options.reply_timeout);
 }
 
+TEST_CASE("a ping is not repeated while its answer may still come, and a late answer counts") {
+    Rig rig([](ClientOptions &options) {
+        options.keep_alive = 60s;
+        options.reply_timeout = 1h;
+    });
+    rig.greet();
+    rig.now += rig.options.keep_alive;
+    rig.until("a ping", [&] { return rig.peer.all<PingReq>().size() == 1; });
+    for (int i = 0; i < 3; ++i) {
+        rig.now += rig.options.keep_alive;
+        rig.poll();
+    }
+    REQUIRE(rig.client->publish({"still", "here", false}));
+    rig.until("a message after the silence", [&] { return !rig.peer.all<Publish>().empty(); });
+    CHECK(rig.peer.all<PingReq>().size() == 1);
+
+    rig.peer.send(PingResp{});
+    rig.peer.send(Publish{.topic = "after", .payload = "ping"});
+    rig.until("the answer", [&] { return !rig.arrived.empty(); });
+    rig.now += rig.options.keep_alive;
+    rig.until("a second ping", [&] { return rig.peer.all<PingReq>().size() == 2; });
+    CHECK(rig.client->connections() == 1);
+}
+
 #if defined(__linux__)
 TEST_CASE("an answer that waited while the program stood still counts") {
     Rig rig;
