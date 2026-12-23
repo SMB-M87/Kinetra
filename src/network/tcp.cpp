@@ -34,6 +34,19 @@ namespace {
 
 #if defined(_WIN32)
 using Native = SOCKET;
+#else
+using Native = int;
+#endif
+
+int pending_problem(Native handle) {
+    int problem = 0;
+    socklen_t length = sizeof problem;
+    const auto known =
+        ::getsockopt(handle, SOL_SOCKET, SO_ERROR, reinterpret_cast<char *>(&problem), &length) == 0;
+    return known ? problem : -1;
+}
+
+#if defined(_WIN32)
 using Length = int;
 void close_native(Native handle) {
     closesocket(handle);
@@ -66,7 +79,6 @@ Attempt attempt_of(Native handle) {
 }
 constexpr int write_end = SD_SEND;
 #else
-using Native = int;
 using Length = std::size_t;
 void close_native(Native handle) {
     ::close(handle);
@@ -90,10 +102,7 @@ Attempt attempt_of(Native handle) {
     const int ready = ::poll(&watched, 1, 0);
     if (ready == 0 || (ready < 0 && errno == EINTR))
         return Attempt::pending;
-    int problem = 0;
-    socklen_t length = sizeof problem;
-    const bool known = ::getsockopt(handle, SOL_SOCKET, SO_ERROR, &problem, &length) == 0;
-    return ready > 0 && known && problem == 0 ? Attempt::done : Attempt::failed;
+    return ready > 0 && pending_problem(handle) == 0 ? Attempt::done : Attempt::failed;
 }
 constexpr int write_end = SHUT_WR;
 #endif
@@ -223,8 +232,12 @@ Attempt Socket::attempt() const {
     return attempt_of(native(handle_));
 }
 
-void Socket::finish_writing() const {
-    ::shutdown(native(handle_), write_end);
+bool Socket::finish_writing() const {
+    return ::shutdown(native(handle_), write_end) == 0;
+}
+
+bool Socket::unbroken() const {
+    return pending_problem(native(handle_)) == 0;
 }
 
 void Socket::send_small_packets_at_once() const {

@@ -684,6 +684,10 @@ TEST_CASE("a broker that keeps the connection open after the goodbye does not ho
     rig.greet();
     rig.peer.reads = false;
     rig.client->disconnect();
+    rig.now += 10 * rig.options.reply_timeout;
+    rig.poll();
+    CHECK(rig.client->state() == ClientState::leaving);
+    CHECK(rig.client->backlog_bytes() == 0);
     rig.now += rig.options.reply_timeout - 1ms;
     rig.poll();
     CHECK(rig.client->state() == ClientState::leaving);
@@ -692,6 +696,27 @@ TEST_CASE("a broker that keeps the connection open after the goodbye does not ho
     CHECK(rig.client->state() == ClientState::closed);
     CHECK_FALSE(rig.client->left_cleanly());
     CHECK(rig.client->problem() == "the broker did not close the connection after the goodbye");
+}
+
+TEST_CASE("a broker that was gone before the goodbye is not a clean end, however much it had sent") {
+    for (const std::size_t count : {0U, 100U, 300U, 600U}) {
+        CAPTURE(count);
+        Rig rig;
+        rig.greet();
+        const auto packet = encode(Publish{.topic = "words", .payload = std::string(1000, '.')});
+        for (std::size_t sent = 0; sent < count * packet.size();) {
+            const auto bytes = rig.peer.write(std::span(packet).subspan(sent % packet.size()));
+            if (bytes == 0)
+                break;
+            sent += bytes;
+        }
+        rig.peer.leave();
+        rig.peer.listener.close();
+        rig.client->disconnect();
+        rig.until_closed();
+        CHECK_FALSE(rig.client->left_cleanly());
+        CHECK_FALSE(rig.client->problem().empty());
+    }
 }
 
 TEST_CASE("a broker that leaves before the goodbye got through is not a clean end") {
@@ -715,6 +740,16 @@ TEST_CASE("a disconnect without a connection ends the client at once") {
     CHECK(rig.client->state() == ClientState::closed);
     CHECK_FALSE(rig.client->left_cleanly());
     CHECK(rig.client->problem() == "there was no connection to say goodbye on");
+}
+
+TEST_CASE("a disconnect after a refused connect keeps the cause") {
+    Rig rig;
+    rig.until("a connect", [&] { return !rig.peer.all<Connect>().empty(); });
+    rig.peer.send(ConnAck{.session_present = false, .code = ConnectCode::identifier_rejected});
+    rig.until_lost();
+    rig.client->disconnect();
+    CHECK(rig.client->state() == ClientState::closed);
+    CHECK(rig.client->problem() == "the broker refused the client identifier");
 }
 
 TEST_CASE("a client that is only destroyed says no goodbye, so that its last will is sent") {

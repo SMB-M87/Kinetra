@@ -420,7 +420,7 @@ void Client::State::leave() {
         taken += got.bytes;
     }
     if (outcome == tcp::Outcome::closed)
-        return end(goodbye_at.has_value(), "the broker closed the connection before the goodbye");
+        return end(goodbye_at && socket.unbroken(), "the broker closed the connection before the goodbye");
     if (outcome == tcp::Outcome::failed || write_broken)
         return end(false, "the connection to the broker broke");
     if (goodbye_at) {
@@ -430,7 +430,8 @@ void Client::State::leave() {
     }
     write();
     if (phase == Phase::leaving && !write_broken && outgoing.empty()) {
-        socket.finish_writing();
+        if (!socket.finish_writing())
+            return end(false, "the broker closed the connection before the goodbye");
         goodbye_at = *now;
     }
 }
@@ -562,11 +563,11 @@ void Client::disconnect() {
     if (state.phase == State::Phase::leaving || state.phase == State::Phase::closed)
         return;
     if (!connected())
-        return state.end(false, "there was no connection to say goodbye on");
+        return state.end(false, state.problem.empty() ? "there was no connection to say goodbye on"
+                                                      : std::string(state.problem));
     state.problem.clear();
     state.phase = State::Phase::leaving;
     state.queue(Disconnect{});
-    state.leave();
 }
 
 bool Client::left_cleanly() const {
