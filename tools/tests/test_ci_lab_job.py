@@ -14,6 +14,8 @@ if HAVE_YAML:
 LAB_SHA = "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 KINETRA_SHA = "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 BASE_SHA = "3333333ccccccccccccccccccccccccccccccccc"
+SLOWEST_START_OF_QUICK_TESTS_SECONDS = 664
+QUICK_TESTS_STOPPED_UNFINISHED_SECONDS = 493
 STATUS = re.compile(r"\b(success|failure|cancelled|always)\(\)")
 TOOL = """#!/usr/bin/env bash
 call="$(basename "$0") $*"
@@ -198,6 +200,18 @@ class LabJob(unittest.TestCase):
         steps = [step for step in self.job["steps"] if "ctest" in step.get("run", "")]
         self.assertEqual(len(steps), 1)
         self.assertLess(steps[0].get("timeout-minutes", 360), self.job["timeout-minutes"])
+
+    def quick_tests_limit_seconds(self) -> int:
+        steps = [step for step in self.job["steps"] if "ctest" in step.get("run", "")]
+        self.assertEqual(len(steps), 1)
+        return steps[0].get("timeout-minutes", 360) * 60
+
+    def test_healthy_quick_tests_have_a_quarter_more_time_than_a_run_that_was_stopped(self) -> None:
+        self.assertGreaterEqual(self.quick_tests_limit_seconds(), 1.25 * QUICK_TESTS_STOPPED_UNFINISHED_SECONDS)
+
+    def test_hanging_tests_after_the_slowest_build_leave_a_minute_to_report(self) -> None:
+        end = SLOWEST_START_OF_QUICK_TESTS_SECONDS + self.quick_tests_limit_seconds()
+        self.assertLessEqual(end + 60, self.job["timeout-minutes"] * 60)
 
 
 if __name__ == "__main__":
