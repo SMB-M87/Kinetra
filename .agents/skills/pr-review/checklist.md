@@ -109,11 +109,14 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **When a contact is corrected by dividing by the approach speed, test paths that only just graze**: the correction grows without bound there, and random paths almost never graze.
 - **Test a tie-break on floating-point cost on a floor of the user's size, and with a cell size that is not exact in `float`**: small grids with whole numbers hide the rounding (case: SMB-M87/Kinetra#806).
 - **Test a walk or steering loop over a weighted grid also with two weights far apart (0 and 9, 0 and 30), and count the agents that never arrive**: weights drawn evenly from a range hide the places where it swings (case: SMB-M87/Kinetra#819).
+- **When a change tightens a constraint, recompute every fallback and search bound that was derived from the old set** (case: SMB-M87/Kinetra#833, where the braking target no longer lay inside, so the search found nothing and stopping passed as the answer).
+- **When a fix moves every case of a two-way check to one side, add a case for the other side** (case: SMB-M87/Kinetra#833, where a loop that also checked "slowed, so named" afterwards only checked "free, so not named").
 - **When a function starts to return a result for input it refused before, run that result through the functions that consume it** (case: SMB-M87/Kinetra#806, where `route_target` could not finish a route that `path` had begun to return).
 - **When a query steps along a path, prove the whole step free, not only the place it lands on**: a check at the end alone lets a shallow path jump over a thin part.
 - **Test extracted geometry under translation and another scale of world units.**
 - **Trial: when an exact geometric check guards a call made every frame, test it on a valid shape after turning it and moving it far from the origin**: rounding can break a property that the caller's own data has (case: SMB-M87/Kinetra#700; look again at the v0.3.0 retro).
 - **Keep assertion operands printable** when replacing scalar checks with value types, so failures show values.
+- **Give a file that a test writes a name of its own process**, with the process id in it: CTest runs each doctest case as a process, several at a time, and a shared name makes them fail at random (case: SMB-M87/Kinetra-Lab#1479).
 - **Compare a text file a test reads by its content, never its bytes**: Windows writes `\r\n`.
 - **After a layout change, assert the content whose position must change**, not a control that responds anyway.
 - **Sample the transition between opaque and transparent texels when testing filtered images.**

@@ -226,36 +226,32 @@ TEST_CASE("balance help leans a body on its board as asked, and without help not
     CHECK(std::abs(tilt_after(400)) < 0.5f);
 }
 
-TEST_CASE("a ride onto a thin lip to the left is the mirror image of the one to the right") {
-    const Pipe pipe = pipe_without_a_deck(1.6f);
-    const SolidScene scene = scene_of(pipe.solids);
-    int compared = 0, agreeing = 0;
-    for (const float speed : {5.6f, 6.1f, 6.6f, 7.1f}) {
-        CAPTURE(speed);
-        RollingBody left =
-            rider_at(helped(), {0, 0, wheel_radius}, yawed(0.2f), 0.6f, rotated({speed, 0, 0}, yawed(0.2f)));
-        RollingBody right = rider_at(helped(), {0, 0, wheel_radius}, yawed(-0.2f), 0.6f,
-                                     rotated({speed, 0, 0}, yawed(-0.2f)));
-        bool touched = false;
-        for (int i = 0; i < 240; ++i) {
-            left.step(scene, holding(0.6f), step);
-            right.step(scene, holding(0.6f), step);
-            const auto &one = left.state().board_contact, &other = right.state().board_contact;
-            REQUIRE(one.has_value() == other.has_value());
-            touched = touched || one.has_value();
-            if (!one)
-                continue;
-            ++compared;
-            agreeing += length(other->point - mirrored(one->point)) < 0.01f &&
-                        length(other->normal - mirrored(one->normal)) < 0.05f &&
-                        std::abs(other->load - one->load) < 50 + 0.25f * one->load;
-        }
-        CHECK(length(right.state().position - mirrored(left.state().position)) < 0.02f);
-        CHECK(length(right.state().velocity - mirrored(left.state().velocity)) < 0.1f);
-        CHECK(touched);
+TEST_CASE("a slide on the board to the left is the mirror image of the one to the right") {
+    const SolidScene scene = scene_of(wall_across(0.2f));
+    for (const float yaw : {0.f, 0.15f, 0.3f}) {
+        CAPTURE(yaw);
+        const auto slid = [&](float side) {
+            RollingBody body = rider_at({}, {0, 0, wall_top - RollingSettings{}.board_height + 0.01f},
+                                        yawed(side * yaw), 0.6f);
+            for (int i = 0; i < 120; ++i)
+                body.step(scene, holding(0.6f), step);
+            RollingState state = body.state();
+            state.velocity = {0.1f, side * 1.5f, 0};
+            body.state(state);
+            for (int i = 0; i < 30; ++i)
+                body.step(scene, holding(0.6f), step);
+            return body.state();
+        };
+        const RollingState left = slid(1), right = slid(-1);
+        REQUIRE(left.board_contact);
+        REQUIRE(right.board_contact);
+        CHECK(std::abs(left.velocity.y) < 1.45f);
+        CHECK(length(right.position - mirrored(left.position)) < 1e-3f);
+        CHECK(length(right.velocity - mirrored(left.velocity)) < 5e-3f);
+        CHECK(length(right.board_contact->point - mirrored(left.board_contact->point)) < 2e-3f);
+        CHECK(length(right.board_contact->normal - mirrored(left.board_contact->normal)) < 1e-3f);
+        CHECK(right.board_contact->load == Approx(left.board_contact->load).epsilon(0.02));
     }
-    CHECK(compared > 100);
-    CHECK(agreeing * 4 >= compared * 3);
 }
 
 TEST_CASE("a state with a board contact is stored whole, rides on the same and counts in the fingerprint") {

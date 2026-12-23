@@ -510,7 +510,10 @@ class Stepper {
                     const float middle = (within + out) / 2;
                     (inside(middle) ? within : out) = middle;
                 }
-                if (!nearest || out < nearest->depth)
+                const bool free = std::ranges::none_of(near_, [&](const SceneSurface &other) {
+                    return nearest_surface(scene_.solid(other.solid), from + way * out).distance < 0;
+                });
+                if (free && (!nearest || out < nearest->depth))
                     nearest = Crossing{from, way, out};
                 break;
             }
@@ -689,10 +692,11 @@ class Stepper {
         Contact contact{.hold = Hold::board, .index = index};
         contact.wheels[0] = found;
         contact.normal = found.surface.normal;
-        contact.forward = any_perpendicular(contact.normal);
-        contact.side = cross(contact.normal, contact.forward);
         contact.ground = found.point - at.position;
         contact.arm = contact.ground + contact.normal * found.surface.distance;
+        const Vec3 sliding = normalized(across(contact_velocity(contact), contact.normal));
+        contact.forward = sliding == Vec3{} ? any_perpendicular(contact.normal) : sliding;
+        contact.side = cross(contact.normal, contact.forward);
         contact.gap = found.gap;
         contact.forward_grip = contact.side_grip = set_.slide_grip;
         contacts.add(contact);
@@ -722,15 +726,30 @@ class Stepper {
         }
     }
 
-    float board_gap(const Place &at, float reach) const {
+    using Touching = std::array<std::array<bool, most_sights>, bar_count>;
+
+    float board_gap(const Place &at, float reach, const Touching &left_out = {}) const {
         float least = unbounded;
         for (std::size_t side = 0; side < bar_count; ++side) {
             const Bar bar = board_bar(at, side);
-            for (std::size_t near = 0; near < near_.size(); ++near)
+            for (std::size_t near = 0; near < near_.size(); ++near) {
+                if (near < most_sights && left_out[side][near])
+                    continue;
                 if (const auto found = bar_touch(bar, side, near, reach))
                     least = std::min(least, found->touch.gap);
+            }
         }
         return least;
+    }
+
+    Touching board_touching(const Place &at) const {
+        Touching touching{};
+        for (std::size_t side = 0; side < bar_count; ++side) {
+            const Bar bar = board_bar(at, side);
+            for (std::size_t near = 0; near < std::min(near_.size(), most_sights); ++near)
+                touching[side][near] = bar_touch(bar, side, near, touch_gap).has_value();
+        }
+        return touching;
     }
 
     float board_share(const Place &start, const Place &end) const {
@@ -743,8 +762,9 @@ class Stepper {
         }
         if (travel <= place_accuracy)
             return 1;
-        float before = board_gap(start, travel);
-        if (before <= touch_gap || before > travel)
+        const Touching touching = board_touching(start);
+        float before = board_gap(start, travel, touching);
+        if (before > travel)
             return 1;
         const float deepest = (1 - swept_part) * set_.wheel_radius;
         const int strides =
@@ -753,7 +773,7 @@ class Stepper {
             const float part = static_cast<float>(i) / static_cast<float>(strides);
             const Place at{lerp(start.position, end.position, part),
                            slerp(start.rotation, end.rotation, part), lerp(start.weight, end.weight, part)};
-            const float after = board_gap(at, travel);
+            const float after = board_gap(at, travel, touching);
             if (after < -deepest) {
                 const float free = std::max(0.f, before);
                 return (static_cast<float>(i - 1) + free / (free - after)) / static_cast<float>(strides);
@@ -1324,7 +1344,7 @@ class Stepper {
             for (const Vec3 center : wheel_centers(at, axle, state_.axle_lean[axle]))
                 look(center, set_.wheel_radius);
         look(at.position, set_.weight_radius);
-        return deepest;
+        return state_.sliding() ? deepest : std::max(deepest, -board_gap(at, 0));
     }
     bool deep(float depth) const { return depth > (1 - swept_part) * set_.wheel_radius; }
 
