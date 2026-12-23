@@ -459,3 +459,28 @@ TEST_CASE("each axle leans onto its own kerb, also when its wheel starts inside 
         CHECK(body.wheel(3).z - body.wheel(2).z == doctest::Approx(kerb).epsilon(0.05));
     }
 }
+
+TEST_CASE("a body comes out of a floor the same with forty solids above it that it never touches") {
+    const std::vector<Solid> solids{Solid{box_block({6, 6, 2}), Pose{{0, 0, -2}, {}}}};
+    auto beaded = solids;
+    for (int along = -12; along <= 12; ++along)
+        for (const float aside : {-0.4f, 0.4f})
+            beaded.emplace_back(box_block({0.002f, 0.002f, 0.002f}),
+                                Pose{{0.03f * static_cast<float>(along), aside, 0.55f}, {}});
+    const SolidScene plain = scene_of(solids), full = scene_of(beaded);
+    for (const float sunk : {0.01f, 0.05f, 0.3f, 0.7f, 1.2f})
+        for (const float tilted : {0.f, 0.15f}) {
+            CAPTURE(sunk);
+            CAPTURE(tilted);
+            RollingBody alone =
+                rider_at({}, {0, 0, wheel_radius - sunk}, rotation_about({0, 1, 0}, tilted), 0.6f);
+            RollingBody among = alone;
+            for (int i = 0; i < 20; ++i) {
+                alone.step(plain, {}, step);
+                among.step(full, {}, step);
+                REQUIRE(among.state() == alone.state());
+                REQUIRE(depth(solids, among) <= 0.2f * wheel_radius);
+            }
+            CHECK(among.state().wheels_touching() > 0);
+        }
+}

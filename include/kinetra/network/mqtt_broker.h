@@ -21,6 +21,7 @@ struct BrokerOptions {
     std::size_t max_retained = 1024;
     std::size_t max_retained_bytes = 512 * 1024;
     std::chrono::milliseconds reply_timeout{5000};
+    std::chrono::milliseconds catch_up_time{2500};
 };
 
 class Broker {
