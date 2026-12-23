@@ -12,7 +12,7 @@ Stand in a skatepark and look around: the ramps are light on one side and darker
 - [See-through pieces and fading](#see-through-pieces-and-fading)
 - [Invariants and contracts](#invariants-and-contracts)
 
-[Looking at the world at an angle](Engine-ui-camera-views) · Subpages: [Materials and murals in a lit world](Engine-ui-camera-views-lit-materials) · [Shadows in a lit world](Engine-ui-camera-views-lit-shadows) · [Making a mesh](Engine-ui-camera-views-meshes) · [A free camera](Engine-ui-camera-views-free) · [Documentation index](Home)
+[Looking at the world at an angle](Engine-ui-camera-views) · Subpages: [Materials and murals in a lit world](Engine-ui-camera-views-lit-materials) · [Shadows in a lit world](Engine-ui-camera-views-lit-shadows) · [Drawing a lit world with fewer pixels](Engine-ui-camera-views-lit-resolution) · [Making a mesh](Engine-ui-camera-views-meshes) · [A free camera](Engine-ui-camera-views-free) · [Documentation index](Home)
 
 ## When to use it
 
@@ -52,6 +52,8 @@ The two lists look the same on the screen. They differ in what they cost:
 
 - **Fixed pieces become one mesh** on the graphics card. A park of thirty parts is one draw call, and nothing of it is sent again while it stays the same. Each corner takes 100 bytes there, so 50,000 corners take 5 MB.
 - **Moving pieces are sent every frame,** but only their place, rotation, surface and share of the sky. All pieces with the same `LitMesh` are one draw call, so let the four wheels share one. Their [shadow](Engine-ui-camera-views-lit-shadows#how-it-works-two-pictures-from-the-sun) takes a second.
+
+What the pixels cost is another matter: on a slow device, draw the scene with [fewer of them](Engine-ui-camera-views-lit-resolution).
 
 You do not report a change. The runtime compares the fixed pieces with those of the frame before, and when one differs it builds and sends *all* of them again. A piece that changes often therefore belongs in `moving`. When better meshes come in later, for example once their light has been computed, exchange them together and not one per frame.
 

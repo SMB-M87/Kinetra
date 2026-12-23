@@ -62,7 +62,7 @@ The rest of the engine must never see SDL, which opens the window, or OpenGL, wh
 | Internal part | Does | Knows about |
 | --- | --- | --- |
 | `Window` | The window, its events as an `Input`, showing a frame, and the [file dialog](Engine-runtime-file-dialog) | SDL |
-| `BatchRenderer` | Triangles, images and letters, and through its `SolidRenderer` the [solids of a tilted view](Engine-ui-camera-views-solids) and its `SceneTarget` their [smooth edges](Engine-ui-camera-views-drawing#smooth-edges); its `LitRenderer` draws a [lit scene](Engine-ui-camera-views-lit) and its [shadows](Engine-ui-camera-views-lit-shadows) | OpenGL |
+| `BatchRenderer` | Triangles, images and letters, and through its `SolidRenderer` the [solids of a tilted view](Engine-ui-camera-views-solids) and its two `SceneTarget`s their [smooth edges](Engine-ui-camera-views-drawing#smooth-edges) and a lit scene of [fewer pixels](Engine-ui-camera-views-lit-resolution); its `LitRenderer` draws a [lit scene](Engine-ui-camera-views-lit) and its [shadows](Engine-ui-camera-views-lit-shadows) | OpenGL |
 | `FrameReader` | Copies a drawn frame into memory | OpenGL, only while it reads |
 | `FrameHistory` | Keeps the [last seconds](Engine-runtime-history#how-it-stays-out-of-the-way) of frames, shrunk; its `FrameRing` decides which frame is kept when, without a graphics card | OpenGL, only while it keeps |
 | `FramePacer` | How long to wait between frames | Neither |
