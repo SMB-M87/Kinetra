@@ -97,20 +97,49 @@ double pair_distance(const PlanningShape &a, const SegmentMotion &ma, const Plan
     return swept_distance(a.shape, ma.at(low) - mb.at(low), ma.at(high) - mb.at(high), b.shape, geometry);
 }
 
+std::vector<Point> corners_from_lowest(const ConvexShape &shape, double scale) {
+    std::vector<Point> corners;
+    const ConvexShape hull = convex_hull(shape.core());
+    for (const Vec2 corner : hull.core())
+        corners.push_back(point(corner) * scale);
+    std::rotate(corners.begin(),
+                std::min_element(corners.begin(), corners.end(),
+                                 [](Point p, Point q) { return std::tie(p.y, p.x) < std::tie(q.y, q.x); }),
+                corners.end());
+    return corners;
+}
+
+std::vector<Point> difference_corners(const ConvexShape &a, const ConvexShape &b) {
+    const auto first = corners_from_lowest(b, 1), second = corners_from_lowest(a, -1);
+    const auto edge = [](const std::vector<Point> &corners, std::size_t i) {
+        return corners[(i + 1) % corners.size()] - corners[i];
+    };
+    const std::size_t first_edges = first.size() < 2 ? 0 : first.size();
+    const std::size_t second_edges = second.size() < 2 ? 0 : second.size();
+    std::vector<Point> sum;
+    std::size_t i = 0, j = 0;
+    do {
+        sum.push_back(first[i % first.size()] + second[j % second.size()]);
+        const double turn = i == first_edges    ? -1
+                            : j == second_edges ? 1
+                                                : cross(edge(first, i), edge(second, j));
+        if (turn >= 0 && i < first_edges)
+            ++i;
+        if (turn <= 0 && j < second_edges)
+            ++j;
+    } while (i < first_edges || j < second_edges);
+    return sum;
+}
+
 GrownShape grown_shape(const ConvexShape &a, const ConvexShape &b, double gap) {
-    ConvexShape mirrored;
-    mirrored.count = a.count;
-    for (std::size_t i = 0; i < a.count; ++i)
-        mirrored.points[i] = Vec2{} - a.points[i];
-    const ConvexShape sum = minkowski_sum(b, mirrored);
     GrownShape grown;
     grown.radius = gap + a.radius + b.radius;
-    for (const Vec2 corner : sum.core())
-        grown.corners.push_back(point(corner));
-    if (sum.count < 2)
+    grown.corners = difference_corners(a, b);
+    const std::size_t count = grown.corners.size();
+    if (count < 2)
         return grown;
-    for (std::size_t i = 0; i < sum.count; ++i) {
-        const Point start = grown.corners[i], end = grown.corners[(i + 1) % sum.count];
+    for (std::size_t i = 0; i < count; ++i) {
+        const Point start = grown.corners[i], end = grown.corners[(i + 1) % count];
         const Point edge = end - start;
         const Point out = Point{edge.y, -edge.x} * (grown.radius / edge.length());
         grown.outline.push_back(start + out);

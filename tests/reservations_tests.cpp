@@ -591,6 +591,25 @@ TEST_CASE("shapes with the most core points a planning shape allows are answered
             }
 }
 
+TEST_CASE("the order of a shape's core points and points inside it change no blocked departure") {
+    const std::array<Vec2, 4> corners{Vec2{0, -2}, Vec2{3, 0}, Vec2{1, 2}, Vec2{-1, 1}};
+    const PlanningShape ordered{convex_hull(corners, 0.25f)};
+    PlanningShape shuffled = ordered;
+    const std::array<Vec2, 5> points{corners[2], corners[0], Vec2{0.5f, 0.25f}, corners[3], corners[1]};
+    std::copy(points.begin(), points.end(), shuffled.shape.points.begin());
+    shuffled.shape.count = points.size();
+    ReservationTable plain(settings_with(0.1f)), mixed(settings_with(0.1f));
+    const std::array<TrajectorySegment, 1> crossing{TrajectorySegment{{1, -9}, {-2, 8}, 3, 9}};
+    plain.reserve(1, ordered, crossing);
+    mixed.reserve(1, shuffled, crossing);
+    const auto expected = plain.blocked_departures(ordered, {-10, 1}, {10, -1}, 7);
+    const auto found = mixed.blocked_departures(shuffled, {-10, 1}, {10, -1}, 7);
+    REQUIRE(expected.size() == 1u);
+    REQUIRE(found.size() == 1u);
+    CHECK(found[0].begin == expected[0].begin);
+    CHECK(found[0].end == expected[0].end);
+}
+
 TEST_CASE("departures outside the blocked ones never conflict, also for large, flat and distant shapes") {
     std::mt19937 random(29);
     int blocked_moves = 0;
