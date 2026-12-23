@@ -10,6 +10,7 @@ Two vehicles must cross the same spot. A route on a map does not help them, beca
 - [When is it safe?](#when-is-it-safe)
 - [Finding the earliest arrival](#finding-the-earliest-arrival)
 - [Planning a whole fleet](#planning-a-whole-fleet)
+- [Keeping one table](#keeping-one-table)
 - [Throws and edge cases](#throws-and-edge-cases)
 
 [Simulation](Engine-simulation) · [Documentation index](Home)
@@ -40,7 +41,7 @@ On such a map the vehicle drives in eight directions. Give a **sight range** and
 
 A `ReservationTable` ([reservations.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/reservations.h)) keeps the pieces of path that others have booked. A piece, a `TrajectorySegment`, says: from here to there, starting at this time and ending at that, at constant speed. Standing still is a piece as well, and it may last forever, as for a parked vehicle.
 
-With each booking comes the shape of the vehicle and a `margin` around it, for example its braking distance. The shape does not turn. Two bookings conflict when the shapes come closer than the table's `clearance` plus both margins at a time that both cover. This is computed on the exact shapes, not on cells.
+With each booking comes the shape of the vehicle and a `margin` around it, for example its braking distance. The shape does not turn. Two bookings conflict when the shapes come closer than the table's `clearance` plus both margins at a time that both cover. Shapes that overlap or touch always conflict, also when clearance and margins are all 0: two vehicles on one spot are in each other's way. This is computed on the exact shapes, not on cells.
 
 Times are seconds on your own clock, in double, so that a long run stays precise. The table never looks at a clock or a world itself.
 
@@ -71,16 +72,32 @@ One margin does not always suit a whole route. Vehicles on the road need room to
 
 Three things to remember:
 
-- **`reserve` does not check.** It books what you give it, conflicts included. `conflicts()` lists the pairs of different owners that collide.
-- **Release before you plan again.** A vehicle's own old booking blocks it like any other.
+- **`reserve` does not check.** It books what you give it, conflicts included. `conflicts()` lists each pair of bookings that collide and have different owners.
+- **Leave out its own booking when you plan again.** A vehicle's old booking blocks it like any other. Release it first, or [ignore it in the question](#keeping-one-table).
 - **Two vehicles that wait for each other** are not something this planner sees. [Dividing work and finding deadlocks](Engine-simulation-fleet) helps there.
 
 The [planning design](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-12-04-optimization-planning-assignment#reservations-in-space-and-time) compares this with other approaches.
+
+## Keeping one table
+
+Vehicle 7 gets a new goal while forty others drive on. Its new route must respect their bookings, but not its own old one, nor what has already passed. That needs no second table: one lasts the whole run, because `reserve` and `release` update only their own pieces in its index. Each question says what to leave out, with a `ReservationFilter`; for `plan_route` it is the request's `filter`. The default leaves out nothing.
+
+- **`ignored_owners`** has one flag per owner number; a flag that is not 0 leaves that owner out. Owners past the end of the list are not left out. The filter only points at your flags, so they must outlive the call.
+- **`ended_before`** leaves out bookings that ended before this time. One that ends exactly then still counts. Set it no later than the start of the route, or the plan can run through a booking that still counted.
+
+Once vehicle 7 has booked its new route, others may have to give way. `conflicting_owners(7, filter)` names them, each once and in rising order. It finds the same collisions as `conflicts()`.
+
+The flag of vehicle 7 itself does not matter here: `ignored_owners` leaves out only the *others*, so the flags that planned its route also serve this question. `ended_before` counts for both sides, so vehicle 7's own ended bookings are left out too.
+
+The roadmap can stay too. Add the start and the goal as places, plan, and call `remove_last_node()` twice. Each call removes the place added last, with its moves.
 
 ## Throws and edge cases
 
 - `plan_route` returns nothing when the start is not safe at the start time, when there is no route, also because a booking without end blocks every way, or after `max_expansions` steps (100,000 by default).
 - It throws for a place that does not exist, for a speed that is not finite and positive, and for `node_margins` that are not one finite, nonnegative number per place.
 - A shape may have at most 64 core points. Clearance and margins must not be negative, and only a standing piece may last forever.
+- Points of a shape or a piece lie within 1e38 of zero on each axis (`max_planning_coordinate`), and finite times within 1e300 seconds (`max_planning_time`). Beyond that, `reserve` and `conflicts(shape, segment)` throw `std::invalid_argument`; the other questions refuse such a shape too. Far out, positions and times are accepted but lose precision.
+- A move shorter than 1e-70 seconds counts as standing at its start.
 - `reserve` checks everything first and changes nothing when something is wrong.
+- `remove_last_node` throws `std::out_of_range` on an empty roadmap.
 - Asking may happen from several threads at once. Booking and releasing may not.
