@@ -1554,13 +1554,11 @@ TEST_CASE("a low board near the eye keeps its shadow, however far the other ride
 }
 
 namespace {
-void check_shadows_as_of_still_pieces(Stage &stage, const LitScene &scene, const EyeView &view) {
-    const Picture moving = stage.picture(scene, view), open = stage.picture(without_shadows(scene), view);
-    LitScene still = scene;
-    still.fixed.insert(still.fixed.end(), scene.moving.begin(), scene.moving.end());
-    still.moving.clear();
-    still.shadows = {4096, 0};
-    const Picture expected = stage.picture(still, view);
+struct DarkAndWrong {
+    int dark, wrong;
+};
+
+DarkAndWrong wrong_shadows(const Picture &moving, const Picture &open, const Picture &expected) {
     const auto at = [](const Picture &picture, int x, int y) {
         return int(picture[static_cast<std::size_t>(y * width + x) * 4]);
     };
@@ -1577,6 +1575,16 @@ void check_shadows_as_of_still_pieces(Stage &stage, const LitScene &scene, const
                 }
             wrong += at(moving, x, y) < low - part_shadowed || at(moving, x, y) > high + part_shadowed;
         }
+    return {dark, wrong};
+}
+
+void check_shadows_as_of_still_pieces(Stage &stage, const LitScene &scene, const EyeView &view) {
+    const Picture moving = stage.picture(scene, view), open = stage.picture(without_shadows(scene), view);
+    LitScene still = scene;
+    still.fixed.insert(still.fixed.end(), scene.moving.begin(), scene.moving.end());
+    still.moving.clear();
+    still.shadows = {4096, 0};
+    const auto [dark, wrong] = wrong_shadows(moving, open, stage.picture(still, view));
     CHECK(dark > 50);
     CHECK(wrong == 0);
 }
@@ -1820,5 +1828,333 @@ TEST_CASE("of two pairs that look alike from the eye the same one stays joined")
             sharp_and_shorter(first * static_cast<float>(step));
         for (int frame = 0; frame < 6; ++frame)
             CHECK(sharp_and_shorter(frame % 2 ? 0.2f : -0.2f) == before);
+    }
+}
+
+namespace {
+int percent_of_full_shadow(Stage &stage, const LitScene &scene, const EyeView &view, Vec3 place) {
+    LitScene sunless = scene;
+    sunless.light.sun_strength = 0;
+    stage.picture(sunless, view);
+    const int full = stage.at(view, place);
+    stage.picture(without_shadows(scene), view);
+    const int sunny = stage.at(view, place);
+    REQUIRE(sunny - full > shaded);
+    stage.picture(scene, view);
+    return 100 * (sunny - stage.at(view, place)) / (sunny - full);
+}
+
+std::vector<Vec3> in_a_field(int count, float apart, float up) {
+    std::vector<Vec3> places;
+    for (int i = 0; i < count; ++i)
+        places.emplace_back(apart * static_cast<float>(i % 20), 1.5f * apart * static_cast<float>(i / 20),
+                            up);
+    return places;
+}
+
+struct Rider {
+    std::vector<LitPiece> pieces;
+
+    Rider(Vec3 place, float body_above_board) {
+        static const std::array parts{block({-0.4f, -0.1f, 0}, {0.4f, 0.1f, 0.03f}),
+                                      block({-0.35f, -0.08f, -0.05f}, {-0.29f, 0.08f, 0}),
+                                      block({0.29f, -0.08f, -0.05f}, {0.35f, 0.08f, 0}),
+                                      block({-0.2f, -0.1f, 0.03f}, {-0.05f, 0.1f, 0.8f}),
+                                      block({0.05f, -0.1f, 0.03f}, {0.2f, 0.1f, 0.8f}),
+                                      block({-0.25f, -0.15f, 0.8f}, {0.25f, 0.15f, 1.4f}),
+                                      block({-0.12f, -0.12f, 1.4f}, {0.12f, 0.12f, 1.7f})};
+        for (std::size_t i = 0; i < parts.size(); ++i)
+            pieces.push_back({parts[i], {grey}, {place + Vec3{0, 0, i < 3 ? 0 : body_above_board}, {}}});
+    }
+};
+}
+
+TEST_CASE("a low board near the eye keeps its shadow, however many other pieces move") {
+    Stage stage;
+    constexpr float up = 0.15f;
+    const Vec3 under{0, -up - 0.01f, 0};
+    const EyeView view = eye_at({0, -2, 0.5f}, under);
+    for (const int count : {9, 64, 65, 80})
+        for (const float apart : {6.f, 15.f}) {
+            CAPTURE(count);
+            CAPTURE(apart);
+            const LitScene scene = boards_at(in_a_field(count, apart, up), low_board(), {0, 1, 1});
+            CHECK(percent_of_full_shadow(stage, scene, view, under) >= 90);
+        }
+}
+
+TEST_CASE("a low board near the eye keeps its shadow when something wide moves among the far riders") {
+    Stage stage;
+    constexpr float up = 0.15f;
+    const Vec3 under{0, -up - 0.01f, 0};
+    const EyeView view = eye_at({0, -2, 0.5f}, under);
+    std::vector<Vec3> places = in_rows(8, 30);
+    for (Vec3 &place : places)
+        place.z = up;
+    for (const float wide : {4.f, 8.f, 12.f}) {
+        CAPTURE(wide);
+        LitScene scene = boards_at(places, low_board(), {0, 1, 1});
+        scene.moving.push_back(
+            {block({-wide / 2, -0.5f, 0}, {wide / 2, 0.5f, 1}), {grey}, {{45, 15, 0}, {}}});
+        CHECK(percent_of_full_shadow(stage, scene, view, under) >= 90);
+    }
+}
+
+TEST_CASE("the piece nearest the eye is never blunter than in one map, whatever the frame before showed") {
+    constexpr int others = 12;
+    const auto beam = block({-5.5f, -0.05f, 1}, {5.5f, 0.05f, 1.02f});
+    const auto field = [&](float wide) {
+        LitScene scene = boards_at({{}}, beam, {0, 0, 1});
+        for (int i = 0; i < others; ++i)
+            scene.moving.push_back(
+                {low_board(),
+                 {grey},
+                 {{(i % 2 ? 0.5f : -0.5f) * (wide - 0.85f), 10 + 3 * static_cast<float>(i / 2), 1}, {}}});
+        return scene;
+    };
+    MapStage stage;
+    const EyeView view = eye_at({0, -2, 3}, {});
+    const auto texels_of_the_beam = [&](float wide) {
+        const LitScene scene = field(wide);
+        stage.picture(scene, view);
+        for (const Patch &patch : casters_in_the_map(scene.shadows.moving_pixels))
+            if (patch.right - patch.left > 20 * (patch.top - patch.bottom))
+                return patch.right - patch.left;
+        return 0;
+    };
+    const int at_once = texels_of_the_beam(31);
+    REQUIRE(at_once > 0);
+    for (float wide = 66; wide > 31; wide -= 1)
+        texels_of_the_beam(wide);
+    CHECK(texels_of_the_beam(31) >= at_once - 1);
+}
+
+TEST_CASE(
+    "riders of several pieces spread over a park each keep the shadow of a low board, within 40 draws") {
+    constexpr int most_draws = 40;
+    constexpr float up = 0.15f;
+    Stage stage;
+    for (const float body_above_board : {0.f, 0.5f})
+        for (const float apart : {15.f, 40.f}) {
+            CAPTURE(body_above_board);
+            CAPTURE(apart);
+            LitScene scene = plain_day({0, 1, 1});
+            scene.fixed = {ground(), {block({-6, 3, 0}, {-5, 4, 2}), {grey}}};
+            const std::vector<Vec3> places = in_rows(8, apart);
+            for (const Vec3 place : places)
+                for (const LitPiece &piece : Rider(place + Vec3{0, 0, up}, body_above_board).pieces)
+                    scene.moving.push_back(piece);
+            for (const Vec3 place : places) {
+                const Vec3 under = place + Vec3{0, -up - 0.015f, 0};
+                const EyeView view = eye_at(under + Vec3{0.3f, -2, 0.6f}, under);
+                CHECK(percent_of_full_shadow(stage, scene, view, under) >= 90);
+                const Counted counted;
+                stage.picture(scene, view);
+                CHECK(fixed_draws + moving_draws <= most_draws);
+            }
+        }
+}
+
+TEST_CASE("pieces that turn about a place outside their mesh keep their shadows when they are far apart") {
+    Stage stage;
+    const auto arm = block({3, -0.5f, 1}, {4, 0.5f, 1.2f});
+    const std::vector<Vec3> places = in_rows(6, 25);
+    for (int step = 0; step < 4; ++step) {
+        CAPTURE(step);
+        LitScene scene = boards_at(places, arm, {1, 0, 1});
+        const auto turn = [&](std::size_t rider) {
+            return rotation_about({0, 0, 1}, (static_cast<float>(step) + 0.3f * static_cast<float>(rider)) *
+                                                 half_turn / 2);
+        };
+        for (std::size_t i = 0; i < places.size(); ++i)
+            scene.moving[i].pose.rotation = turn(i);
+        for (std::size_t i = 0; i < places.size(); ++i) {
+            CAPTURE(i);
+            const Vec3 shade = places[i] + rotated({3.5f, 0, 0}, turn(i)) + Vec3{-1.1f, 0, 0};
+            const EyeView view = eye_at(shade + Vec3{0, -4, 5}, shade);
+            CHECK(percent_of_full_shadow(stage, scene, view, shade) >= 90);
+            CHECK(percent_of_full_shadow(stage, scene, view, shade + Vec3{-1.3f, 0, 0}) <= 5);
+        }
+    }
+}
+
+TEST_CASE("a wide and a small piece far apart: no stripes on the one, a shadow under the other") {
+    Stage stage;
+    const auto slab = block({-4, -4, 0}, {4, 4, 0.2f});
+    constexpr float up = 0.06f;
+    for (const float side : {-1.f, 1.f})
+        for (const float lean : {-0.7f, -0.3f, 0.f, 0.3f, 0.7f}) {
+            CAPTURE(side);
+            CAPTURE(lean);
+            const Vec3 wide{side * 45, 0, 5};
+            const Quaternion slope = rotation_about({1, 0, 0}, lean);
+            LitScene scene = boards_at({{0, 0, up}}, low_board(), {0, 1, 1});
+            scene.moving.push_back({slab, {grey}, {wide, slope}});
+            const Vec3 under{0, -up - 0.01f, 0};
+            CHECK(percent_of_full_shadow(stage, scene, eye_at({0, -2, 0.5f}, under), under) >= 90);
+            const auto on_slab = [&](float x, float y) { return wide + rotated({x, y, 0.2f}, slope); };
+            const EyeView view = eye_at(wide + Vec3{0, -7, 11}, wide);
+            const auto light_on_it = [&](const LitScene &shown) {
+                stage.picture(shown, view);
+                std::vector<int> light;
+                for (float x = -3.6f; x < 3.7f; x += 0.45f)
+                    for (float y = -3.6f; y < 3.7f; y += 0.45f)
+                        light.push_back(stage.at(view, on_slab(x, y)));
+                return light;
+            };
+            const std::vector<int> open = light_on_it(without_shadows(scene)), seen = light_on_it(scene);
+            int most = 0;
+            for (std::size_t i = 0; i < open.size(); ++i)
+                most = std::max(most, std::abs(open[i] - seen[i]));
+            CHECK(most <= 3);
+        }
+}
+
+TEST_CASE("whatever the length of the pieces, no part of the map darkens the ground of the part beside it") {
+    constexpr int pixels = 128;
+    Stage stage;
+    for (int step = 0; step <= 12; ++step)
+        for (const float aside : {0.f, 0.007f}) {
+            const float half = 0.46f + 0.01f * static_cast<float>(step);
+            CAPTURE(half);
+            CAPTURE(aside);
+            const auto rod = block({-half, -0.025f, 0}, {half, 0.025f, 0.02f});
+            LitScene scene =
+                boards_at({{aside, 0, 1}, {5, 0, 1}, {10 + aside, 0, 1}, {15, 0, 1}}, rod, {0, 0, 1});
+            scene.shadows.moving_pixels = pixels;
+            for (const float x : {aside, 5.f}) {
+                const EyeView view = eye_at({x, -1.6f, 1.2f}, {x, 0, 0});
+                const auto light_beside = [&](const LitScene &shown) {
+                    stage.picture(shown, view);
+                    std::vector<int> light;
+                    for (const float end : {-1.f, 1.f})
+                        for (float beyond = 0.07f; beyond < 0.4f; beyond += 0.015f)
+                            light.push_back(stage.at(view, {x + end * (half + beyond), 0, 0}));
+                    return light;
+                };
+                const std::vector<int> open = light_beside(without_shadows(scene)),
+                                       seen = light_beside(scene);
+                int most = 0;
+                for (std::size_t i = 0; i < open.size(); ++i)
+                    most = std::max(most, open[i] - seen[i]);
+                CHECK(most <= 3);
+            }
+        }
+}
+
+TEST_CASE("see-through pieces that move leave the shadows of the others as sharp as they were") {
+    Stage stage;
+    const EyeView view = eye_at({1, -3, 2}, {1, 0, 0});
+    LitScene scene = boards_at({{0, 0, 0.3f}, {2, 0, 0.3f}}, low_board(), {1, 0.3f, 1});
+    const Picture alone = stage.picture(scene, view);
+    REQUIRE(alone != stage.picture(without_shadows(scene), view));
+    for (int i = 0; i < 12; ++i)
+        scene.moving.push_back(
+            {low_board(), {{0.5f, 0.5f, 0.5f, 0.5f}}, {{15 * static_cast<float>(i - 6), -40, 0.3f}, {}}});
+    CHECK(stage.picture(scene, view) == alone);
+}
+
+TEST_CASE("a rider who hovers where groups part changes a shadow at most once, also after another scene") {
+    constexpr int others = 7;
+    MapStage stage;
+    const LitScene first = boards_at(in_rows(9, 20), low_board(), {-1, 0.5f, 1});
+    const auto bluntest = [&](float distance) {
+        const LitScene scene = EdgeStage::ride(distance, others);
+        stage.frame([&] {
+            stage.runtime.draw(first, stage.eye(stage.view));
+            stage.runtime.draw(scene, stage.eye(stage.view));
+        });
+        int fewest = scene.shadows.moving_pixels;
+        for (const Patch &patch : casters_in_the_map(scene.shadows.moving_pixels))
+            fewest = std::min(fewest, patch.right - patch.left);
+        return fewest;
+    };
+    const int together = bluntest(1.2f), apart = bluntest(9);
+    REQUIRE(together < apart);
+    for (const bool comes : {true, false})
+        for (float middle = 0.9f; middle < 2.2f; middle += 0.2f) {
+            CAPTURE(comes);
+            CAPTURE(middle);
+            bluntest(comes ? 9 : 1.2f);
+            int before = comes ? apart : together;
+            int changes = 0;
+            for (int frame = 0; frame < 8; ++frame) {
+                const int now = bluntest(middle + (frame % 2 ? 0.08f : -0.08f));
+                changes += now != before;
+                before = now;
+            }
+            CHECK(changes <= 1);
+        }
+}
+
+TEST_CASE("two players who watch the same sixteen riders each see the shadow of the board near them") {
+    constexpr float up = 0.15f;
+    Stage stage;
+    std::vector<Vec3> places;
+    for (int i = 0; i < 16; ++i)
+        places.emplace_back(14 * static_cast<float>(i % 4), 14 * static_cast<float>(i / 4), up);
+    const LitScene scene = boards_at(places, low_board(), {0, 1, 1});
+    const auto under = [&](std::size_t rider) { return places[rider] + Vec3{0, -up - 0.01f, -up}; };
+    const auto watching = [&](std::size_t rider) {
+        return eye_at(under(rider) + Vec3{0, -2, 0.5f}, under(rider));
+    };
+    for (const auto &[first, last] : {std::pair<std::size_t, std::size_t>{0, 15}, {15, 0}, {5, 10}}) {
+        CAPTURE(last);
+        const EyeView view = watching(last);
+        LitScene sunless = scene;
+        sunless.light.sun_strength = 0;
+        stage.picture(sunless, view);
+        const int full = stage.at(view, under(last));
+        stage.picture(without_shadows(scene), view);
+        const int sunny = stage.at(view, under(last));
+        REQUIRE(sunny - full > shaded);
+        for (int frame = 0; frame < 3; ++frame) {
+            stage.frame([&] {
+                stage.runtime.draw(scene, stage.eye(watching(first)));
+                stage.runtime.draw(scene, stage.eye(view));
+            });
+            CHECK(10 * (sunny - stage.at(view, under(last))) >= 9 * (sunny - full));
+        }
+    }
+}
+
+TEST_CASE(
+    "while pieces ride through a park no shadow is lost or doubled, whatever the frames before showed") {
+    constexpr int frames = 24, riders = 12;
+    const std::array shapes{low_board(), block({-0.5f, -0.4f, 0}, {0.5f, 0.4f, 0.9f}),
+                            block({0.6f, -0.2f, 0}, {1.8f, 0.2f, 0.5f}),
+                            block({-1.5f, -1, 0}, {1.5f, 1, 0.3f})};
+    const EyeView view = eye_at({0, -13, 17}, {0, -1, 0});
+    const auto park = [&](int frame) {
+        LitScene scene = plain_day({0.7f, 0.4f, 1});
+        scene.fixed = {
+            ground(), {block({-1, -1, 0}, {1, 1, 3}), {grey}}, {block({5, -6, 0}, {9, -3, 0.8f}), {grey}}};
+        scene.shadows = {4096, 2048};
+        for (int i = 0; i < riders; ++i) {
+            const auto number = static_cast<float>(i);
+            const float along = 0.17f * static_cast<float>(frame) * (1 + 0.2f * number) + 1.9f * number;
+            scene.moving.push_back(
+                {shapes[static_cast<std::size_t>(i) % shapes.size()],
+                 {grey},
+                 {{9 * std::sin(along), 6 * std::cos(1.3f * along + number), 1 + std::sin(along * 2)},
+                  rotation_about({0, 0, 1}, along)}});
+        }
+        return scene;
+    };
+    Stage stage;
+    std::vector<Picture> open, still;
+    for (int frame = 0; frame < frames; ++frame) {
+        LitScene scene = park(frame);
+        open.push_back(stage.picture(without_shadows(scene), view));
+        scene.fixed.insert(scene.fixed.end(), scene.moving.begin(), scene.moving.end());
+        scene.moving.clear();
+        still.push_back(stage.picture(scene, view));
+    }
+    for (int frame = 0; frame < frames; ++frame) {
+        CAPTURE(frame);
+        const auto shown = static_cast<std::size_t>(frame);
+        const auto [dark, wrong] = wrong_shadows(stage.picture(park(frame), view), open[shown], still[shown]);
+        CHECK(dark > 50);
+        CHECK(wrong == 0);
     }
 }
