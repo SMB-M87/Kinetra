@@ -1318,6 +1318,35 @@ TEST_CASE("a newcomer that could not speak while the program stood still is not 
     CHECK(rig.broker.identifiers() == Names{"fresh"});
 }
 
+TEST_CASE("clients that say nothing are dropped in time while others keep the broker busy") {
+    Rig rig;
+    for (int i = 0; i < 8; ++i)
+        rig.listener("listener-" + std::to_string(i), "a");
+    std::array<Guest *, 2> senders{&rig.guest("sender-0"), &rig.guest("sender-1")};
+    rig.guest(Connect{.client_id = "silent", .keep_alive_seconds = 2});
+    for (std::size_t i = 0; i < Broker::max_greeting; ++i)
+        rig.visitor();
+    const auto message = encode(plain("a", ""));
+    Bytes flood;
+    for (int i = 0; i < 10'000; ++i)
+        flood.insert(flood.end(), message.begin(), message.end());
+    std::array<std::size_t, senders.size()> sent{};
+    const auto busy_for = [&](std::chrono::milliseconds time) {
+        for (const auto end = rig.now + time; rig.now < end; rig.now += 200ms) {
+            for (std::size_t i = 0; i < senders.size(); ++i)
+                for (std::size_t bytes = 1; bytes > 0; sent.at(i) += bytes)
+                    bytes = senders.at(i)->offer(std::span(flood).subspan(sent.at(i) % flood.size()));
+            rig.poll();
+        }
+    };
+    busy_for(2800ms);
+    CHECK(rig.broker.connected() == 11);
+    CHECK(rig.broker.dropped() == 0);
+    busy_for(4s);
+    CHECK(rig.broker.connected() == 10);
+    CHECK(rig.broker.dropped() == 1 + Broker::max_greeting);
+}
+
 TEST_CASE("only this computer's own address reaches the broker") {
     Rig rig;
     const auto other = tcp::Socket::connect(*tcp::ipv4_address("127.0.0.2"), rig.broker.port());

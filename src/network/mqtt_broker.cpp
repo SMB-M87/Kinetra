@@ -463,6 +463,8 @@ void Broker::State::check_time(Session &session) {
     if (session.phase == Phase::closed)
         return;
     const auto reason = overdue_reason(session);
+    if (reason.empty() && !session.nothing_waits)
+        return;
     const bool seen_before = std::exchange(session.overdue, !reason.empty());
     if (reason.empty() || !seen_before)
         return;
