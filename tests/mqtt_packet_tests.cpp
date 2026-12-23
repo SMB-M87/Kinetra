@@ -246,7 +246,7 @@ TEST_CASE("the remaining length takes one to four bytes") {
 
 TEST_CASE("every cut-off packet is incomplete and names the bytes to wait for") {
     CHECK(decode({}, no_limit).status == DecodeStatus::incomplete);
-    CHECK(decode({}, no_limit).bytes == 2);
+    CHECK(decode({}, no_limit).bytes == 1);
     for (const auto &example : examples()) {
         CAPTURE(example.name);
         const auto whole = bytes_of(example.hex);
@@ -727,11 +727,12 @@ TEST_CASE("damage wins over QoS 2 in a will and in a subscribe acknowledgement")
     }
 }
 
-TEST_CASE("damage wins over QoS 2 in a publish and its acknowledgements") {
+TEST_CASE("a QoS 2 publish and its acknowledgements are refused by their first byte, whatever follows") {
     for (const std::string_view hex : {"34 05 00 01 2b 00 01", "34 05 00 01 61 00 00", "34 03 00 01 61",
                                        "50 03 00 01 00", "50 02 00 00", "62 00", "70 01 01"}) {
         CAPTURE(hex);
-        CHECK(status_of(hex) == DecodeStatus::malformed);
+        CHECK(status_of(hex) == DecodeStatus::unsupported);
+        CHECK(status_of(hex.substr(0, 2)) == DecodeStatus::unsupported);
     }
 }
 
