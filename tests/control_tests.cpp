@@ -540,6 +540,31 @@ TEST_CASE("a query hands over every word after its name and its data reads back 
     CHECK(read.size() == 4);
 }
 
+TEST_CASE("a direct query gets the same words, answers what execute would write, and is never recorded") {
+    Run run;
+    std::vector<std::string> given, executed;
+    auto target = run.target();
+    target.executed = [&executed](std::string_view line) { executed.emplace_back(line); };
+    target.commands.push_back(
+        {.name = "observe",
+         .query = [&given](std::span<const std::string_view> words) -> kinetra::ControlValue {
+             given.assign(words.begin(), words.end());
+             if (words.size() > 3)
+                 throw std::out_of_range("usage: observe [<a> <b> <c>]");
+             return kinetra::ControlObject{{"count", words.size()},
+                                           {"share", 0.1},
+                                           {"rows", kinetra::ControlArray{-2, "caf\xC3\xA9", nullptr}}};
+         }});
+    kinetra::ControlInterpreter control(std::move(target));
+    const auto data = control.query("  observe  near\tfar 3 ");
+    CHECK(given == std::vector<std::string>{"near", "far", "3"});
+    CHECK(data.at("count").integer() == 3);
+    CHECK(data == kinetra::parse_json(answer(control, "observe near far 3")).at("data"));
+    CHECK_THROWS_WITH_AS(control.query("observe 1 2 3 4"), "usage: observe [<a> <b> <c>]", std::out_of_range);
+    CHECK(control.query("observe").at("count").integer() == 0);
+    CHECK(executed.empty());
+}
+
 TEST_CASE("an outcome answer reads back with its reason and its numbers in the order given") {
     Run run;
     kinetra::ControlOutcome now{.ended = true,
@@ -688,6 +713,9 @@ TEST_CASE("the interpreter knows every key by name") {
     CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::b)] == "b");
     CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::u)] == "u");
     CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::f9)] == "f9");
+    CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::z)] == "z");
+    CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::y)] == "y");
+    CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::del)] == "del");
 }
 
 TEST_CASE("a new key keeps the indices of the keys before it") {
@@ -696,7 +724,10 @@ TEST_CASE("a new key keeps the indices of the keys before it") {
     CHECK(static_cast<std::size_t>(kinetra::Key::b) == 39);
     CHECK(static_cast<std::size_t>(kinetra::Key::u) == 40);
     CHECK(static_cast<std::size_t>(kinetra::Key::f9) == 41);
-    CHECK(static_cast<std::size_t>(kinetra::Key::count) == 42);
+    CHECK(static_cast<std::size_t>(kinetra::Key::z) == 42);
+    CHECK(static_cast<std::size_t>(kinetra::Key::y) == 43);
+    CHECK(static_cast<std::size_t>(kinetra::Key::del) == 44);
+    CHECK(static_cast<std::size_t>(kinetra::Key::count) == 45);
 }
 
 #if !defined(__EMSCRIPTEN__)
@@ -969,7 +1000,10 @@ TEST_CASE("input names each key as the Key enumeration does") {
                                                              {"pad_right", Key::pad_right},
                                                              {"b", Key::b},
                                                              {"u", Key::u},
-                                                             {"f9", Key::f9}};
+                                                             {"f9", Key::f9},
+                                                             {"z", Key::z},
+                                                             {"y", Key::y},
+                                                             {"del", Key::del}};
     REQUIRE(keys.size() == static_cast<std::size_t>(Key::count));
     Run run;
     kinetra::ControlInterpreter control(run.target());
@@ -1025,6 +1059,37 @@ TEST_CASE("input u holds the letter U alone, beside B, and the capital U is no k
     frame = run.input.next_frame();
     CHECK_FALSE(frame.hit(Key::u));
     CHECK_FALSE(frame.down(Key::b));
+}
+
+TEST_CASE("input holds control while Z and Y are tapped, and del is the only name of the Delete key") {
+    using kinetra::Key;
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    const auto pressed = [&run] {
+        const auto frame = run.input.next_frame();
+        std::vector<Key> keys;
+        for (std::size_t k = 0; k < static_cast<std::size_t>(Key::count); ++k)
+            if (frame.hit(static_cast<Key>(k)))
+                keys.push_back(static_cast<Key>(k));
+        CHECK_FALSE(frame.other_pressed);
+        return std::pair{keys, frame.down(Key::control)};
+    };
+    answer(control, "input press control");
+    CHECK((pressed() == std::pair{std::vector{Key::control}, true}));
+    CHECK(answer(control, "input tap z") == R"({"ok":true,"tick":0,"command":"input","event":"tap z"})");
+    CHECK((pressed() == std::pair{std::vector{Key::z}, true}));
+    answer(control, "input tap y");
+    CHECK((pressed() == std::pair{std::vector{Key::y}, true}));
+    answer(control, "input release control");
+    answer(control, "input tap del");
+    CHECK((pressed() == std::pair{std::vector{Key::del}, false}));
+    for (const std::string name : {"delete", "Del", "Z", "Y"}) {
+        CAPTURE(name);
+        const std::string refused = answer(control, "input tap " + name);
+        CHECK(refused.find(R"("ok":false)") != std::string::npos);
+        CHECK(refused.find("no key " + name) != std::string::npos);
+        CHECK((pressed() == std::pair{std::vector<Key>{}, false}));
+    }
 }
 
 #if !defined(__EMSCRIPTEN__)

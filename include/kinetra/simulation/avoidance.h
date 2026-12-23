@@ -5,6 +5,7 @@
 #include <kinetra/simulation/math.h>
 #include <optional>
 #include <span>
+#include <vector>
 
 namespace kinetra {
 
@@ -58,6 +59,7 @@ struct AvoidanceResult {
     float violation{};
     std::size_t unguarded{};
     std::optional<std::uint64_t> binding{};
+    std::vector<std::uint64_t> bound_by{};
 };
 
 AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred_velocity,

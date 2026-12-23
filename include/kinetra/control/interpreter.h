@@ -143,6 +143,19 @@ class ControlInterpreter {
         return own && own->query;
     }
 
+    ControlValue query(std::string_view line) const {
+        line = trim(line);
+        if (holds_control_character(line))
+            throw std::invalid_argument("a command holds no control characters but tabs");
+        const auto words = split(line);
+        const auto *own = words.empty() ? nullptr : application_command(words.front());
+        if (!own || !own->query)
+            throw std::invalid_argument("not a query of the application: " + std::string(line));
+        if (waiting_)
+            throw std::runtime_error("a step or run-to is still running");
+        return own->query(std::span(words).subspan(1));
+    }
+
     bool waiting() const { return waiting_; }
 
     void submit(std::string line) { queue_.push_back(std::move(line)); }
@@ -174,7 +187,7 @@ class ControlInterpreter {
         "right",    "space",    "r",         "g",   "tab",     "f",         "p",         "t",     "c",
         "escape",   "h",        "enter",     "m",   "shift",   "v",         "backquote", "one",   "two",
         "three",    "four",     "five",      "six", "control", "backspace", "pad_a",     "pad_b", "pad_up",
-        "pad_down", "pad_left", "pad_right", "b",   "u",       "f9"};
+        "pad_down", "pad_left", "pad_right", "b",   "u",       "f9",        "z",         "y",     "del"};
 
   private:
     using Words = std::vector<std::string_view>;

@@ -325,6 +325,28 @@ void Renderer::ellipse_outline(Vec2 center, Vec2 radii, float angle, float width
     }
 }
 
+void Renderer::ring(Vec2 center, float radius, float width, std::span<const Vec2> directions, Color color) {
+    const float half_pixel = 0.5f / (camera().pixels_per_unit * drawable_scale_);
+    const float half_width = std::max(width / 2, half_pixel);
+    const float inner = std::max(0.f, radius - half_width), outer = radius + half_width;
+    struct Rim {
+        float radius;
+        Color color;
+    };
+    const std::array<Rim, 4> rims{
+        Rim{std::max(0.f, inner - half_pixel), faded(color, std::max(0.f, 1 - inner / half_pixel))},
+        Rim{std::min(inner + half_pixel, outer - half_pixel), color}, Rim{outer - half_pixel, color},
+        Rim{outer + half_pixel, faded(color, 0)}};
+    for (std::size_t i = 1; i < directions.size(); ++i)
+        for (std::size_t band = 1; band < rims.size(); ++band) {
+            const Rim &near = rims[band - 1], &far = rims[band];
+            const Vec2 a = center + directions[i - 1] * near.radius, b = center + directions[i] * near.radius;
+            const Vec2 c = center + directions[i - 1] * far.radius, d = center + directions[i] * far.radius;
+            triangle(a, c, d, near.color, far.color, far.color);
+            triangle(a, d, b, near.color, far.color, near.color);
+        }
+}
+
 void Renderer::polygon(std::span<const Vec2> vertices, Color color) {
     if (vertices.size() < 3)
         throw std::invalid_argument("Polygon drawing requires at least three vertices");
