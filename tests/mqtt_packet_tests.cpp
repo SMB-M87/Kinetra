@@ -311,6 +311,25 @@ TEST_CASE("QoS 2 is refused as unsupported and QoS 3 as malformed") {
     CHECK(status_of("82 0a 00 01 00 01 61 02 00 01 62 04") == DecodeStatus::malformed);
 }
 
+TEST_CASE("a wrong QoS byte is refused with the cause that byte has") {
+    struct Wrong {
+        std::string_view hex;
+        std::string_view reason;
+    };
+    constexpr std::string_view no_code = "a SUBACK code is not a QoS and not 0x80, the code for a refusal";
+    constexpr std::string_view reserved = "reserved bits are set beside the QoS that a subscribe asks for";
+    constexpr std::string_view no_qos = "QoS 3 does not exist";
+    for (const auto &wrong :
+         {Wrong{"90 03 00 01 81", no_code}, Wrong{"90 03 00 01 04", no_code}, Wrong{"90 03 00 01 03", no_qos},
+          Wrong{"82 06 00 01 00 01 61 04", reserved}, Wrong{"82 06 00 01 00 01 61 81", reserved},
+          Wrong{"82 06 00 01 00 01 61 03", no_qos}}) {
+        CAPTURE(wrong.hex);
+        const auto result = decode(bytes_of(wrong.hex), 100);
+        CHECK(result.status == DecodeStatus::malformed);
+        CHECK(result.reason == wrong.reason);
+    }
+}
+
 TEST_CASE("a subscribe that asks for QoS 2 is read as asking for QoS 1") {
     const auto decoded = decode(bytes_of("82 0a 00 01 00 01 61 02 00 01 62 00"), 100);
     REQUIRE(decoded.status == DecodeStatus::complete);
