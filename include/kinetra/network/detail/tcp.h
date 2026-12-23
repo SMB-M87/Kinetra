@@ -45,7 +45,8 @@ class Socket {
     std::uint16_t port() const;
 
     Attempt attempt() const;
-    void finish_writing() const;
+    bool finish_writing() const;
+    bool unbroken() const;
 
     Socket accept() const;
     Transfer read(std::span<char> bytes) const;
