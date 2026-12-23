@@ -802,6 +802,107 @@ TEST_CASE("what a client sent before it left counts, also when its successor is 
         }
 }
 
+TEST_CASE("of two waiting connects with one identifier the one that came first is heard first") {
+    for (const bool second_has_the_turn : {false, true}) {
+        CAPTURE(second_has_the_turn);
+        Rig rig;
+        auto &watcher = rig.listener("watcher");
+        auto &first = rig.visitor();
+        auto &second = rig.visitor();
+        rig.settle(watcher);
+        const auto last = plain("last", std::string(50'000, 'x'));
+        auto bytes = encode(with_will("mover", true));
+        for (const Packet &packet : {Packet{last}, Packet{Disconnect{}}}) {
+            const auto more = encode(packet);
+            bytes.insert(bytes.end(), more.begin(), more.end());
+        }
+        const std::size_t early = second_has_the_turn ? 1 : 0;
+        if (early > 0)
+            first.write(std::span(bytes).first(early));
+        rig.poll();
+        first.write(std::span(bytes).subspan(early));
+        first.socket.close();
+        second.send(Connect{.client_id = "mover"});
+        rig.until("the answer to the second", [&] { return !second.packets.empty(); });
+        rig.settle(watcher);
+        rig.settle(second);
+        CHECK(watcher.messages() == std::vector{last});
+        CHECK(rig.broker.identifiers() == Names{"watcher", "mover"});
+        CHECK(rig.broker.dropped() == 0);
+    }
+}
+
+TEST_CASE("a client that is still there is taken over without a wait") {
+    Rig rig;
+    auto &first = rig.guest("mover");
+    auto &second = rig.visitor();
+    rig.settle(first);
+    first.send(PingReq{});
+    second.send(Connect{.client_id = "mover"});
+    rig.until("the answer to the successor", [&] { return !second.packets.empty(); });
+    CHECK(rig.broker.identifiers() == Names{"mover"});
+}
+
+TEST_CASE("a client that does not read is taken over without a wait") {
+    Rig rig;
+    auto &watcher = rig.listener("watcher", "probe");
+    auto &sender = rig.guest("sender");
+    auto &stuck = rig.listener("mover", "bulk");
+    stuck.reads = false;
+    for (std::size_t probes = 0; watcher.messages().size() == probes; ++probes) {
+        sender.send(plain("bulk", std::string(50'000, 'x')));
+        rig.settle(sender);
+        stuck.send(plain("probe", ""));
+        rig.settle(sender);
+        rig.settle(watcher);
+    }
+    REQUIRE(rig.broker.connected() == 3);
+    auto &second = rig.visitor();
+    second.send(Connect{.client_id = "mover"});
+    for (int i = 0; i < 10; ++i)
+        rig.settle(watcher);
+    CHECK(second.all<ConnAck>().size() == 1);
+    CHECK(rig.broker.identifiers() == Names{"watcher", "sender", "mover"});
+}
+
+TEST_CASE("a client that never stops sending holds its successor up only until the timeout") {
+    Rig rig;
+    const auto timeout = BrokerOptions{}.reply_timeout;
+    auto &flooding = rig.guest("mover");
+    const auto packet = encode(plain("a", ""));
+    Bytes flood;
+    for (int i = 0; i < 10'000; ++i)
+        flood.insert(flood.end(), packet.begin(), packet.end());
+    std::size_t sent = 0;
+    const auto pour = [&] {
+        for (std::size_t bytes = 1; bytes > 0 && !flooding.left; sent += bytes)
+            bytes = flooding.offer(std::span(flood).subspan(sent % flood.size()));
+    };
+    auto &successor = rig.visitor();
+    rig.settle(flooding);
+    rig.now += timeout - 1ms;
+    pour();
+    successor.send(Connect{.client_id = "mover"});
+    const auto held_up = [&] {
+        for (int i = 0; i < 20; ++i) {
+            pour();
+            rig.poll();
+        }
+        return successor.packets.empty() && !successor.left;
+    };
+    CHECK(held_up());
+    rig.now += timeout - 1ms;
+    CHECK(held_up());
+    rig.now += 1ms;
+    rig.until("the answer to the successor", [&] {
+        pour();
+        return !successor.packets.empty();
+    });
+    CHECK(successor.packets.front() == Packet{ConnAck{}});
+    CHECK(rig.broker.problem() == "mover: another client took over its identifier");
+    CHECK(rig.broker.identifiers() == Names{"mover"});
+}
+
 TEST_CASE("the will of a client that is taken over goes out before anything its successor says") {
     Rig rig;
     auto &watcher = rig.listener("watcher");

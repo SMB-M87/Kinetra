@@ -111,7 +111,9 @@ struct Broker::State {
         Bytes incoming{}, outgoing{};
         Time since{}, last_received{};
         std::optional<Time> stalled_since{};
+        std::optional<Time> connect_seen{};
         bool nothing_waits{};
+        bool all_taken{};
         bool ended{};
         bool write_broken{};
         bool finished_writing{};
@@ -124,6 +126,7 @@ struct Broker::State {
     bool serve(Session &session);
     void read(Session &session);
     bool take_packets(Session &session);
+    bool must_wait(Session &session, const Connect &connect) const;
     void handle(Session &session, Packet packet);
     void greet(Session &session, Connect &connect);
     void refuse(Session &session, ConnectCode code, std::string_view reason);
@@ -153,7 +156,11 @@ struct Broker::State {
         return topic_matches(filter, topic);
     }
     bool busy(const Session &session) const {
-        return session.outgoing.size() > options.max_backlog_bytes / 2;
+        const auto largest_answer = options.max_retained_bytes + options.max_packet_bytes;
+        return session.outgoing.size() > options.max_backlog_bytes - largest_answer;
+    }
+    bool heard_out(const Session &session) const {
+        return busy(session) || (session.nothing_waits && session.all_taken);
     }
 
     BrokerOptions options;
@@ -201,13 +208,14 @@ bool Broker::State::serve(Session &session) {
     if (session.phase == Phase::closed || busy(session))
         return false;
     const auto before = work;
+    const bool waited = !session.nothing_waits;
     read(session);
-    const bool all_taken = take_packets(session);
+    session.all_taken = take_packets(session);
     const bool nothing_comes = session.ended || (session.write_broken && session.nothing_waits);
-    if (nothing_comes && all_taken && session.phase != Phase::closed)
+    if (nothing_comes && session.all_taken && session.phase != Phase::closed)
         lose(session, "the connection was lost");
     deliver_wills();
-    return work > before;
+    return work > before || (waited && session.nothing_waits);
 }
 
 void Broker::State::read(Session &session) {
@@ -241,6 +249,9 @@ bool Broker::State::take_packets(Session &session) {
         if (result.status == DecodeStatus::incomplete) {
             all_taken = true;
         } else if (result.status == DecodeStatus::complete) {
+            const auto *connect = std::get_if<Connect>(&*result.packet);
+            if (connect && session.phase == Phase::greeting && must_wait(session, *connect))
+                break;
             used += result.bytes;
             work += packet_work;
             handle(session, std::move(*result.packet));
@@ -255,6 +266,25 @@ bool Broker::State::take_packets(Session &session) {
     session.incoming.erase(session.incoming.begin(),
                            session.incoming.begin() + static_cast<std::ptrdiff_t>(used));
     return all_taken;
+}
+
+bool Broker::State::must_wait(Session &session, const Connect &connect) const {
+    if (!session.connect_seen)
+        session.connect_seen = *now;
+    if (*now - *session.connect_seen >= options.reply_timeout)
+        return false;
+    const auto *earlier = connect.client_id.empty() ? nullptr : find(connect.client_id);
+    const bool full = !earlier && count(Phase::connected) >= options.max_clients;
+    bool came_before = true;
+    for (const auto &other : sessions) {
+        if (other.get() == &session)
+            came_before = false;
+        else if (((other->phase == Phase::connected && (full || other.get() == earlier)) ||
+                  (other->phase == Phase::greeting && came_before)) &&
+                 !heard_out(*other))
+            return true;
+    }
+    return false;
 }
 
 void Broker::State::handle(Session &session, Packet packet) {
@@ -328,7 +358,8 @@ void Broker::State::subscribe(Session &session, const Subscribe &asked) {
         }
         if (!known)
             session.filters.push_back(filter);
-        granted.push_back(filter);
+        if (std::ranges::find(granted, filter) == granted.end())
+            granted.push_back(filter);
         answer.granted.emplace_back(Qos::at_most_once);
     }
     queue(session, encode(answer));
@@ -387,7 +418,7 @@ void Broker::State::check_time(Session &session) {
         drop(session, "it stopped reading");
     else if (session.phase == Phase::refused && *now - session.since >= options.reply_timeout)
         close(session);
-    else if (session.phase == Phase::greeting && session.nothing_waits &&
+    else if (session.phase == Phase::greeting && session.nothing_waits && !session.connect_seen &&
              *now - session.since >= options.reply_timeout)
         drop(session, "it did not send a connect in time");
     else if (session.phase == Phase::connected && session.nothing_waits &&
