@@ -67,7 +67,7 @@ void SceneTarget::open(const WindowPart &part, float scale, int samples) {
     glBindFramebuffer(GL_FRAMEBUFFER, drawn_);
     if (scale_ < 1) {
         const auto cut_off = [&](int corner) {
-            return static_cast<int>(std::floor(static_cast<float>(std::min(corner, 0)) * scale_));
+            return static_cast<int>(std::ceil(static_cast<float>(std::min(corner, 0)) * scale_));
         };
         part_ = part;
         drawn_part_ = {cut_off(part.x), cut_off(part.y), scaled(part.width), scaled(part.height)};
