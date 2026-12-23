@@ -124,7 +124,7 @@ bool enters(Point a, Point b, Point low, Point high) {
     return (a.x == b.x && a.y == b.y) || (left && right);
 }
 bool enters(const WeightedGrid &grid, int cell, Vec2 start, Vec2 end, double margin = 0) {
-    const double column = cell % grid.width(), row = cell / grid.width();
+    const int column = cell % grid.width(), row = cell / grid.width();
     const double width = grid.cell_size().x, height = grid.cell_size().y;
     return enters({start.x, start.y}, {end.x, end.y}, {column * width - margin, row * height - margin},
                   {(column + 1) * width + margin, (row + 1) * height + margin});
@@ -297,8 +297,8 @@ TEST_CASE("a segment crosses exactly the cells whose inside it enters, and the t
     for (const WeightedGrid &grid :
          {WeightedGrid({35, 30}, {5, 5}), WeightedGrid({24, 14}, {3, 2}), WeightedGrid({4, 40}, {4, 8})}) {
         const auto place = [&](float extent) {
-            const int halves = int(2 * extent);
-            return float(int(random() % unsigned(2 * halves)) - halves / 2) / 2;
+            const int halves = int(2 * extent), before = halves / 2;
+            return float(int(random() % unsigned(2 * halves)) - before) / 2;
         };
         const Vec2 size{float(grid.width()) * grid.cell_size().x, float(grid.height()) * grid.cell_size().y};
         for (int i = 0; i < 30000; ++i) {
