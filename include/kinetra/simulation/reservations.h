@@ -13,7 +13,7 @@
 
 namespace kinetra {
 namespace detail {
-struct GrownShapes;
+struct QueryMemory;
 class SafeIntervalSearch;
 }
 
@@ -101,13 +101,20 @@ class ReservationTable {
         PlanningShape shape;
         std::size_t users{};
     };
-    std::vector<TimeInterval> safe_intervals(const ConvexShape &shape, float margin, Vec2 position,
-                                             const ReservationFilter &filter,
-                                             detail::GrownShapes &grown) const;
-    std::vector<TimeInterval> blocked_departures(const ConvexShape &shape, float margin, Vec2 from, Vec2 to,
-                                                 double duration, double earliest,
-                                                 const ReservationFilter &filter,
-                                                 detail::GrownShapes &grown) const;
+    struct Move {
+        const ConvexShape &shape;
+        float margin;
+        Vec2 from, to;
+        double duration;
+    };
+    void append_safe_intervals(const ConvexShape &shape, float margin, Vec2 position,
+                               const ReservationFilter &filter, detail::QueryMemory &memory,
+                               std::vector<TimeInterval> &safe) const;
+    void find_blocked(const Move &move, const ReservationFilter &filter, detail::QueryMemory &memory) const;
+    double first_departure(const Move &move, double departure, double last, const ReservationFilter &filter,
+                           detail::QueryMemory &memory) const;
+    std::optional<TimeInterval> blocked_by(std::size_t index, const Move &move,
+                                           detail::QueryMemory &memory) const;
     void candidates(const ConvexShape &shape, float margin, Vec2 from, Vec2 to,
                     const ReservationFilter &filter, std::vector<std::size_t> &result) const;
     std::size_t share(const PlanningShape &shape);

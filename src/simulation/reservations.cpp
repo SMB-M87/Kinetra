@@ -9,7 +9,6 @@
 #include <queue>
 #include <stdexcept>
 #include <tuple>
-#include <unordered_map>
 #include <utility>
 
 namespace kinetra {
@@ -34,8 +33,10 @@ struct GrownShape {
     double radius{};
 };
 
-struct GrownShapes {
-    std::unordered_map<std::size_t, GrownShape> of_reserved;
+struct QueryMemory {
+    std::vector<GrownShape> grown;
+    std::vector<std::size_t> near;
+    std::vector<TimeInterval> blocked;
 };
 }
 
@@ -229,10 +230,12 @@ std::optional<TimeInterval> blocked_interval(const GrownShape &grown, Point from
             delay.add(at + rate * inside.high);
         }
     };
-    add_edge(line_inside(grown, base, velocity, duration), 0, -1);
+    if (duration > 0) {
+        add_edge(line_inside(grown, base, velocity, duration), 0, -1);
+        add_edge(line_inside(grown, base + velocity * duration, back, span), -duration, 1);
+    }
     add_edge(line_inside(grown, base + back * span, velocity, duration), span, -1);
     add_edge(line_inside(grown, base, back, span), 0, 1);
-    add_edge(line_inside(grown, base + velocity * duration, back, span), -duration, 1);
     if (const double turn = cross(velocity, other.velocity); turn != 0) {
         const Point relative = velocity - other.velocity;
         const Point outward = Point{relative.y, -relative.x} * (1 / relative.length());
@@ -252,18 +255,18 @@ std::optional<TimeInterval> blocked_interval(const GrownShape &grown, Point from
     return TimeInterval{other.start + delay.low - pad, other.start + delay.high + pad};
 }
 
-std::vector<TimeInterval> merged(std::vector<TimeInterval> intervals) {
+void merge(std::vector<TimeInterval> &intervals) {
     std::sort(intervals.begin(), intervals.end(), [](const TimeInterval &x, const TimeInterval &y) {
         return std::tie(x.begin, x.end) < std::tie(y.begin, y.end);
     });
-    std::vector<TimeInterval> result;
-    for (const TimeInterval &interval : intervals) {
-        if (!result.empty() && interval.begin <= result.back().end)
-            result.back().end = std::max(result.back().end, interval.end);
+    std::size_t kept = 0;
+    for (const TimeInterval interval : intervals) {
+        if (kept > 0 && interval.begin <= intervals[kept - 1].end)
+            intervals[kept - 1].end = std::max(intervals[kept - 1].end, interval.end);
         else
-            result.push_back(interval);
+            intervals[kept++] = interval;
     }
-    return result;
+    intervals.resize(kept);
 }
 }
 
@@ -498,79 +501,110 @@ std::vector<ReservationConflict> ReservationTable::conflicts() const {
     return result;
 }
 
+std::optional<TimeInterval> ReservationTable::blocked_by(std::size_t index, const Move &move,
+                                                         detail::QueryMemory &memory) const {
+    const std::size_t shape = entries_[index].shape;
+    if (memory.grown.size() < shapes_.size())
+        memory.grown.resize(shapes_.size());
+    GrownShape &grown = memory.grown[shape];
+    if (grown.corners.empty()) {
+        const PlanningShape &other = shapes_[shape].shape;
+        grown = grown_shape(move.shape, other.shape,
+                            double(settings_.clearance) + move.margin + other.margin +
+                                settings_.geometry.touching_distance);
+    }
+    const Point start = point(move.from);
+    const Point velocity =
+        move.from == move.to ? Point{0, 0} : (point(move.to) - start) * (1 / move.duration);
+    return blocked_interval(grown, start, velocity, move.duration, motion_of(reservations_[index].segment),
+                            settings_.time_tolerance);
+}
+
+void ReservationTable::find_blocked(const Move &move, const ReservationFilter &filter,
+                                    detail::QueryMemory &memory) const {
+    candidates(move.shape, move.margin, move.from, move.to, filter, memory.near);
+    memory.blocked.clear();
+    for (const std::size_t i : memory.near)
+        if (const auto interval = blocked_by(i, move, memory))
+            memory.blocked.push_back(*interval);
+    merge(memory.blocked);
+}
+
+double ReservationTable::first_departure(const Move &move, double departure, double last,
+                                         const ReservationFilter &filter, detail::QueryMemory &memory) const {
+    candidates(move.shape, move.margin, move.from, move.to, filter, memory.near);
+    memory.blocked.clear();
+    for (bool moved = true; moved && departure <= last;) {
+        moved = false;
+        const double slack = settings_.time_tolerance + 1e-9 * (1 + std::abs(departure) + move.duration);
+        std::erase_if(memory.near, [&](std::size_t i) {
+            const TrajectorySegment &segment = reservations_[i].segment;
+            if (departure < segment.start - move.duration - slack || segment.end + slack < departure)
+                return false;
+            if (const auto interval = blocked_by(i, move, memory))
+                memory.blocked.push_back(*interval);
+            return true;
+        });
+        merge(memory.blocked);
+        for (const TimeInterval &blocked : memory.blocked)
+            if (blocked.begin < departure && departure < blocked.end) {
+                departure = blocked.end;
+                moved = true;
+            }
+    }
+    return departure;
+}
+
 std::vector<TimeInterval> ReservationTable::blocked_departures(const PlanningShape &shape, Vec2 from, Vec2 to,
                                                                double duration,
                                                                const ReservationFilter &filter) const {
     validate(shape);
-    detail::GrownShapes grown;
-    return blocked_departures(shape.shape, shape.margin, from, to, duration, -infinity, filter, grown);
-}
-
-std::vector<TimeInterval> ReservationTable::blocked_departures(const ConvexShape &shape, float margin,
-                                                               Vec2 from, Vec2 to, double duration,
-                                                               double earliest,
-                                                               const ReservationFilter &filter,
-                                                               detail::GrownShapes &grown) const {
     if (!finite(from) || !finite(to))
         throw std::invalid_argument("ReservationTable::blocked_departures: points must be finite");
     if (!std::isfinite(duration) || duration < 0 || (duration == 0 && from != to))
         throw std::invalid_argument(
             "ReservationTable::blocked_departures: duration must be finite, nonnegative "
             "and positive for a move");
-    std::vector<std::size_t> near;
-    candidates(shape, margin, from, to, filter, near);
-    const Point start = point(from);
-    const Point velocity = from == to ? Point{0, 0} : (point(to) - start) * (1 / duration);
-    std::vector<TimeInterval> blocked;
-    for (std::size_t i : near) {
-        if (reservations_[i].segment.end + settings_.time_tolerance < earliest)
-            continue;
-        const PlanningShape &other = shapes_[entries_[i].shape].shape;
-        const double gap =
-            double(settings_.clearance) + margin + other.margin + settings_.geometry.touching_distance;
-        const auto [sum, added] = grown.of_reserved.try_emplace(entries_[i].shape);
-        if (added)
-            sum->second = grown_shape(shape, other.shape, gap);
-        if (auto interval = blocked_interval(sum->second, start, velocity, duration,
-                                             motion_of(reservations_[i].segment), settings_.time_tolerance))
-            blocked.push_back(*interval);
-    }
-    return merged(std::move(blocked));
+    detail::QueryMemory memory;
+    find_blocked({shape.shape, shape.margin, from, to, duration}, filter, memory);
+    return std::move(memory.blocked);
 }
 
 std::vector<TimeInterval> ReservationTable::safe_intervals(const PlanningShape &shape, Vec2 position,
                                                            const ReservationFilter &filter) const {
     validate(shape);
-    detail::GrownShapes grown;
-    return safe_intervals(shape.shape, shape.margin, position, filter, grown);
+    if (!finite(position))
+        throw std::invalid_argument("ReservationTable::safe_intervals: position must be finite");
+    detail::QueryMemory memory;
+    std::vector<TimeInterval> safe;
+    append_safe_intervals(shape.shape, shape.margin, position, filter, memory, safe);
+    return safe;
 }
 
-std::vector<TimeInterval> ReservationTable::safe_intervals(const ConvexShape &shape, float margin,
-                                                           Vec2 position, const ReservationFilter &filter,
-                                                           detail::GrownShapes &grown) const {
-    std::vector<TimeInterval> safe;
+void ReservationTable::append_safe_intervals(const ConvexShape &shape, float margin, Vec2 position,
+                                             const ReservationFilter &filter, detail::QueryMemory &memory,
+                                             std::vector<TimeInterval> &safe) const {
+    find_blocked({shape, margin, position, position, 0}, filter, memory);
     double time = -infinity;
-    for (const TimeInterval &blocked :
-         blocked_departures(shape, margin, position, position, 0, -infinity, filter, grown)) {
+    for (const TimeInterval &blocked : memory.blocked) {
         if (blocked.begin > time)
             safe.push_back({time, blocked.begin});
         time = std::max(time, blocked.end);
     }
     if (time < infinity)
         safe.push_back({time, infinity});
-    return safe;
 }
 
 namespace detail {
 class SafeIntervalSearch {
   public:
     SafeIntervalSearch(const Roadmap &roadmap, const ReservationTable &table, const RouteRequest &request)
-        : roadmap_(roadmap), table_(table), request_(request), intervals_(roadmap.node_count()),
-          blocked_(roadmap.node_count()), best_(roadmap.node_count()) {}
+        : roadmap_(roadmap), table_(table), request_(request), places_(roadmap.node_count()) {}
 
     std::optional<PlannedRoute> run();
 
   private:
+    static constexpr std::size_t no_record = std::numeric_limits<std::size_t>::max();
     struct Record {
         std::size_t node, interval;
         double arrival;
@@ -590,28 +624,22 @@ class SafeIntervalSearch {
                    std::tie(o.estimate, o.node, o.interval, o.arrival, o.move);
         }
     };
-    struct Move {
-        std::size_t parent, slot;
+    struct Place {
+        std::size_t first{no_record}, count{};
     };
-    struct BlockedEdge {
-        double from{infinity};
-        std::vector<TimeInterval> departures;
-    };
-    static constexpr std::size_t no_record = std::numeric_limits<std::size_t>::max();
 
-    const std::vector<TimeInterval> &intervals(std::size_t node);
-    const std::vector<TimeInterval> &blocked(std::size_t node, std::size_t slot, double from);
+    std::span<const TimeInterval> intervals(std::size_t node);
     double travel(std::size_t a, std::size_t b) const {
         return (point(roadmap_.position(b)) - point(roadmap_.position(a))).length() / double(request_.speed);
     }
     float margin(std::size_t node) const {
         return request_.node_margins.empty() ? request_.shape.margin : request_.node_margins[node];
     }
-    GrownShapes &grown(float margin) {
-        for (auto &[known, shapes] : grown_)
+    QueryMemory &memory(float margin) {
+        for (auto &[known, memory] : memories_)
             if (known == margin)
-                return shapes;
-        return grown_.emplace_back(margin, GrownShapes{}).second;
+                return memory;
+        return memories_.emplace_back(margin, QueryMemory{}).second;
     }
     Open reached(std::size_t node, std::size_t interval, double departure, double duration, std::size_t move,
                  Known known) const {
@@ -619,71 +647,58 @@ class SafeIntervalSearch {
         return {arrival + travel(node, request_.goal), node, interval, arrival, move, departure, known};
     }
     bool settled(std::size_t node, std::size_t interval, double arrival) const {
-        const std::size_t best = best_[node][interval];
+        const std::size_t best = best_[places_[node].first + interval];
         return best != no_record && records_[best].arrival <= arrival;
     }
     void offer(std::size_t index);
     void enter(const Open &open);
     std::optional<Open> depart(const Open &open);
+    std::size_t settle(const Record &record);
+    std::size_t settle_next();
     PlannedRoute route(std::size_t last) const;
 
     const Roadmap &roadmap_;
     const ReservationTable &table_;
     const RouteRequest &request_;
-    std::vector<std::optional<std::vector<TimeInterval>>> intervals_;
-    std::vector<std::vector<BlockedEdge>> blocked_;
-    std::vector<std::vector<std::size_t>> best_;
+    std::vector<Place> places_;
+    std::vector<TimeInterval> intervals_;
+    std::vector<std::size_t> best_;
     std::vector<Record> records_;
-    std::vector<Move> moves_;
-    std::vector<std::pair<float, GrownShapes>> grown_;
+    std::vector<std::size_t> parents_;
+    std::vector<std::pair<float, QueryMemory>> memories_;
     std::priority_queue<Open, std::vector<Open>, std::greater<>> open_;
 };
 
-const std::vector<TimeInterval> &SafeIntervalSearch::intervals(std::size_t node) {
-    if (!intervals_[node]) {
-        intervals_[node] = table_.safe_intervals(request_.shape.shape, margin(node), roadmap_.position(node),
-                                                 request_.filter, grown(margin(node)));
-        best_[node].assign(intervals_[node]->size(), no_record);
+std::span<const TimeInterval> SafeIntervalSearch::intervals(std::size_t node) {
+    Place &place = places_[node];
+    if (place.first == no_record) {
+        place.first = intervals_.size();
+        table_.append_safe_intervals(request_.shape.shape, margin(node), roadmap_.position(node),
+                                     request_.filter, memory(margin(node)), intervals_);
+        place.count = intervals_.size() - place.first;
+        best_.resize(intervals_.size(), no_record);
     }
-    return *intervals_[node];
-}
-
-const std::vector<TimeInterval> &SafeIntervalSearch::blocked(std::size_t node, std::size_t slot,
-                                                             double from) {
-    auto &edges = blocked_[node];
-    if (edges.empty())
-        edges.resize(roadmap_.neighbors(node).size());
-    BlockedEdge &edge = edges[slot];
-    if (from < edge.from) {
-        const std::size_t next = roadmap_.neighbors(node)[slot];
-        const float smaller = std::min(margin(node), margin(next));
-        edge.departures = table_.blocked_departures(request_.shape.shape, smaller, roadmap_.position(node),
-                                                    roadmap_.position(next), travel(node, next), from,
-                                                    request_.filter, grown(smaller));
-        edge.from = from;
-    }
-    return edge.departures;
+    return std::span(intervals_).subspan(place.first, place.count);
 }
 
 void SafeIntervalSearch::offer(std::size_t index) {
     const Record &record = records_[index];
     const auto neighbors = roadmap_.neighbors(record.node);
-    for (std::size_t slot = 0; slot < neighbors.size(); ++slot) {
-        const std::size_t next = neighbors[slot];
+    for (const std::size_t next : neighbors) {
         const Open open =
-            reached(next, 0, record.arrival, travel(record.node, next), moves_.size(), Known::distance);
-        if (intervals_[next] && intervals_[next]->size() == 1 && settled(next, 0, open.arrival))
+            reached(next, 0, record.arrival, travel(record.node, next), parents_.size(), Known::distance);
+        if (places_[next].first != no_record && places_[next].count == 1 && settled(next, 0, open.arrival))
             continue;
-        moves_.push_back({index, slot});
+        parents_.push_back(index);
         open_.push(open);
     }
 }
 
 void SafeIntervalSearch::enter(const Open &open) {
-    const Record &record = records_[moves_[open.move].parent];
+    const Record &record = records_[parents_[open.move]];
     const double latest = intervals(record.node)[record.interval].end;
     const double duration = travel(record.node, open.node);
-    const auto &places = intervals(open.node);
+    const auto places = intervals(open.node);
     for (std::size_t k = 0; k < places.size(); ++k) {
         const double departure = std::max(record.arrival, places[k].begin - duration);
         if (departure > std::min(latest, places[k].end - duration) || departure == infinity)
@@ -695,15 +710,15 @@ void SafeIntervalSearch::enter(const Open &open) {
 }
 
 std::optional<SafeIntervalSearch::Open> SafeIntervalSearch::depart(const Open &open) {
-    const Move &move = moves_[open.move];
-    const Record &record = records_[move.parent];
+    const Record &record = records_[parents_[open.move]];
     const double duration = travel(record.node, open.node);
     const double last = std::min(intervals(record.node)[record.interval].end,
                                  intervals(open.node)[open.interval].end - duration);
-    double departure = open.departure;
-    for (const TimeInterval &blocked : blocked(record.node, move.slot, departure))
-        if (blocked.begin < departure && departure < blocked.end)
-            departure = blocked.end;
+    const float smaller = std::min(margin(record.node), margin(open.node));
+    const double departure =
+        table_.first_departure({request_.shape.shape, smaller, roadmap_.position(record.node),
+                                roadmap_.position(open.node), duration},
+                               open.departure, last, request_.filter, memory(smaller));
     if (departure > last || departure == infinity)
         return std::nullopt;
     return reached(open.node, open.interval, departure, duration, open.move, Known::edge);
@@ -730,55 +745,56 @@ PlannedRoute SafeIntervalSearch::route(std::size_t last) const {
     return result;
 }
 
+std::size_t SafeIntervalSearch::settle(const Record &record) {
+    best_[places_[record.node].first + record.interval] = records_.size();
+    records_.push_back(record);
+    return records_.size() - 1;
+}
+
+std::size_t SafeIntervalSearch::settle_next() {
+    while (!open_.empty()) {
+        Open open = open_.top();
+        open_.pop();
+        if (open.known == Known::distance) {
+            enter(open);
+            continue;
+        }
+        if (settled(open.node, open.interval, open.arrival))
+            continue;
+        if (open.known == Known::place) {
+            const auto exact = depart(open);
+            if (!exact)
+                continue;
+            if (exact->arrival != open.arrival) {
+                open_.push(*exact);
+                continue;
+            }
+            open = *exact;
+        }
+        return settle({open.node, open.interval, open.arrival, parents_[open.move], open.departure});
+    }
+    return no_record;
+}
+
 std::optional<PlannedRoute> SafeIntervalSearch::run() {
-    const auto &start_intervals = intervals(request_.start);
+    const auto start_intervals = intervals(request_.start);
     const auto at_start =
         std::find_if(start_intervals.begin(), start_intervals.end(), [&](const TimeInterval &i) {
             return i.begin <= request_.start_time && request_.start_time <= i.end;
         });
     if (at_start == start_intervals.end())
         return std::nullopt;
-    const auto settle = [&](const Record &record) {
-        best_[record.node][record.interval] = records_.size();
-        records_.push_back(record);
-        return records_.size() - 1;
-    };
-    std::size_t expansions = 0;
-    std::size_t reached = settle({request_.start, std::size_t(at_start - start_intervals.begin()),
-                                  request_.start_time, no_record, request_.start_time});
-    while (true) {
-        const Record &record = records_[reached];
+    std::size_t index = settle({request_.start, std::size_t(at_start - start_intervals.begin()),
+                                request_.start_time, no_record, request_.start_time});
+    for (std::size_t expansions = 0; index != no_record; index = settle_next()) {
+        const Record &record = records_[index];
         if (record.node == request_.goal && intervals(record.node)[record.interval].end == infinity)
-            return route(reached);
+            return route(index);
         if (++expansions > request_.max_expansions)
             return std::nullopt;
-        offer(reached);
-        reached = no_record;
-        while (reached == no_record) {
-            if (open_.empty())
-                return std::nullopt;
-            Open open = open_.top();
-            open_.pop();
-            if (open.known == Known::distance) {
-                enter(open);
-                continue;
-            }
-            if (settled(open.node, open.interval, open.arrival))
-                continue;
-            if (open.known == Known::place) {
-                const auto exact = depart(open);
-                if (!exact)
-                    continue;
-                if (exact->arrival != open.arrival) {
-                    open_.push(*exact);
-                    continue;
-                }
-                open = *exact;
-            }
-            reached =
-                settle({open.node, open.interval, open.arrival, moves_[open.move].parent, open.departure});
-        }
+        offer(index);
     }
+    return std::nullopt;
 }
 }
 
