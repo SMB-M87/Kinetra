@@ -421,6 +421,11 @@ if(BUILD_TESTING)
         SOURCES tests/mqtt_client_tests.cpp LIBRARIES Kinetra::Network)
     kinetra_add_doctest(kinetra_mqtt_broker_tests PREFIX kinetra_mqtt_broker
         SOURCES tests/mqtt_broker_tests.cpp LIBRARIES Kinetra::Network)
+    if(UNIX AND NOT EMSCRIPTEN)
+        kinetra_add_doctest(kinetra_mqtt_mosquitto_tests PREFIX kinetra_mqtt_mosquitto
+            SOURCES tests/mqtt_mosquitto_tests.cpp LIBRARIES Kinetra::Network
+            SKIP "left out: Mosquitto is not installed" TIMEOUT 120)
+    endif()
     kinetra_add_doctest(kinetra_mqtt_memory_tests PREFIX kinetra_mqtt_memory
         SOURCES tests/mqtt_memory_tests.cpp LIBRARIES Kinetra::Network)
     kinetra_add_doctest(kinetra_tests PREFIX kinetra_behavior
