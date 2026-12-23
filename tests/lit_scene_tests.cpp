@@ -166,6 +166,14 @@ void APIENTRY storage_without_mixing(GLenum target, GLsizei samples, GLenum form
     real_storage(target, samples > 1 ? 1 << 20 : samples, format, width, height);
 }
 
+int most_pixels_across, refused_storages;
+void APIENTRY storage_up_to_a_size(GLenum target, GLsizei samples, GLenum format, GLsizei width,
+                                   GLsizei height) {
+    const bool refused = width > most_pixels_across;
+    refused_storages += refused;
+    real_storage(target, samples, format, refused ? -1 : width, height);
+}
+
 GLenum APIENTRY unsupported_framebuffer(GLenum) {
     return GL_FRAMEBUFFER_UNSUPPORTED;
 }
@@ -1350,4 +1358,38 @@ TEST_CASE("text, images and tilted views drawn over a scene of fewer pixels are 
             }
     }
     CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("a buffer refused for its size is not asked for again, and a smaller one still is") {
+    Stage stage;
+    LitScene scene = red_block_on_ground();
+    stage.runtime.renderer().smooth_edges(false);
+    const auto hard = stage.picture(scene, from_above);
+    stage.runtime.renderer().smooth_edges(true);
+    const int across = stage.runtime.reader().frame().width;
+    const auto draw = [&](Resolution resolution) {
+        scene.resolution = resolution;
+        return stage.picture(scene, from_above);
+    };
+    for (const int samples : {4, 1}) {
+        CAPTURE(samples);
+        const auto whole = draw({0.5f, samples});
+        CHECK(whole != hard);
+        const NotedStorage noted;
+        glad_glRenderbufferStorageMultisample = storage_up_to_a_size;
+        most_pixels_across = across * 6 / 10;
+        refused_storages = 0;
+        stage.warnings.clear();
+        const float refused = samples > 1 ? 0.75f : 0.7f;
+        CHECK(draw({refused, samples}) == hard);
+        const int asked = refused_storages;
+        CHECK(asked > 0);
+        for (int frame = 0; frame < 3; ++frame) {
+            CHECK(draw({refused, samples}) == hard);
+            CHECK(draw({0.9f, samples}) == hard);
+            CHECK(draw({0.5f, samples}) == whole);
+        }
+        CHECK(refused_storages == asked);
+        CHECK(stage.warnings.records().size() == 1);
+    }
 }

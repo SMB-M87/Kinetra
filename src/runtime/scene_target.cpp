@@ -56,6 +56,10 @@ int SceneTarget::scaled(int pixels) const {
     return static_cast<int>(std::ceil(static_cast<float>(pixels) * scale_));
 }
 
+bool SceneTarget::refused_before() const {
+    return scale_ >= refused_from_.one_sample || (samples_ > 1 && scale_ >= refused_from_.more_samples);
+}
+
 void SceneTarget::open(const WindowPart &part, float scale, int samples) {
     if (scale != scale_ || samples != samples_)
         free_buffers();
@@ -129,21 +133,22 @@ void SceneTarget::scale_up() {
 bool SceneTarget::ready() {
     if (drawn_)
         return true;
-    if ((refused_samples_ > 0 && samples_ >= refused_samples_) || width_ <= 0 || height_ <= 0)
+    if (width_ <= 0 || height_ <= 0 || refused_before())
         return false;
     forget_errors();
-    const std::string refusal = make_buffers();
+    const auto refusal = make_buffers();
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    if (refusal.empty())
+    if (!refusal)
         return true;
-    refused_samples_ = samples_;
+    (samples_ > 1 ? refused_from_.more_samples : refused_from_.one_sample) =
+        refusal->at_any_size ? 0 : scale_;
     free_buffers();
     forget_errors();
     const bool whole = scale_ >= 1 && samples_ > 1;
     log_.warn("runtime.scene",
               whole ? "Smooth edges unavailable: tilted views keep hard edges"
                     : "Smaller lit scenes unavailable: drawn at the size of the window with hard edges",
-              {{"reason", refusal}});
+              {{"reason", refusal->reason}});
     return false;
 }
 
@@ -160,11 +165,11 @@ void SceneTarget::make_program() {
                 glGetUniformLocation(made, "limits")};
 }
 
-std::string SceneTarget::make_buffers() {
+std::optional<SceneTarget::Refusal> SceneTarget::make_buffers() {
     try {
         make_program();
     } catch (const std::runtime_error &error) {
-        return error.what();
+        return Refusal{error.what(), true};
     }
     if (!vao_)
         glGenVertexArrays(1, &vao_);
@@ -208,13 +213,13 @@ std::string SceneTarget::make_buffers() {
     }
 
     if (const GLenum error = glGetError(); error != GL_NO_ERROR)
-        return "OpenGL error " + std::to_string(error);
+        return Refusal{"OpenGL error " + std::to_string(error)};
     if (offered < samples_)
-        return std::to_string(offered) + " samples per pixel, not " + std::to_string(samples_);
+        return Refusal{std::to_string(offered) + " samples per pixel, not " + std::to_string(samples_), true};
     for (const GLenum status : {drawn, resolved})
         if (status != GL_FRAMEBUFFER_COMPLETE)
-            return "Framebuffer status " + std::to_string(status);
-    return {};
+            return Refusal{"Framebuffer status " + std::to_string(status)};
+    return std::nullopt;
 }
 
 void SceneTarget::free_buffers() {
