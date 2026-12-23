@@ -652,3 +652,71 @@ TEST_CASE("a body stands on a floor that is farther from it than forty other sol
     }
     CHECK(among.state().wheels_touching() == 4);
 }
+
+TEST_CASE("solids nearby that a large and fast body never touches do not change its ride in long steps") {
+    const std::vector<Solid> solids{
+        Solid{box_block({60, 60, 1.5f}), Pose{{0, 0, -1.5f}, {}}},
+        Solid{box_block({4, 60, 1.5f}), Pose{{9, 0, -1.2f}, rotation_about({0, 1, 0}, -0.15f)}},
+        Solid{box_block({2, 60, 1.5f}), Pose{{-9, 0, -1.1f}, {}}}};
+    std::mt19937 random{869};
+    auto crowded = solids;
+    for (int i = 0; i < 1500; ++i)
+        crowded.emplace_back(box_block({0.05f, 0.05f, 0.05f}),
+                             Pose{random_vector(random, {-14, -14, -1.6f}, {14, 14, -1.1f}), {}});
+    const SolidScene plain = scene_of(solids), full = scene_of(crowded);
+    RollingSettings settings;
+    settings.wheelbase = 1.1f;
+    settings.track = 0.6f;
+    settings.wheel_radius = 0.08f;
+    settings.weight_radius = 0.35f;
+    settings.balance_help = 400;
+    int touching = 0;
+    std::size_t most_near = 0;
+    std::vector<SceneSurface> near;
+    for (int ride = 0; ride < 40; ++ride) {
+        CAPTURE(ride);
+        const Vec3 place = random_vector(random, {-7, -7, 0.6f}, {7, 7, 1.5f});
+        const Vec3 velocity = random_vector(random, {-15, -15, -12}, {15, 15, 2});
+        const float turned = uniform_between(random, -pi, pi);
+        RollingBody alone = rider_at(settings, place, yawed(turned), 0.8f, velocity), among = alone;
+        const RollingControls controls = random_controls(random);
+        for (int i = 0; i < 40; ++i) {
+            alone.step(plain, controls, 1.f / 40);
+            among.step(full, controls, 1.f / 40);
+            REQUIRE(alone.state() == among.state());
+            touching += alone.state().wheels_touching() > 0;
+            full.surfaces_within(among.state().position, 2.5f, near);
+            most_near = std::max(most_near, near.size());
+        }
+    }
+    CHECK(touching > 400);
+    CHECK(most_near > 32);
+}
+
+TEST_CASE("a body rolls off a ledge between rows of beads that are nearer than what it rolls on") {
+    const std::vector<Solid> solids{slab(-40, 0.5f),
+                                    Solid{box_block({20, 40, 0.5f}), Pose{{20.5f, 0, -0.6f}, {}}}};
+    auto beaded = solids;
+    for (int along = -60; along <= 120; ++along)
+        for (const float aside : {-0.36f, 0.36f})
+            beaded.emplace_back(box_block({0.002f, 0.002f, 0.002f}),
+                                Pose{{0.02f * static_cast<float>(along), aside, 0.6f}, {}});
+    const SolidScene plain = scene_of(solids), full = scene_of(beaded);
+    RollingSettings settings;
+    settings.balance_help = 400;
+    RollingBody alone = rider_at(settings, {-0.6f, 0, wheel_radius}, {}, height, {3, 0, 0}), among = alone;
+    std::vector<SceneSurface> near;
+    int above = 0, below = 0;
+    for (int i = 0; i < 90; ++i) {
+        CAPTURE(i);
+        full.surfaces_within(among.state().position, 0.55f, near);
+        REQUIRE(near.size() > 32);
+        alone.step(plain, {}, step);
+        among.step(full, {}, step);
+        REQUIRE(among.state() == alone.state());
+        if (among.state().wheels_touching() > 0)
+            ++(among.state().pose().position.z > 0 ? above : below);
+    }
+    CHECK(above > 20);
+    CHECK(below > 20);
+}
