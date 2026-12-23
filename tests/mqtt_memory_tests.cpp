@@ -88,3 +88,41 @@ TEST_CASE("topics in memory are held to the same rules as on the network") {
     CHECK_THROWS_AS(MemoryMessenger(bus, Message{"", "", false}), std::invalid_argument);
     CHECK(plant.publish({"a", "", false}));
 }
+
+TEST_CASE("a message in memory that is not retained leaves the retained one alone, also when it is empty") {
+    MemoryBus bus;
+    MemoryMessenger plant(bus);
+    CHECK(plant.publish({"live/a", "kept", true}));
+    CHECK(plant.publish({"live/a", "passing", false}));
+    CHECK(plant.publish({"live/a", "", false}));
+    CHECK(bus.retained("live/a") == std::optional<std::string>("kept"));
+    CHECK(bus.retained("live") == std::nullopt);
+}
+
+TEST_CASE("a messenger in memory hears itself, and hears retained messages again when it subscribes anew") {
+    MemoryBus bus;
+    MemoryMessenger plant(bus);
+    plant.subscribe("live/#");
+    plant.publish({"live/a", "1", true});
+    CHECK(plant.poll({}) == Messages{{"live/a", "1", false}});
+    plant.unsubscribe("live/#");
+    plant.publish({"live/b", "2", true});
+    plant.subscribe("live/#");
+    CHECK(plant.poll({}) == Messages{{"live/a", "1", true}, {"live/b", "2", true}});
+}
+
+TEST_CASE("a last will in memory that is not retained reaches only who listens at that moment") {
+    MemoryBus bus;
+    MemoryMessenger viewer(bus);
+    viewer.subscribe("status");
+    {
+        MemoryMessenger plant(bus, Message{"status", "gone", false});
+        plant.drop();
+        CHECK(viewer.poll({}) == Messages{{"status", "gone", false}});
+        plant.restore();
+        plant.drop();
+        CHECK(viewer.poll({}) == Messages{{"status", "gone", false}});
+    }
+    CHECK(viewer.poll({}).empty());
+    CHECK(bus.retained("status") == std::nullopt);
+}
