@@ -228,7 +228,8 @@ struct Told {
         for (std::size_t i = 0; i < shown.size(); ++i) {
             Stage fresh;
             fresh.runtime.renderer().smooth_edges(false);
-            CHECK_MESSAGE(shown[i].picture == fresh.picture(shown[i].scenes.back(), view), "frame ", i);
+            const bool alike = shown[i].picture == fresh.picture(shown[i].scenes.back(), view);
+            CHECK_MESSAGE(alike, "frame ", i);
         }
     }
 };
@@ -451,6 +452,141 @@ TEST_CASE("two scenes that differ in color alone each keep their own map, also w
     CHECK(told.drawn({first, third}).maps == 1);
     CHECK(told.drawn({first, third}).maps == 0);
     told.check_against_fresh_windows();
+}
+
+TEST_CASE("a mural, the grain, the normals and the light are looks too, for which the map is kept") {
+    Told told;
+    constexpr std::array<std::uint8_t, 4> texel{200, 40, 40, 255};
+    const auto cube = block({-1, -1, 0}, {1, 1, 2});
+    LitScene scene = plain_day();
+    scene.murals = std::make_shared<const RgbaImage>(1, 1, texel);
+    scene.fixed = {ground(), {cube, {grey, Material::wood}}};
+    REQUIRE(told.drawn({scene}).maps == 1);
+    LitPiece &piece = scene.fixed[1];
+    SUBCASE("a mural that comes, moves and goes") {
+        piece.surface.mural = Mural{.center = {0, 0, 2}, .across = {1, 0, 0}, .up = {0, 1, 0}};
+        CHECK(told.drawn({scene}).maps == 0);
+        piece.surface.mural->center.x = 0.5f;
+        CHECK(told.drawn({scene}).maps == 0);
+        piece.surface.mural.reset();
+    }
+    SUBCASE("the places of the grain") {
+        std::vector<Vec2> places;
+        for (const MeshVertex &vertex : cube->mesh().vertices)
+            places.push_back({vertex.position.y, vertex.position.x});
+        piece.mesh = std::make_shared<const LitMesh>(SurfaceMesh{cube->mesh(), std::move(places)});
+    }
+    SUBCASE("the normals") {
+        Mesh round = cube->mesh();
+        for (MeshVertex &vertex : round.vertices)
+            vertex.normal = normalized(vertex.position - Vec3{0, 0, 1});
+        piece.mesh = lit(std::move(round));
+    }
+    SUBCASE("the color of the light, together with the shade") {
+        scene.light.sun = {1, 0.6f, 0.4f};
+        scene.light.sky_strength = 0.4f;
+        scene.fine_grain = false;
+        piece.sky = 0.5f;
+    }
+    CHECK(told.drawn({scene}).maps == 0);
+    told.check_against_fresh_windows();
+}
+
+TEST_CASE("scenes that change their look in the same frame each find their own map, in any order") {
+    Told told;
+    const auto cube = block({-1, -1, 0}, {1, 1, 2});
+    LitScene first = plain_day();
+    first.fixed = {ground(),
+                   {cube, {grey}, {{-2, 0, 0}, {}}},
+                   {block({-7, -5, 0}, {-6.8f, -4.8f, 4}), {grey}},
+                   {block({6.8f, 4.8f, 0}, {7, 5, 4}), {grey}}};
+    LitScene second = first;
+    SUBCASE("the same pieces under two suns") {
+        second.light.toward_sun = {-1, 0, 1};
+        second.fixed[1].sky = 0.8f;
+    }
+    SUBCASE("other pieces under one sun, seen from it within the same bounds") {
+        second.fixed[1].pose.position.x = 2;
+    }
+    REQUIRE(told.drawn({first, second}).maps == 2);
+    const auto repaint = [&](float red) {
+        first.fixed[1].surface.color = {red, 0.3f, 0.1f};
+        second.fixed[1].surface.color = {0.1f, 0.3f, red};
+    };
+    float red = 0.2f;
+    for (const bool turned : {true, false, false, true, true}) {
+        repaint(red += 0.1f);
+        const Told::Counts changed =
+            told.drawn(turned ? std::vector{second, first} : std::vector{first, second});
+        CHECK(changed.maps == 0);
+        CHECK(changed.maps_made == 0);
+    }
+    repaint(0.9f);
+    CHECK(told.drawn({second}).maps == 0);
+    told.check_against_fresh_windows();
+}
+
+TEST_CASE("a scene drawn twice in a frame keeps its one map when its look changes") {
+    Told told;
+    LitScene scene = two_blocks();
+    REQUIRE(told.drawn({scene, scene}).maps == 1);
+    scene.fixed[1].sky = 0.5f;
+    CHECK(told.drawn({scene, scene}).maps == 0);
+    LitScene other = scene;
+    scene.fixed[1].sky = 0.4f;
+    other.fixed[1].sky = 0.3f;
+    CHECK(told.drawn({other, scene}).maps == 1);
+    CHECK(told.drawn({scene, other}).maps == 0);
+    told.check_against_fresh_windows();
+}
+
+TEST_CASE("a map kept through a change of look still follows the sun and the pieces afterwards") {
+    Told told;
+    LitScene scene = two_blocks();
+    const auto repainted = [&](float red) {
+        scene.fixed[1].surface.color.r = red;
+        return told.drawn({scene}).maps;
+    };
+    REQUIRE(repainted(0.1f) == 1);
+    CHECK(repainted(0.2f) == 0);
+    scene.light.toward_sun = {-1, 0, 1};
+    CHECK(told.drawn({scene}).maps == 1);
+    CHECK(repainted(0.3f) == 0);
+    scene.light.toward_sun = {1, 0, 1};
+    CHECK(repainted(0.4f) == 1);
+    CHECK(repainted(0.5f) == 0);
+    scene.fixed[1].pose.position.y = 1;
+    CHECK(told.drawn({scene}).maps == 1);
+    CHECK(repainted(0.6f) == 0);
+    scene.moving[0].pose.position.x = -3;
+    CHECK(repainted(0.7f) == 0);
+    told.check_against_fresh_windows();
+}
+
+TEST_CASE("however often the look changes, a scene holds one map on the graphics card") {
+    Stage stage;
+    stage.runtime.renderer().smooth_edges(false);
+    LitScene scene = plain_day();
+    scene.fixed = {ground(), {block({-1, -1, 0}, {1, 1, 2}), {grey}}};
+    const EyeView view = eye_at({0, -4, 14}, {});
+    stage.picture({}, view);
+    const int before = living_framebuffers();
+    LitScene other = scene;
+    other.light.toward_sun = {-1, 0, 1};
+    other.fixed[1].sky = 0.9f;
+    stage.frame([&] {
+        stage.runtime.draw(scene, stage.eye(view));
+        stage.runtime.draw(other, stage.eye(view));
+    });
+    CHECK(living_framebuffers() == before + 2);
+    for (int i = 1; i < 6; ++i) {
+        scene.fixed[1].sky = 0.1f * static_cast<float>(i);
+        stage.picture(scene, view);
+    }
+    CHECK(living_framebuffers() == before + 1);
+    stage.frame([] {});
+    stage.frame([] {});
+    CHECK(living_framebuffers() == before);
 }
 
 TEST_CASE("a frame with shadows asks OpenGL nothing and makes no map once its maps are there") {
