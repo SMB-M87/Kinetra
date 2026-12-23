@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <iterator>
 #include <limits>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <utility>
@@ -727,6 +728,209 @@ TEST_CASE("a body that pursues a smoothed route with a clear test never stays be
     }
     CHECK(trips > 3000);
     CHECK_MESSAGE(lost > 0, "No trip needs the clear test: the worlds are too easy");
+}
+
+namespace {
+
+constexpr int pursuit_cells = 14;
+constexpr float pursuit_cell = 100;
+
+OccupancyRaster random_walls(std::mt19937 &random) {
+    OccupancyRaster walls(pursuit_cells, pursuit_cells, pursuit_cell);
+    for (int row = 0; row < pursuit_cells; ++row)
+        for (int column = 0; column < pursuit_cells; ++column)
+            walls.set_cell(row, column, uniform_index(random, 100) < 30 ? 1 : 0);
+    return walls;
+}
+
+struct PursuitTrip {
+    Vec2 start, goal;
+};
+
+std::optional<PursuitTrip> random_trip(const WeightedGrid &grid, std::mt19937 &random) {
+    const int from = uniform_index(random, pursuit_cells * pursuit_cells);
+    const int to = uniform_index(random, pursuit_cells * pursuit_cells);
+    if (grid.blocked(from) || grid.blocked(to) || grid.path(grid.center(from), grid.center(to)).empty())
+        return std::nullopt;
+    return PursuitTrip{grid.center(from), grid.center(to)};
+}
+
+struct Curve {
+    float radius;
+    PathSmoothingSettings settings;
+};
+
+Curve curve_of(PathSmoothing method, float radius, float spacing, float fillet_radius) {
+    Curve curve{radius, settings_for(method, {{0, 0}, {pursuit_cell, pursuit_cell}}, spacing)};
+    curve.settings.fillet_radius = fillet_radius;
+    return curve;
+}
+
+template <typename Policy>
+bool body_arrives(const OccupancyRaster &walls, PursuitTrip trip, const Curve &curve, Policy policy) {
+    const auto &grid = walls.navigation();
+    const auto plan = [&](Vec2 from, Vec2 to) { return grid.path(from, to); };
+    const auto clear = [&](Vec2 a, Vec2 b) { return grid.clear(a, b, {curve.radius, curve.radius}); };
+    RouteFollower follower(
+        {std::numeric_limits<float>::infinity(), 10, ReplanGoal::kept, FailedReplan::keeps_route});
+    Body body;
+    body.radius = curve.radius;
+    body.position = trip.start;
+    follower.follow(trip.start, trip.goal, smoothed(plan, clear, curve.settings));
+    for (int tick = 0; follower.following() && tick < 2000; ++tick) {
+        const Vec2 target = follower.advance(body.position, 1, policy);
+        body.position = body.position + limited(target - body.position, 4);
+        collide_grid(body, walls.view());
+        follower.arrive(body.position);
+    }
+    return !follower.following();
+}
+
+}
+
+TEST_CASE("pursuit drops a passed waypoint when the way on is clear, and only then") {
+    constexpr float radius = 20, lookahead = 100;
+    std::mt19937 random(1561);
+    int dropped = 0, kept = 0, moved = 0;
+    for (int world = 0; world < 120; ++world) {
+        const OccupancyRaster walls = random_walls(random);
+        const auto &grid = walls.navigation();
+        const auto clear = [&](Vec2 a, Vec2 b) { return grid.clear(a, b, {radius, radius}); };
+        const auto trip = random_trip(grid, random);
+        if (!trip)
+            continue;
+        const std::vector<Vec2> cells = grid.path(trip->start, trip->goal);
+        for (const PathSmoothing method : methods) {
+            CAPTURE(world);
+            CAPTURE(int(method));
+            const std::vector<Vec2> before =
+                smooth_path(trip->start, cells, clear, curve_of(method, radius, 25, 50).settings).waypoints;
+            for (int sample = 0; sample < 30; ++sample) {
+                const std::size_t near = std::size_t(uniform_index(random, int(before.size())));
+                const float x = uniform_between(random, -90, 90);
+                const float y = uniform_between(random, -90, 90);
+                const Vec2 position = before[near] + Vec2{x, y};
+                const std::size_t skip = near > 0 ? near - 1 : near;
+                const std::vector<Vec2> ahead(before.begin() + std::ptrdiff_t(skip), before.end());
+                std::vector<Vec2> route = ahead;
+                const Vec2 target = pursuit_target(position, route, lookahead, clear);
+                REQUIRE(!route.empty());
+                REQUIRE(route.size() <= ahead.size());
+                const std::size_t gone = ahead.size() - route.size();
+                const bool same = route.front() == ahead[gone];
+                const auto passed = [&](std::size_t i) {
+                    return i + 1 < ahead.size() && distance(position, ahead[i]) <= lookahead &&
+                           dot(position - ahead[i], ahead[i + 1] - ahead[i]) > 0;
+                };
+                if (gone > 0 || !same) {
+                    CHECK_MESSAGE(passed(0), "The route changed before its first waypoint was passed");
+                    CHECK_MESSAGE(clear(position, route.front()),
+                                  "A waypoint went while a wall is in the way");
+                }
+                dropped += int(gone);
+                CHECK(std::equal(route.begin() + 1, route.end(), ahead.begin() + std::ptrdiff_t(gone) + 1));
+                if (same && passed(gone)) {
+                    ++kept;
+                    CHECK_MESSAGE(!clear(position, ahead[gone + 1]), "A waypoint stayed on a clear way");
+                }
+                if (!same) {
+                    ++moved;
+                    REQUIRE(gone + 1 < ahead.size());
+                    CHECK(distance_to_segment(route.front(), ahead[gone], ahead[gone + 1]) < 1e-2f);
+                    CHECK(distance(position, route.front()) <= distance(position, ahead[gone]));
+                }
+                CHECK(distance(position, target) <= lookahead * 1.0001f);
+            }
+        }
+    }
+    CHECK(dropped > 1000);
+    CHECK(kept > 100);
+    CHECK(moved > 10);
+}
+
+TEST_CASE("a body in open space around one corner arrives on every smooth curve with a clear test") {
+    OccupancyRaster walls(pursuit_cells, pursuit_cells, pursuit_cell);
+    walls.set_cell(6, 6, 1);
+    const auto &grid = walls.navigation();
+    const PursuitTrip trip{{650, 550}, {550, 650}};
+    for (const PathSmoothing method : methods) {
+        if (method == PathSmoothing::none)
+            continue;
+        for (const float radius : {20.f, 35.f, 45.f}) {
+            CAPTURE(int(method));
+            CAPTURE(radius);
+            const auto clear = [&](Vec2 a, Vec2 b) { return grid.clear(a, b, {radius, radius}); };
+            const Curve curve = curve_of(method, radius, 10, 50);
+            CHECK(body_arrives(walls, trip, curve, pursuit(100)));
+            CHECK_MESSAGE(body_arrives(walls, trip, curve, pursuit(100, clear)),
+                          "The clear test holds the body still on its curve");
+        }
+    }
+}
+
+TEST_CASE("a clear test never keeps a body from a goal it reaches without one, on any smoothing") {
+    for (const PathSmoothing method : methods) {
+        if (method == PathSmoothing::none)
+            continue;
+        std::mt19937 random(247);
+        for (const Curve &curve :
+             {curve_of(method, 20, 50, 50), curve_of(method, 35, 10, 50), curve_of(method, 45, 25, 100)}) {
+            int trips = 0, held = 0;
+            for (int world = 0; world < 80; ++world) {
+                const OccupancyRaster walls = random_walls(random);
+                const auto &grid = walls.navigation();
+                const auto trip = random_trip(grid, random);
+                if (!trip)
+                    continue;
+                const auto clear = [&](Vec2 a, Vec2 b) {
+                    return grid.clear(a, b, {curve.radius, curve.radius});
+                };
+                if (!body_arrives(walls, *trip, curve, pursuit(100)))
+                    continue;
+                ++trips;
+                held += !body_arrives(walls, *trip, curve, pursuit(100, clear));
+            }
+            CAPTURE(int(method));
+            CAPTURE(curve.radius);
+            CAPTURE(trips);
+            CHECK(trips > 15);
+            CHECK_MESSAGE(held == 0, "Trips that end only without the clear test");
+        }
+    }
+}
+
+TEST_CASE("pursuit with a clear test scales by a power of two, bit for bit") {
+    constexpr float radius = 20, scale = 32;
+    std::mt19937 random(890);
+    int moved = 0, dropped = 0;
+    for (int world = 0; world < 200; ++world) {
+        const OccupancyRaster walls = random_walls(random);
+        const auto &grid = walls.navigation();
+        const auto trip = random_trip(grid, random);
+        if (!trip)
+            continue;
+        const auto clear = [&](Vec2 a, Vec2 b) { return grid.clear(a, b, {radius, radius}); };
+        const auto scaled_clear = [&](Vec2 a, Vec2 b) { return clear(a / scale, b / scale); };
+        const std::vector<Vec2> before = shortcut(trip->start, grid.path(trip->start, trip->goal), clear);
+        for (int sample = 0; sample < 40; ++sample) {
+            const float x = uniform_between(random, -90, 90);
+            const float y = uniform_between(random, -90, 90);
+            const Vec2 position = before.front() + Vec2{x, y};
+            std::vector<Vec2> route = before, scaled;
+            for (const Vec2 waypoint : before)
+                scaled.push_back(waypoint * scale);
+            const Vec2 target = pursuit_target(position, route, 100, clear);
+            CHECK(same_bits(pursuit_target(position * scale, scaled, 100 * scale, scaled_clear),
+                            target * scale));
+            REQUIRE(scaled.size() == route.size());
+            for (std::size_t i = 0; i < route.size(); ++i)
+                CHECK(same_bits(scaled[i], route[i] * scale));
+            dropped += route.size() < before.size();
+            moved += route.size() == before.size() && !(route.front() == before.front());
+        }
+    }
+    CHECK(dropped > 20);
+    CHECK(moved > 5);
 }
 
 TEST_CASE("a follower with pursuit drives a filleted route around a wall to its goal") {
