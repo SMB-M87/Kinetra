@@ -12,9 +12,6 @@
 
 namespace kinetra {
 namespace {
-constexpr double infinity = std::numeric_limits<double>::infinity();
-constexpr double max_query_cells = 50000;
-
 struct Point {
     double x, y;
     Point operator+(Point p) const { return {x + p.x, y + p.y}; }
@@ -22,6 +19,26 @@ struct Point {
     Point operator*(double s) const { return {x * s, y * s}; }
     double length() const { return std::hypot(x, y); }
 };
+}
+
+namespace detail {
+struct GrownShape {
+    std::vector<Point> corners, outline;
+    double radius{};
+};
+}
+
+namespace {
+using detail::GrownShape;
+constexpr double infinity = std::numeric_limits<double>::infinity();
+constexpr double max_query_cells = 50000;
+
+double dot(Point a, Point b) {
+    return a.x * b.x + a.y * b.y;
+}
+double cross(Point a, Point b) {
+    return a.x * b.y - a.y * b.x;
+}
 
 Point point(Vec2 v) {
     return {v.x, v.y};
@@ -80,63 +97,115 @@ double pair_distance(const PlanningShape &a, const SegmentMotion &ma, const Plan
     return swept_distance(a.shape, ma.at(low) - mb.at(low), ma.at(high) - mb.at(high), b.shape, geometry);
 }
 
-std::optional<TimeInterval> blocked_interval(const PlanningShape &a, Point from, Point velocity,
-                                             double duration, const PlanningShape &b, const SegmentMotion &mb,
-                                             double gap, double tolerance, const GeometrySettings &geometry) {
-    const double s0 = mb.start, s1 = mb.end;
-    const double reach = std::isfinite(s1) ? s1 - s0 : 0;
-    const Point base = from - mb.from;
-    const std::array<Vec2, 4> corners{vec(base), vec(base + velocity * duration),
-                                      vec(base - mb.velocity * reach),
-                                      vec(base + velocity * duration - mb.velocity * reach)};
-    if (distance(minkowski_sum(a.shape, convex_hull(corners)), b.shape, geometry).distance >= gap)
-        return std::nullopt;
+GrownShape grown_shape(const ConvexShape &a, const ConvexShape &b, double gap) {
+    ConvexShape mirrored;
+    mirrored.count = a.count;
+    for (std::size_t i = 0; i < a.count; ++i)
+        mirrored.points[i] = Vec2{} - a.points[i];
+    const ConvexShape sum = minkowski_sum(b, mirrored);
+    GrownShape grown;
+    grown.radius = gap + a.radius + b.radius;
+    for (const Vec2 corner : sum.core())
+        grown.corners.push_back(point(corner));
+    if (sum.count < 2)
+        return grown;
+    for (std::size_t i = 0; i < sum.count; ++i) {
+        const Point start = grown.corners[i], end = grown.corners[(i + 1) % sum.count];
+        const Point edge = end - start;
+        const Point out = Point{edge.y, -edge.x} * (grown.radius / edge.length());
+        grown.outline.push_back(start + out);
+        grown.outline.push_back(end + out);
+    }
+    return grown;
+}
 
-    const auto f = [&](double delta) -> double {
-        const double low = std::max(delta, s0), high = std::min(delta + duration, s1);
-        if (low > high)
-            return infinity;
-        const auto offset = [&](double time) { return from + velocity * (time - delta) - mb.at(time); };
-        return swept_distance(a.shape, offset(low), offset(high), b.shape, geometry);
+struct Extent {
+    double low{infinity}, high{-infinity};
+    void add(double value) {
+        low = std::min(low, value);
+        high = std::max(high, value);
+    }
+    bool empty() const { return low > high; }
+};
+
+Extent line_inside(const GrownShape &grown, Point from, Point direction, double length) {
+    Extent inside;
+    const auto add = [&](double low, double high) {
+        if (low <= high) {
+            inside.add(low);
+            inside.add(high);
+        }
     };
-    const double first = s0 - duration, last = std::isfinite(s1) ? s1 : s0;
-
-    constexpr double inverse_golden = 0.6180339887498949;
-    double low = first, high = last;
-    double left = high - inverse_golden * (high - low), right = low + inverse_golden * (high - low);
-    double f_left = f(left), f_right = f(right);
-    while (high - low > tolerance) {
-        if (f_left <= f_right) {
-            high = right;
-            right = left;
-            f_right = f_left;
-            left = high - inverse_golden * (high - low);
-            f_left = f(left);
-        } else {
-            low = left;
-            left = right;
-            f_left = f_right;
-            right = low + inverse_golden * (high - low);
-            f_right = f(right);
+    if (!grown.outline.empty()) {
+        double low = 0, high = length;
+        for (std::size_t i = 0; i < grown.outline.size(); ++i) {
+            const Point start = grown.outline[i];
+            const Point edge = grown.outline[(i + 1) % grown.outline.size()] - start;
+            const double at = cross(edge, from - start), rate = cross(edge, direction);
+            if (rate > 0)
+                low = std::max(low, -at / rate);
+            else if (rate < 0)
+                high = std::min(high, -at / rate);
+            else if (at < 0)
+                high = -infinity;
+        }
+        add(low, high);
+    }
+    const double a = dot(direction, direction);
+    for (const Point corner : grown.corners) {
+        const Point offset = from - corner;
+        const double b = dot(offset, direction), c = dot(offset, offset) - grown.radius * grown.radius;
+        if (a == 0) {
+            if (c <= 0)
+                add(0, length);
+        } else if (const double root = b * b - a * c; root >= 0) {
+            const double half = std::sqrt(root);
+            add(std::max(0.0, (-b - half) / a), std::min(length, (-b + half) / a));
         }
     }
-    const double middle = (low + high) / 2;
-    const double slope = 2 * velocity.length() + mb.velocity.length();
-    const double threshold = gap + slope * (high - low) / 2;
-    if (f(middle) >= threshold)
-        return std::nullopt;
+    return inside;
+}
 
-    const auto boundary = [&](double outside, double inside) {
-        while (std::abs(inside - outside) > tolerance) {
-            const double mid = (outside + inside) / 2;
-            (f(mid) < threshold ? inside : outside) = mid;
+std::optional<TimeInterval> blocked_interval(const GrownShape &grown, Point from, Point velocity,
+                                             double duration, const SegmentMotion &other, double tolerance) {
+    const Point base = from - other.from;
+    const double pad = tolerance / 2;
+    if (other.velocity.x == 0 && other.velocity.y == 0) {
+        const Extent travelled = line_inside(grown, base, velocity, duration);
+        if (travelled.empty())
+            return std::nullopt;
+        return TimeInterval{other.start - travelled.high - pad, other.end - travelled.low + pad};
+    }
+    const double span = other.end - other.start;
+    const Point back = other.velocity * -1;
+    Extent delay;
+    const auto add_edge = [&](const Extent &inside, double at, double rate) {
+        if (!inside.empty()) {
+            delay.add(at + rate * inside.low);
+            delay.add(at + rate * inside.high);
         }
-        return outside;
     };
-    const double begin = f(first) < threshold ? first - tolerance : boundary(first, middle);
-    const double end =
-        f(last) < threshold ? (std::isfinite(s1) ? last + tolerance : infinity) : boundary(last, middle);
-    return TimeInterval{begin, end};
+    add_edge(line_inside(grown, base, velocity, duration), 0, -1);
+    add_edge(line_inside(grown, base + back * span, velocity, duration), span, -1);
+    add_edge(line_inside(grown, base, back, span), 0, 1);
+    add_edge(line_inside(grown, base + velocity * duration, back, span), -duration, 1);
+    if (const double turn = cross(velocity, other.velocity); turn != 0) {
+        const Point relative = velocity - other.velocity;
+        const Point outward = Point{relative.y, -relative.x} * (1 / relative.length());
+        for (const Point direction : {outward, outward * -1}) {
+            const Point corner =
+                *std::max_element(grown.corners.begin(), grown.corners.end(),
+                                  [&](Point p, Point q) { return dot(p, direction) < dot(q, direction); });
+            const Point reach = corner + direction * grown.radius - base;
+            const double travelled = cross(reach, other.velocity) / turn,
+                         time = cross(reach, velocity) / turn;
+            if (0 <= travelled && travelled <= duration && 0 <= time && time <= span)
+                delay.add(time - travelled);
+        }
+    }
+    if (delay.empty())
+        return std::nullopt;
+    return TimeInterval{other.start + delay.low - pad, other.start + delay.high + pad};
 }
 
 std::vector<TimeInterval> merged(std::vector<TimeInterval> intervals) {
@@ -314,6 +383,14 @@ std::vector<ReservationConflict> ReservationTable::conflicts() const {
 
 std::vector<TimeInterval> ReservationTable::blocked_departures(const PlanningShape &shape, Vec2 from, Vec2 to,
                                                                double duration) const {
+    std::vector<detail::GrownShape> grown;
+    return blocked_departures(shape, from, to, duration, grown);
+}
+
+std::vector<TimeInterval> ReservationTable::blocked_departures(const PlanningShape &shape, Vec2 from, Vec2 to,
+                                                               double duration,
+                                                               std::vector<detail::GrownShape> &grown) const {
+    grown.resize(shapes_.size());
     validate(shape);
     if (!finite(from) || !finite(to))
         throw std::invalid_argument("ReservationTable::blocked_departures: points must be finite");
@@ -330,18 +407,26 @@ std::vector<TimeInterval> ReservationTable::blocked_departures(const PlanningSha
         const PlanningShape &other = shapes_[entries_[i].shape];
         const double gap =
             double(settings_.clearance) + shape.margin + other.margin + settings_.geometry.touching_distance;
-        if (auto interval =
-                blocked_interval(shape, start, velocity, duration, other, motion_of(reservations_[i].segment),
-                                 gap, settings_.time_tolerance, settings_.geometry))
+        auto &sum = grown[entries_[i].shape];
+        if (sum.corners.empty())
+            sum = grown_shape(shape.shape, other.shape, gap);
+        if (auto interval = blocked_interval(sum, start, velocity, duration,
+                                             motion_of(reservations_[i].segment), settings_.time_tolerance))
             blocked.push_back(*interval);
     }
     return merged(std::move(blocked));
 }
 
 std::vector<TimeInterval> ReservationTable::safe_intervals(const PlanningShape &shape, Vec2 position) const {
+    std::vector<detail::GrownShape> grown;
+    return safe_intervals(shape, position, grown);
+}
+
+std::vector<TimeInterval> ReservationTable::safe_intervals(const PlanningShape &shape, Vec2 position,
+                                                           std::vector<detail::GrownShape> &grown) const {
     std::vector<TimeInterval> safe;
     double time = -infinity;
-    for (const TimeInterval &blocked : blocked_departures(shape, position, position, 0)) {
+    for (const TimeInterval &blocked : blocked_departures(shape, position, position, 0, grown)) {
         if (blocked.begin > time)
             safe.push_back({time, blocked.begin});
         time = std::max(time, blocked.end);
@@ -351,7 +436,7 @@ std::vector<TimeInterval> ReservationTable::safe_intervals(const PlanningShape &
     return safe;
 }
 
-namespace {
+namespace detail {
 class SafeIntervalSearch {
   public:
     SafeIntervalSearch(const Roadmap &roadmap, const ReservationTable &table, const RouteRequest &request)
@@ -393,12 +478,13 @@ class SafeIntervalSearch {
     std::vector<std::vector<std::optional<std::vector<TimeInterval>>>> blocked_;
     std::vector<std::vector<std::size_t>> best_;
     std::vector<Record> records_;
+    std::vector<GrownShape> grown_;
     std::priority_queue<Open, std::vector<Open>, std::greater<>> open_;
 };
 
 const std::vector<TimeInterval> &SafeIntervalSearch::intervals(std::size_t node) {
     if (!intervals_[node]) {
-        intervals_[node] = table_.safe_intervals(request_.shape, roadmap_.position(node));
+        intervals_[node] = table_.safe_intervals(request_.shape, roadmap_.position(node), grown_);
         best_[node].assign(intervals_[node]->size(), no_record);
     }
     return *intervals_[node];
@@ -411,7 +497,7 @@ const std::vector<TimeInterval> &SafeIntervalSearch::blocked(std::size_t node, s
     if (!edges[slot]) {
         const std::size_t next = roadmap_.neighbors(node)[slot];
         edges[slot] = table_.blocked_departures(request_.shape, roadmap_.position(node),
-                                                roadmap_.position(next), travel(node, next));
+                                                roadmap_.position(next), travel(node, next), grown_);
     }
     return *edges[slot];
 }
@@ -506,6 +592,6 @@ std::optional<PlannedRoute> plan_route(const Roadmap &roadmap, const Reservation
     if (!std::isfinite(request.start_time))
         throw std::invalid_argument("plan_route: start time must be finite");
     validate(request.shape);
-    return SafeIntervalSearch(roadmap, table, request).run();
+    return detail::SafeIntervalSearch(roadmap, table, request).run();
 }
 }

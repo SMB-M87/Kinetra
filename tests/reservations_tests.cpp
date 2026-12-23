@@ -12,6 +12,7 @@
 #include <queue>
 #include <random>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -116,6 +117,74 @@ bool blocked_by_impact(const std::vector<Mover> &movers, Vec2 half, float margin
 bool inside(const std::vector<TimeInterval> &open, double time) {
     return std::any_of(open.begin(), open.end(),
                        [&](const TimeInterval &i) { return i.begin < time && time < i.end; });
+}
+
+class SearchedDepartures {
+  public:
+    SearchedDepartures(const ConvexShape &shape, Vec2 from, Vec2 to, double duration,
+                       const ConvexShape &other, const TrajectorySegment &reserved)
+        : shape_(shape), other_(other), reserved_(reserved), from_(from), to_(to), duration_(duration),
+          first_(reserved.start - duration),
+          last_(std::isfinite(reserved.end) ? reserved.end : reserved.start) {
+        const double inverse_golden = (std::sqrt(5.0) - 1) / 2;
+        double low = first_, high = last_;
+        while (high - low > 1e-9) {
+            const double left = high - inverse_golden * (high - low);
+            const double right = low + inverse_golden * (high - low);
+            (closest(left) <= closest(right) ? high : low) = closest(left) <= closest(right) ? right : left;
+        }
+        nearest_ = (low + high) / 2;
+    }
+
+    std::optional<TimeInterval> within(double gap) const {
+        if (!(closest(nearest_) < gap))
+            return std::nullopt;
+        const auto boundary = [&](double outside, double inside) {
+            if (closest(outside) < gap)
+                return outside;
+            while (std::abs(inside - outside) > 1e-9) {
+                const double middle = (inside + outside) / 2;
+                (closest(middle) < gap ? inside : outside) = middle;
+            }
+            return outside;
+        };
+        const bool forever = !std::isfinite(reserved_.end) && closest(last_) < gap;
+        return TimeInterval{boundary(first_, nearest_), forever ? infinity : boundary(last_, nearest_)};
+    }
+
+  private:
+    double closest(double departure) const {
+        const double low = std::max(departure, reserved_.start);
+        const double high = std::max(low, std::min(departure + duration_, reserved_.end));
+        const auto offset = [&](double time) {
+            const double moved = duration_ > 0 ? std::clamp((time - departure) / duration_, 0.0, 1.0) : 0;
+            const double span = last_ - reserved_.start;
+            const double driven = span > 0 ? std::clamp((time - reserved_.start) / span, 0.0, 1.0) : 0;
+            const auto along = [&](float a, float b, float c, float d) {
+                return static_cast<float>(a + (double(b) - a) * moved - (c + (double(d) - c) * driven));
+            };
+            return Vec2{along(from_.x, to_.x, reserved_.from.x, reserved_.to.x),
+                        along(from_.y, to_.y, reserved_.from.y, reserved_.to.y)};
+        };
+        const std::array<Vec2, 2> path{offset(low), offset(high)};
+        return distance(minkowski_sum(shape_, convex_hull(path)), other_).distance;
+    }
+
+    ConvexShape shape_, other_;
+    TrajectorySegment reserved_;
+    Vec2 from_, to_;
+    double duration_, first_, last_, nearest_{};
+};
+
+ConvexShape random_shape(std::mt19937 &random) {
+    std::array<Vec2, 6> points;
+    const std::size_t count = std::size_t(1 + uniform_index(random, 6));
+    for (std::size_t i = 0; i < count; ++i) {
+        const float x = uniform_between(random, -0.4f, 0.4f);
+        points[i] = {x, uniform_between(random, -0.4f, 0.4f)};
+    }
+    const float radius = uniform_unit(random) < 0.5f ? 0 : uniform_between(random, 0, 0.2f);
+    return convex_hull(std::span<const Vec2>(points.data(), count), radius);
 }
 
 WeightedGrid random_grid(std::mt19937 &random, int columns, int rows, float blocked_share) {
@@ -357,6 +426,75 @@ TEST_CASE("blocked departures cover every conflicting departure and little more,
         conflicting_pairs += any ? 1 : 0;
     }
     CHECK(conflicting_pairs >= 15u);
+}
+
+TEST_CASE("blocked departures equal a search over the departure for random shapes, speeds and times") {
+    std::mt19937 random(17);
+    const Range coordinate{-2, 2}, start{0, 3}, length{0.05f, 4};
+    const double tolerance = 0.001, rounding = 1e-5, time_rounding = 1e-5;
+    std::array<int, 5> blocked_by_kind{};
+    int clear = 0;
+    for (int trial = 0; trial < 3000; ++trial) {
+        const float clearance = uniform_between(random, 0, 0.3f);
+        const PlanningShape reserved{random_shape(random), uniform_between(random, 0, 0.1f)};
+        const PlanningShape mover{random_shape(random), uniform_between(random, 0, 0.1f)};
+        const Vec2 from{coordinate(random), coordinate(random)}, q{coordinate(random), coordinate(random)};
+        Vec2 to{coordinate(random), coordinate(random)};
+        double duration = length(random);
+        const double begin = start(random);
+        TrajectorySegment segment{q, {coordinate(random), coordinate(random)}, begin, begin + length(random)};
+        const std::size_t kind = std::size_t(trial) % 5;
+        if (kind == 1) {
+            segment.to = q;
+        } else if (kind == 2) {
+            segment.to = q;
+            segment.end = infinity;
+        } else if (kind == 3) {
+            to = from;
+            duration = trial % 2 == 0 ? duration : 0;
+        } else if (kind == 4) {
+            const float share = uniform_between(random, -1.5f, 1.5f);
+            segment.to = q + (to - from) * share;
+        }
+        ReservationTable table(settings_with(clearance, tolerance));
+        table.reserve(0, reserved, std::array{segment});
+        const auto blocked = table.blocked_departures(mover, from, to, duration);
+        const SearchedDepartures search(mover.shape, from, to, duration, reserved.shape, segment);
+        const double gap =
+            double(clearance) + reserved.margin + mover.margin + table.settings().geometry.touching_distance;
+        const auto inner = search.within(gap - rounding), outer = search.within(gap + rounding);
+        CAPTURE(trial);
+        REQUIRE(blocked.size() <= 1u);
+        if (inner) {
+            REQUIRE(blocked.size() == 1u);
+            CHECK(blocked[0].begin <= inner->begin);
+            CHECK(blocked[0].end >= inner->end);
+            ++blocked_by_kind[kind];
+        }
+        if (!outer) {
+            CHECK(blocked.empty());
+            ++clear;
+        } else if (!blocked.empty()) {
+            CHECK(blocked[0].begin >= outer->begin - tolerance / 2 - time_rounding);
+            CHECK(blocked[0].end <= outer->end + tolerance / 2 + time_rounding);
+        }
+    }
+    CHECK(clear > 300);
+    for (const int count : blocked_by_kind)
+        CHECK(count > 100);
+}
+
+TEST_CASE(
+    "a corner passing at an angle blocks the departures of its rounded clearance, not of a square one") {
+    ReservationTable table(settings_with(1, 1e-6));
+    const PlanningShape shape = box_shape({0.5f, 0.5f});
+    const std::array<TrajectorySegment, 1> standing{TrajectorySegment{{0, 0}, {0, 0}, 0, infinity}};
+    table.reserve(1, shape, standing);
+    const double cut = std::sqrt(0.5);
+    const float inside = float(1 + cut - 0.01), outside = float(1 + cut + 0.01);
+    CHECK_FALSE(table.safe_intervals(shape, {inside, inside}).back().end == infinity);
+    CHECK(table.safe_intervals(shape, {outside, outside}).size() == 1u);
+    CHECK(table.safe_intervals(shape, {outside, outside})[0].end == infinity);
 }
 
 TEST_CASE("a move past a reservation that never ends has no route") {

@@ -10,6 +10,10 @@
 #include <vector>
 
 namespace kinetra {
+namespace detail {
+struct GrownShape;
+class SafeIntervalSearch;
+}
 
 struct PlanningShape {
     ConvexShape shape;
@@ -69,11 +73,17 @@ class ReservationTable {
                                                  double duration) const;
 
   private:
+    friend class detail::SafeIntervalSearch;
     struct Entry {
         std::size_t shape;
         Aabb bounds;
     };
     void rebuild();
+    std::vector<TimeInterval> safe_intervals(const PlanningShape &shape, Vec2 position,
+                                             std::vector<detail::GrownShape> &grown) const;
+    std::vector<TimeInterval> blocked_departures(const PlanningShape &shape, Vec2 from, Vec2 to,
+                                                 double duration,
+                                                 std::vector<detail::GrownShape> &grown) const;
     void candidates(const PlanningShape &shape, Vec2 from, Vec2 to, std::vector<std::size_t> &result) const;
 
     ReservationSettings settings_;
