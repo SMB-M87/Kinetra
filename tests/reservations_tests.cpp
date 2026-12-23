@@ -359,6 +359,29 @@ TEST_CASE("blocked departures cover every conflicting departure and little more,
     CHECK(conflicting_pairs >= 15u);
 }
 
+TEST_CASE("a move past a reservation that never ends has no route") {
+    Roadmap roadmap;
+    roadmap.add_node({0, 0});
+    roadmap.add_node({100, 0});
+    roadmap.add_edge(0, 1);
+    ReservationTable table(settings_with(2));
+    const PlanningShape shape = box_shape({10, 10});
+    const std::array<TrajectorySegment, 1> standing{TrajectorySegment{{50, 0}, {50, 0}, 0, infinity}};
+    table.reserve(1, shape, standing);
+    RouteRequest request;
+    request.goal = 1;
+    request.speed = 10;
+    request.shape = shape;
+    CHECK_FALSE(plan_route(roadmap, table, request));
+    roadmap.add_node({50, 60});
+    roadmap.add_edge(0, 2);
+    roadmap.add_edge(2, 1);
+    const auto around = plan_route(roadmap, table, request);
+    REQUIRE(around);
+    CHECK(around->nodes == std::vector<std::size_t>{0, 2, 1});
+    CHECK(std::isfinite(around->arrival));
+}
+
 TEST_CASE("a conflict shorter than the time tolerance is still found") {
     ReservationTable table(settings_with(0.1f, 0.5));
     const PlanningShape shape = box_shape({0.25f, 0.25f});

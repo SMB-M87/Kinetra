@@ -442,7 +442,7 @@ void SafeIntervalSearch::expand(const Record &record, std::size_t index) {
             for (const TimeInterval &blocked : no_departure)
                 if (blocked.begin < departure && departure < blocked.end)
                     departure = blocked.end;
-            if (departure > last)
+            if (departure > last || departure == infinity)
                 continue;
             reach(next, k, departure + duration, index, departure);
         }
