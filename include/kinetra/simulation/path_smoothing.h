@@ -72,11 +72,23 @@ SmoothedPath smooth_path(Vec2 start, std::span<const Vec2> route, const ClearTes
 
 Vec2 pursuit_target(Vec2 position, std::vector<Vec2> &route, float lookahead);
 
+Vec2 pursuit_target(Vec2 position, std::vector<Vec2> &route, float lookahead, const ClearTest &clear);
+
 inline auto pursuit(float lookahead) {
     if (!std::isfinite(lookahead) || !(lookahead > 0))
         throw std::invalid_argument("Pure pursuit requires a finite positive look-ahead");
     return [lookahead](Vec2 position, std::vector<Vec2> &route) {
         return pursuit_target(position, route, lookahead);
+    };
+}
+
+inline auto pursuit(float lookahead, ClearTest clear) {
+    if (!std::isfinite(lookahead) || !(lookahead > 0))
+        throw std::invalid_argument("Pure pursuit requires a finite positive look-ahead");
+    if (!clear)
+        throw std::invalid_argument("Pure pursuit requires a clear test");
+    return [lookahead, clear = std::move(clear)](Vec2 position, std::vector<Vec2> &route) {
+        return pursuit_target(position, route, lookahead, clear);
     };
 }
 
