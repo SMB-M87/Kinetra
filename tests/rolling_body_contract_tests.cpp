@@ -76,6 +76,36 @@ RollingControls carving() {
     return controls;
 }
 
+struct Ball {
+    Vec3 place{};
+    float radius{};
+};
+
+constexpr std::size_t ball_count = RollingState::wheel_count + 1;
+
+Ball ball(const RollingBody &body, std::size_t index) {
+    if (index < RollingState::wheel_count)
+        return {body.wheel(index), body.settings().wheel_radius};
+    return {body.state().position, body.settings().weight_radius};
+}
+
+RollingBody flier(float speed) {
+    RollingSettings settings = without_drag();
+    settings.gravity = {};
+    return rider_at(settings, {0, 0, 3}, {}, height, {speed, 0, 0});
+}
+
+Solid pebble(Vec3 place) {
+    return Solid{box_block({0.002f, 0.002f, 0.002f}), Pose{place, {}}};
+}
+
+RollingState stepped(RollingBody body, const SolidScene &scene) {
+    RollingControls controls;
+    controls.weight = {0, 0, height};
+    body.step(scene, controls, step);
+    return body.state();
+}
+
 }
 
 TEST_CASE("a ride to the left is the mirror image of the same ride to the right") {
@@ -719,4 +749,73 @@ TEST_CASE("a body rolls off a ledge between rows of beads that are nearer than w
     }
     CHECK(above > 20);
     CHECK(below > 20);
+}
+
+TEST_CASE("each wheel and the weight stop at a pebble in their own way, though it lies between two steps") {
+    const RollingBody start = flier(60);
+    const float path = 60 * step;
+    for (std::size_t index = 0; index < ball_count; ++index) {
+        CAPTURE(index);
+        const auto [place, radius] = ball(start, index);
+        const Vec3 middle = place + Vec3{path / 2, 0, 0};
+        const RollingBody ended{start.settings(), stepped(start, scene_of({pebble(middle)}))};
+        CHECK(ball(ended, index).place.x < middle.x);
+        CHECK(depth({pebble(middle)}, ended) <= 0.2f * wheel_radius);
+        CHECK(ended.state().velocity.x < 60);
+    }
+}
+
+TEST_CASE("each wheel and the weight touch what lies within their own radius of their path and no more") {
+    const RollingBody start = flier(60);
+    const float path = 60 * step;
+    const RollingState free = stepped(start, SolidScene{});
+    CHECK(free.velocity == start.state().velocity);
+    for (std::size_t index = 0; index < ball_count; ++index) {
+        CAPTURE(index);
+        const auto [place, radius] = ball(start, index);
+        const float side = index < RollingState::wheel_count ? -1.f : 1.f;
+        const auto beside = [&](float share) {
+            return scene_of({pebble(place + Vec3{path / 2, 0, side * (share * radius + 0.002f)})});
+        };
+        CHECK_FALSE(stepped(start, beside(0.7f)).velocity == start.state().velocity);
+        const RollingState past = stepped(start, beside(1.1f));
+        CHECK(past.velocity == start.state().velocity);
+        CHECK(past.position.x == doctest::Approx(free.position.x).epsilon(1e-5));
+    }
+}
+
+TEST_CASE("a step on the path of the step before sees the scene and the settings of now") {
+    const RollingBody start = flier(60);
+    const float path = 60 * step;
+    RollingControls controls;
+    controls.weight = {0, 0, height};
+    const RollingState free = stepped(start, SolidScene{});
+    for (std::size_t index = 0; index < ball_count; ++index) {
+        CAPTURE(index);
+        const auto [place, radius] = ball(start, index);
+        const float side = index < RollingState::wheel_count ? -1.f : 1.f;
+        RollingBody used = start;
+        SolidScene scene;
+        const auto again = [&] {
+            used.state(start.state());
+            used.step(scene, controls, step);
+            return used.state();
+        };
+        CHECK(again() == free);
+        const SolidHandle near = scene.insert(pebble(place + Vec3{path / 2, 0, side * 0.5f * radius}));
+        const RollingState hit = again();
+        CHECK_FALSE(hit == free);
+        CHECK(hit == stepped(start, scene));
+        scene.remove(near);
+        CHECK(again() == free);
+        scene.insert(pebble(place + Vec3{path / 2, 0, side * 1.2f * radius}));
+        CHECK(again().velocity == free.velocity);
+        RollingSettings larger = start.settings();
+        larger.wheel_radius *= 1.6f;
+        larger.weight_radius *= 1.6f;
+        used.settings(larger);
+        const RollingState wide = again();
+        CHECK_FALSE(wide.velocity == free.velocity);
+        CHECK(wide == stepped(RollingBody{larger, start.state()}, scene));
+    }
 }
