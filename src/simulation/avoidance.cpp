@@ -546,6 +546,7 @@ AvoidanceSettings checked_settings(const AvoidanceAgent &agent, Vec2 preferred, 
 
 struct SoftConstraints {
     std::vector<Plane> planes;
+    std::vector<std::uint64_t> ids;
     Vec2 preferred;
 };
 SoftConstraints soft_constraints(const AvoidanceAgent &agent, Vec2 preferred,
@@ -578,8 +579,11 @@ SoftConstraints soft_constraints(const AvoidanceAgent &agent, Vec2 preferred,
     for (std::size_t i = 0; i < ordered.size(); ++i) {
         if (i && ordered[i]->id == ordered[i - 1]->id)
             throw std::invalid_argument("Avoidance neighbor IDs must be unique");
-        if (!ordered[i]->hard_only)
-            result.planes.push_back(constraint(agent, *ordered[i], dt, settings));
+        if (ordered[i]->hard_only)
+            continue;
+        result.planes.push_back(constraint(agent, *ordered[i], dt, settings));
+        if (settings.guarantee == AvoidanceGuarantee::hard)
+            result.ids.push_back(ordered[i]->id);
     }
     if (conflict)
         preferred -= perpendicular(normalized(preferred)) *
@@ -761,7 +765,8 @@ AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
         std::vector<Plane> planes;
         double rounding{};
     };
-    const auto settle = [&](std::span<const detail::HardConstraint> limits, std::vector<Plane> all) {
+    const auto settle = [&](std::span<const detail::HardConstraint> limits, std::vector<Plane> all,
+                            const Problem &problem) {
         const Vec2 solution = solved(all, limits.size(), stop, problem);
         const AvoidanceResult aim = finished(agent, solution, soft.planes, dt, settings);
         if (within(limits, agent, aim, model))
@@ -772,12 +777,14 @@ AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
         return Settled{aim, scaled_back(agent, solution, stop, limits, soft.planes, dt, settings, model),
                        false, std::move(all)};
     };
-    const Settled settled = settle(hard, std::move(planes));
+    const Settled settled = settle(hard, std::move(planes), problem);
     AvoidanceResult result = settled.result;
     const auto slack = [&](std::size_t i, const AvoidanceResult &at) {
         return std::min(detail::hard_slack(hard[i], agent, at.velocity, at.acceleration, model) / dt,
                         dot_precise(settled.planes[i].normal, at.velocity) - settled.planes[i].minimum);
     };
+    Problem unturned = problem;
+    unturned.preferred = preferred;
     const auto settled_with = [&](const std::vector<bool> &held) {
         std::vector<detail::HardConstraint> limits;
         std::vector<Plane> all;
@@ -786,8 +793,14 @@ AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
                 limits.push_back(hard[i]);
                 all.push_back(settled.planes[i]);
             }
-        all.insert(all.end(), soft.planes.begin(), soft.planes.end());
-        return settle(limits, std::move(all));
+        for (std::size_t j = 0; j < soft.planes.size(); ++j) {
+            const auto of = std::find_if(hard.begin(), hard.end(), [&](const auto &constraint) {
+                return constraint.id == soft.ids[j];
+            });
+            if (of == hard.end() || held[static_cast<std::size_t>(of - hard.begin())])
+                all.push_back(soft.planes[j]);
+        }
+        return settle(limits, std::move(all), unturned);
     };
     const auto apart = [&](const Settled &a, const Settled &b) {
         return length(a.result.velocity - b.result.velocity) >
@@ -821,9 +834,12 @@ AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
         }
         return found;
     };
+    const Settled straight = beside.empty() || soft.preferred == preferred
+                                 ? settled
+                                 : settled_with(std::vector<bool>(hard.size(), true));
     while (!beside.empty()) {
         const Settled before = settled_with(holds);
-        if (!apart(before, settled))
+        if (!apart(before, straight))
             break;
         auto found = changing(holds, before);
         if (found.empty()) {

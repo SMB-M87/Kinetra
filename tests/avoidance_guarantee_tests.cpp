@@ -844,6 +844,31 @@ TEST_CASE("Two neighbors that hold an agent equally are both named, and a wall i
     CHECK(free == 360);
 }
 
+TEST_CASE("A neighbor with an ORCA plane of its own is named where it holds an agent, and only there") {
+    const auto settings = guaranteed_settings(1);
+    const auto stopped_by = [&](const AvoidanceAgent &agent, const std::vector<AvoidanceAgent> &neighbors) {
+        return avoid_collisions(agent, {1, 0}, neighbors, dt, settings).bound_by;
+    };
+    const float turn = 0.785398163f;
+    const auto agent = box_agent(1, {}, {0.25f, 0.25f});
+    const auto slanted =
+        hard_only_wall(9, rotated({0.25f * std::sqrt(2.f) + 0.350002f, 0}, turn), {0.25f, 4}, turn);
+    const auto across = hard_only_wall(9, {0.600002f, 0}, {0.25f, 4}, 0);
+    const auto ahead = box_agent(4, {0.600002f, 0}, {0.25f, 0.25f});
+    const auto below = box_agent(5, {0, -0.600002f}, {0.25f, 0.25f});
+    const auto behind = box_agent(6, {-0.600002f, 0}, {0.25f, 0.25f});
+    CHECK(stopped_by(agent, {slanted, below}) == std::vector<std::uint64_t>{5, 9});
+    CHECK(length(avoid_collisions(agent, {1, 0}, std::vector{slanted}, dt, settings).velocity) > 0.09f);
+    CHECK(stopped_by(agent, {across, below}) == std::vector<std::uint64_t>{9});
+    CHECK(stopped_by(agent, {across, behind}) == std::vector<std::uint64_t>{9});
+    CHECK(stopped_by(agent, {across, below, behind}) == std::vector<std::uint64_t>{9});
+    CHECK(stopped_by(agent, {ahead, behind}) == std::vector<std::uint64_t>{4});
+    auto moving = agent;
+    moving.velocity = {1, 0};
+    CHECK(stopped_by(agent, {below}).empty());
+    CHECK(stopped_by(moving, {below}).empty());
+}
+
 TEST_CASE("A neighbor that starts too close is named while the agent presses against it") {
     const auto settings = guaranteed_settings(1);
     auto close = wall(7, {1.05f, 0}, {0.5f, 2});
