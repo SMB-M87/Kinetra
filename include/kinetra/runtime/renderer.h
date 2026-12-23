@@ -61,6 +61,7 @@ class Renderer {
     void image(const std::shared_ptr<const RgbaImage> &image, Vec2 top_left, Vec2 size);
     bool text_available();
     void force_text_fallback(bool forced);
+    bool shadows_available() const;
     void glyphs(std::span<const GlyphQuad> quads, Color color, GlyphOutline outline = {});
     float opacity() const { return opacity_; }
     void smooth_edges(bool smooth) { smooth_edges_ = smooth; }
