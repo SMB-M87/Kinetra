@@ -1,6 +1,6 @@
-# Kinetra's six libraries and what they link to
+# Kinetra's seven libraries and what they link to
 
-Kinetra is built as six libraries, so that a program links only what it needs. The split follows one question: does this code need a screen? This page tells what each library links to, which parts are headers you only include, and the rules that keep the graphics code in one place. The [architecture](Engine-architecture) introduces the six.
+Kinetra is built as seven libraries, so that a program links only what it needs. The split follows one question: does this code need a screen? This page tells what each library links to, which parts are headers you only include, and the rules that keep the graphics code in one place. The [architecture](Engine-architecture) introduces the seven.
 
 ## Table of contents
 
@@ -16,12 +16,13 @@ Kinetra is built as six libraries, so that a program links only what it needs. T
 
 ```mermaid
 flowchart TD
-    App["A game"] --> Launcher & Runtime & Control & Simulation & Experiment & Film
+    App["A game"] --> Launcher & Runtime & Control & Simulation & Experiment & Film & Network
     Launcher --> Runtime
     Control --> Simulation
     Control -.->|private| Experiment
     Runtime -.->|private| Platform["SDL2 and OpenGL"]
-    Control -.->|private| Sockets["the system's sockets"]
+    Control -.->|private| Network
+    Network -.->|private| Sockets["the system's sockets"]
     Experiment -.->|private| Threads["the system's threads"]
 ```
 
@@ -31,8 +32,9 @@ Each library has its own folder under `include/kinetra/`, except the launcher, w
 
 - **Simulation** needs nothing but the C++ standard library.
 - **Experiment** needs only threads, because it runs many rounds at the same time. It borrows the random number generator of the simulation, but that is a header, so the two are not linked.
-- **Control** builds on Simulation, because the commands it takes reach into a running world: its debug rows, its clock, its inspector. It uses Experiment inside, to play several rounds in parallel. The connection to an agent is the project's own code on top of the system's sockets.
+- **Control** builds on Simulation, because the commands it takes reach into a running world: its debug rows, its clock, its inspector. It uses Experiment inside, to play several rounds in parallel. Its connection to an agent goes through the sockets of Network, also inside.
 - **Film** needs nothing but the C++ standard library, and no other library of Kinetra links it.
+- **Network** links no other library of Kinetra. It holds all code that talks to the system's sockets, and the [messages to other programs](Engine-network) on top of them.
 - **Runtime** draws through OpenGL 3.3, or OpenGL ES 3.0 if you build for that, and uses SDL2 for the window, the input and the sound. It does not link Simulation.
 - **Launcher** builds on Runtime.
 
@@ -73,7 +75,7 @@ One header crosses the gap. `body_view.h` belongs to Runtime but draws a body of
 
 The rules below keep the world free of graphics code. They matter most when you add an `#include`.
 
-**SDL and OpenGL stay inside Runtime.** Only its source files include them. Simulation, Experiment, Control, Film and everything in `view/` never do, and neither do Runtime's own public headers. That is why most of the engine can be built and tested on a machine without a display.
+**SDL and OpenGL stay inside Runtime.** Only its source files include them. Simulation, Experiment, Control, Film, Network and everything in `view/` never do, and neither do Runtime's own public headers. That is why most of the engine can be built and tested on a machine without a display.
 
 **Control needs no window either.** Every lab can link it, also in a test. It reads and writes streams and leaves files to its caller.
 

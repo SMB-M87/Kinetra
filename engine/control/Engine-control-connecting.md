@@ -97,4 +97,4 @@ The socket is not thread-safe: use it from the frame loop only.
 - The log gets a line for each command, in the category `control`, with the text and whether it worked.
 - `receive()` never waits longer than you allow.
 
-The code is in [interpreter.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/control/interpreter.h), [socket.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/control/socket.h) and [socket.cpp](https://github.com/SMB-M87/Kinetra/blob/main/src/control/socket.cpp).
+The code is in [interpreter.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/control/interpreter.h), [socket.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/control/socket.h) and [socket.cpp](https://github.com/SMB-M87/Kinetra/blob/main/src/control/socket.cpp), on top of the system calls in [tcp.cpp](https://github.com/SMB-M87/Kinetra/blob/main/src/network/tcp.cpp).

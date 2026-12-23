@@ -28,7 +28,7 @@ First ask whether it belongs here at all. This library knows no game. A command 
 
 **How an episode moves time.** Its recording must still replay to the last tick. A game does not write a loop of its own to play rounds; it uses `run_episodes()`.
 
-**The socket.** Keep everything that differs per system in [socket.cpp](https://github.com/SMB-M87/Kinetra/blob/main/src/control/socket.cpp), and use no library.
+**The socket.** Keep everything that differs per system in [tcp.cpp](https://github.com/SMB-M87/Kinetra/blob/main/src/network/tcp.cpp), and use no library. That file belongs to [Network](Engine-network#changing-and-testing-the-library), whose client and broker use it too, so run the `kinetra_mqtt` suites as well when you change it.
 
 ## Tests
 

@@ -84,7 +84,7 @@ The builds, each started with `cmake --workflow --preset <name>`:
 | `windows-headless`, `windows-native` | `windows` | The same as `headless` and `ci`, on Windows |
 | `web` | `web` | The tests without a window give the same results as WebAssembly, except those labelled `soak` or `slow` |
 
-Two more programs run beside the presets. The [external consumer](Tools-tests#external-consumer), on Linux and Windows, proves that a project outside this repository can use Kinetra. And on Windows one graphics test runs *without* the software OpenGL and has to fail. If it passed, the other graphics tests might not have used it either.
+Three more things run beside the presets. The [external consumer](Tools-tests#external-consumer), on Linux and Windows, proves that a project outside this repository can use Kinetra. And on Windows one graphics test runs *without* the software OpenGL and has to fail. If it passed, the other graphics tests might not have used it either. On Linux the [suite against a real Mosquitto](Engine-network#changing-and-testing-the-library) runs once more, and there it fails when Mosquitto is missing instead of being skipped.
 
 ## After a failure
 

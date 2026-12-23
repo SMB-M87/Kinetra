@@ -15,7 +15,7 @@ When CI is slow or red for no reason in the code, the cause is usually in the ma
 
 ## Linux
 
-The job runs in an Ubuntu 24.04 LTS container and installs the [development packages](Work-development#dependencies-and-options), plus Git and two packages for Python. A run takes about two minutes.
+The job runs in an Ubuntu 24.04 LTS container and installs the [development packages](Work-development#dependencies-and-options), plus Git, two packages for Python, and Mosquitto with its tools for the [network tests](Engine-network#changing-and-testing-the-library). A run takes about two minutes.
 
 The packages come from Ubuntu's mirror inside Azure, where GitHub's machines are. The public server was once so slow that a run was still downloading after an hour. The mirror gets 90 seconds to deliver the lists and the packages; then the step falls back to the sources of the image. So a mirror that hangs costs two minutes and not the run. If one of the lists fails to download the step does not go on with half of them.
 
