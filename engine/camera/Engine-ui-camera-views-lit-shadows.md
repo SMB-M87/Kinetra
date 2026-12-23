@@ -53,7 +53,30 @@ A map has a fixed number of pixels, and they are spread over everything it holds
 
 *Takeaway:* keep the pieces of a park together, and let the land around it be one wide piece.
 
-**Moving pieces share one map as well.** A single rider gets millimetres per pixel. Riders within 15 metres of each other are fine, but from about 30 metres apart a board that lies on the ground loses its shadow. Moving pieces beyond the haze do not count, and cast no shadow.
+### Moving pieces far apart
+
+Two riders at opposite ends of a park have only empty ground between them. One map over both would spend nearly all its pixels on that ground, and a board lying on it would lose its shadow. So the runtime divides the moving map into parts: pieces that stand together, as the sun sees them, form a group, and each group gets a part of its own. However far apart eight riders are, their shadows are as sharp as when they stand side by side: less than a centimetre to a pixel.
+
+| Groups | The moving map |
+| --- | --- |
+| 1 | Whole |
+| 2 to 4 | 2 by 2 parts |
+| 5 to 9 | 3 by 3 parts |
+| More than 9 | 3 by 3 parts, after groups have been joined until nine are left. The group nearest the eye is among the last to be joined |
+
+*Takeaway:* up to nine groups all stay sharp; beyond that, the shadows near the eye come first.
+
+The map stays whole when parts would not make it finer. Then distance counts again, and low boards far apart can lose their shadow. Two things cause that:
+
+- **One very wide moving piece.** Among eight riders 30 metres apart, a piece of 20 metres does no harm, but one of 22 metres makes all their shadows coarse.
+- **A crowd.** With 64 moving pieces spread over 40 × 40 m, the one nearest the eye has a sharp part in only about a third of the frames.
+
+A shadow can also change while its own board lies still, because the others ride:
+
+- **Its front edge can jump,** by up to about 3 cm in one frame, when a pixel of its part doubles or halves. The side edges move by a few millimetres at most.
+- **With more than nine groups, a shadow farther from the eye can come and go** from one frame to the next, because other groups are joined.
+
+Moving pieces beyond the haze, or wider than it, do not count for the map. Do not rely on their shadow.
 
 ## Cost and settings
 
@@ -81,8 +104,9 @@ Two habits keep the cost low:
 ## Invariants and contracts
 
 - `runtime.draw` throws `std::invalid_argument` for a negative number of pixels. A size from 1 to 15 becomes 16, and one larger than the driver can make becomes the largest it can.
-- The picture depends on the scene alone, not on the frames before it.
-- The width of the moving map changes only by doubling or halving, and its middle moves by whole pixels, so the edge of a shadow does not crawl while something else moves.
+- The picture depends on the scene and, for the shadows of moving pieces, a little on the frame before it. Groups that were joined stay joined a little longer, and a whole map is divided only when that clearly helps, so that a rider at the limit does not switch the parts back and forth. The same scene can therefore have slightly sharper or softer shadows after another history.
+- A pixel of the moving map, or of a part of it, changes in size only by doubling or halving, and the middle moves by whole pixels. So the edge of a shadow does not crawl while something else moves, but it can [jump](#moving-pieces-far-apart) at such a step.
+- Dividing the moving map adds no draw calls and no triangles.
 - A surface in the sun gets no stripes of its own shadow, whatever its slope. For that, the place that asks for light is lifted off the surface by about the width of the soft edge.
 - On a coarsely divided round shape, the edge between light and shade follows the triangles.
 - A driver may refuse a map. Scenes are then drawn without shadows for as long as the window lives, and the log gets one warning in the [category](Work-workbench-log#categories) `runtime.scene` with the reason.
