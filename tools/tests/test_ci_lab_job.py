@@ -239,6 +239,18 @@ class LabJob(unittest.TestCase):
                 with self.subTest(mark=mark):
                     self.assertTrue("***" in text or mark in text, f"a test marked ***{mark} is overlooked")
 
+    def test_unfinished_tests_are_searched_for_one_that_hangs(self) -> None:
+        parts = ("started but have no result", "re-run this job", "stops again with the same test unfinished", "hangs")
+        for base in (BASE_SHA, None):
+            for lab_pull in ("", "1367"):
+                with self.subTest(base=base, lab_pull=lab_pull):
+                    run = self.run_job(base=base, lab_pull=lab_pull, stop=STOPS["the tests ignore the first signal"])
+                    for text in (run.errors[0], run.summary):
+                        for part in (*parts, "wiki/Work-workflow#the-lab-check"):
+                            self.assertIn(part, text)
+                        places = [text.index(part) for part in parts]
+                        self.assertEqual(places, sorted(places))
+
     def test_a_broken_build_runs_no_tests_and_is_reported_as_one(self) -> None:
         for breaks in ("cmake --preset", "cmake --build"):
             for base in (BASE_SHA, None):
