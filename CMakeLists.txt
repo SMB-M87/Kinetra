@@ -100,7 +100,12 @@ target_include_directories(kinetra_film PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include)
 set_target_properties(kinetra_film PROPERTIES CXX_EXTENSIONS OFF)
 
-add_library(kinetra_network src/network/mqtt_packet.cpp src/network/mqtt_topic.cpp src/network/tcp.cpp)
+add_library(kinetra_network
+    src/network/mqtt_memory.cpp
+    src/network/mqtt_packet.cpp
+    src/network/mqtt_topic.cpp
+    src/network/tcp.cpp
+)
 add_library(Kinetra::Network ALIAS kinetra_network)
 target_compile_features(kinetra_network PUBLIC cxx_std_20)
 target_include_directories(kinetra_network PUBLIC
@@ -410,6 +415,8 @@ if(BUILD_TESTING)
         SOURCES tests/film_tests.cpp LIBRARIES Kinetra::Film)
     kinetra_add_doctest(kinetra_mqtt_packet_tests PREFIX kinetra_mqtt_packet
         SOURCES tests/mqtt_packet_tests.cpp LIBRARIES Kinetra::Network)
+    kinetra_add_doctest(kinetra_mqtt_memory_tests PREFIX kinetra_mqtt_memory
+        SOURCES tests/mqtt_memory_tests.cpp LIBRARIES Kinetra::Network)
     kinetra_add_doctest(kinetra_tests PREFIX kinetra_behavior
         SOURCES tests/simulation_tests.cpp LIBRARIES Kinetra::Simulation)
 endif()
