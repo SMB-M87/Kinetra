@@ -68,6 +68,7 @@ class SolidScene {
     struct Met {
         const Placed *placed{};
         float distance{};
+        std::optional<SurfacePoint> surface{};
     };
     class SeamSearch;
     class Strips {
