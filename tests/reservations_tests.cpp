@@ -520,6 +520,166 @@ TEST_CASE("a move past a reservation that never ends has no route") {
     CHECK(std::isfinite(around->arrival));
 }
 
+PlanningShape disc(float radius) {
+    const std::array<Vec2, 1> center{Vec2{0, 0}};
+    return {convex_hull(center, radius)};
+}
+
+PlanningShape round_polygon(std::size_t corners, float reach, float turn, float flatness = 1) {
+    std::vector<Vec2> points;
+    for (std::size_t i = 0; i < corners; ++i) {
+        const double angle = turn + 2 * std::acos(-1.0) * double(i) / double(corners);
+        points.push_back({float(reach * std::cos(angle)), float(reach * flatness * std::sin(angle))});
+    }
+    return {convex_hull(points)};
+}
+
+void check_careful(const TimeInterval &blocked, double begin, double end, double tolerance) {
+    CHECK(blocked.begin <= begin);
+    CHECK(blocked.begin >= begin - tolerance);
+    CHECK(blocked.end >= end);
+    CHECK(blocked.end <= end + tolerance);
+}
+
+TEST_CASE("a move past a standing disc is blocked for exactly the chord through its clearance") {
+    for (const double clock : {0.0, 1e6}) {
+        CAPTURE(clock);
+        ReservationTable table(settings_with(0.1f));
+        const std::array<TrajectorySegment, 1> standing{
+            TrajectorySegment{{0, 0.3f}, {0, 0.3f}, clock + 20, clock + 30}};
+        table.reserve(1, disc(0.2f), standing);
+        const auto blocked = table.blocked_departures(disc(0.2f), {-5, 0}, {5, 0}, 10);
+        REQUIRE(blocked.size() == 1u);
+        check_careful(blocked[0], clock + 20 - 5.4, clock + 30 - 4.6, 0.001);
+    }
+}
+
+TEST_CASE("two discs crossing at right angles block root two times their clearance on either side") {
+    ReservationTable table(settings_with(0.1f));
+    const std::array<TrajectorySegment, 1> crossing{TrajectorySegment{{0, -5}, {0, 5}, 100, 110}};
+    table.reserve(1, disc(0.2f), crossing);
+    const auto blocked = table.blocked_departures(disc(0.2f), {-5, 0}, {5, 0}, 10);
+    REQUIRE(blocked.size() == 1u);
+    const double reach = 0.5 * std::sqrt(2.0);
+    check_careful(blocked[0], 100 - reach, 100 + reach, 0.001);
+}
+
+TEST_CASE("the nose of a mover blocks first and its tail last") {
+    ReservationTable table(settings_with(0.1f));
+    const std::array<TrajectorySegment, 1> standing{TrajectorySegment{{0, 0}, {0, 0}, 100, 101}};
+    table.reserve(1, disc(0), standing);
+    const std::array<Vec2, 3> corners{Vec2{2, 0}, Vec2{0, 0.5f}, Vec2{0, -0.5f}};
+    const PlanningShape arrow{convex_hull(corners)};
+    const auto forward = table.blocked_departures(arrow, {-10, 0}, {10, 0}, 20);
+    REQUIRE(forward.size() == 1u);
+    check_careful(forward[0], 100 - 10.1, 101 - 7.9, 0.001);
+    const auto backward = table.blocked_departures(arrow, {10, 0}, {-10, 0}, 20);
+    REQUIRE(backward.size() == 1u);
+    check_careful(backward[0], 100 - 12.1, 101 - 9.9, 0.001);
+}
+
+TEST_CASE("shapes with the most core points a planning shape allows are answered at every size and turn") {
+    for (const float reach : {0.3f, 0.45f, 1.0f, 25.0f})
+        for (const float ratio : {0.5f, 1.0f, 1.7f, 3.0f})
+            for (const float turn : {0.0f, 0.01f, 0.3f}) {
+                const PlanningShape mover = round_polygon(PlanningShape::max_points, reach, turn);
+                const PlanningShape other = round_polygon(PlanningShape::max_points, reach * ratio, turn);
+                ReservationTable table(settings_with(0.1f));
+                const std::array<TrajectorySegment, 1> standing{TrajectorySegment{{0, 0}, {0, 0}, 0, 10}};
+                table.reserve(1, other, standing);
+                CHECK(table.blocked_departures(mover, {-100, 0}, {100, 0}, 5).size() == 1u);
+            }
+}
+
+TEST_CASE("departures outside the blocked ones never conflict, also for large, flat and distant shapes") {
+    std::mt19937 random(29);
+    int blocked_moves = 0;
+    for (int trial = 0; trial < 1500; ++trial) {
+        CAPTURE(trial);
+        const bool distant = trial % 3 == 0;
+        const float scale = distant ? 100.0f : 1.0f, origin = distant ? 8000.0f : 0.0f;
+        const Range place{origin - 4 * scale, origin + 4 * scale}, size{0.5f * scale, scale}, turn{0, 6};
+        const float flatness = trial % 2 == 0 ? 0.001f : 1.0f;
+        const auto shape = [&] {
+            const std::size_t corners = std::size_t(3 + uniform_index(random, 30));
+            const float reach = size(random);
+            return round_polygon(corners, reach, turn(random), flatness);
+        };
+        const auto spot = [&] {
+            const float x = place(random);
+            return Vec2{x, place(random)};
+        };
+        const PlanningShape mover = shape(), other = shape();
+        const Vec2 from = spot(), to = spot(), first = spot(), second = spot();
+        const double duration = uniform_between(random, 0.05f, 6);
+        const double start = uniform_between(random, 0, 3);
+        const double end = start + uniform_between(random, 0.05f, 6);
+        ReservationTable table(settings_with(0.05f * scale));
+        table.reserve(1, other, std::array{TrajectorySegment{first, second, start, end}});
+        const auto blocked = table.blocked_departures(mover, from, to, duration);
+        REQUIRE(blocked.size() <= 1u);
+        const auto conflicts_at = [&](double departure) {
+            return table.conflicts(mover, {from, to, departure, departure + duration});
+        };
+        if (blocked.empty()) {
+            for (int step = 0; step <= 20; ++step)
+                CHECK_FALSE(conflicts_at(start - duration + (end - start + duration) * step / 20));
+            continue;
+        }
+        ++blocked_moves;
+        CHECK_FALSE(conflicts_at(blocked[0].begin));
+        CHECK_FALSE(conflicts_at(blocked[0].end));
+        CHECK_FALSE(conflicts_at(blocked[0].begin - 0.01));
+        CHECK_FALSE(conflicts_at(blocked[0].end + 0.01));
+    }
+    CHECK(blocked_moves > 300);
+}
+
+TEST_CASE("a mover passes a place before an endless reservation of it begins, and not after") {
+    Roadmap roadmap;
+    roadmap.add_node({0, 0});
+    roadmap.add_node({100, 0});
+    roadmap.add_edge(0, 1);
+    ReservationTable table(settings_with(2));
+    const PlanningShape shape = box_shape({10, 10});
+    const std::array<TrajectorySegment, 1> later{TrajectorySegment{{50, 0}, {50, 0}, 20, infinity}};
+    table.reserve(1, shape, later);
+    RouteRequest request;
+    request.goal = 1;
+    request.speed = 10;
+    request.shape = shape;
+    request.start_time = 12.7;
+    const auto before = plan_route(roadmap, table, request);
+    REQUIRE(before);
+    CHECK(before->arrival == doctest::Approx(22.7).epsilon(1e-9));
+    request.start_time = 12.9;
+    CHECK_FALSE(plan_route(roadmap, table, request));
+}
+
+TEST_CASE("one route keeps the clearance that belongs to each reserved shape") {
+    Roadmap roadmap;
+    for (const float x : {0.0f, 100.0f, 200.0f})
+        roadmap.add_node({x, 0});
+    roadmap.add_edge(0, 1);
+    roadmap.add_edge(1, 2);
+    ReservationTable table(settings_with(1));
+    const std::array<TrajectorySegment, 1> small{TrajectorySegment{{50, 0}, {50, 0}, 0, 10}};
+    const std::array<TrajectorySegment, 1> large{TrajectorySegment{{150, 0}, {150, 0}, 0, 30}};
+    table.reserve(1, box_shape({1, 1}), small);
+    table.reserve(2, box_shape({20, 20}), large);
+    RouteRequest request;
+    request.goal = 2;
+    request.speed = 10;
+    request.shape = box_shape({1, 1});
+    const auto route = plan_route(roadmap, table, request);
+    REQUIRE(route);
+    REQUIRE(route->segments.size() == 4u);
+    CHECK(route->segments[1].end >= 15.3);
+    CHECK(route->segments[1].end <= 15.301);
+    CHECK(route->arrival >= 37.2);
+    CHECK(route->arrival <= 37.201);
+}
+
 TEST_CASE("a conflict shorter than the time tolerance is still found") {
     ReservationTable table(settings_with(0.1f, 0.5));
     const PlanningShape shape = box_shape({0.25f, 0.25f});
