@@ -60,6 +60,7 @@ add_library(kinetra_simulation
     src/simulation/right_of_way.cpp
     src/simulation/weighted_grid.cpp
     src/simulation/steering.cpp
+    src/view/pixel_canvas.cpp
     src/view/sky_light.cpp
     src/view/surface_mesh.cpp
 )
@@ -267,7 +268,8 @@ if(BUILD_TESTING)
     kinetra_add_doctest(kinetra_undo_history_tests PREFIX kinetra_undo_history
         SOURCES tests/undo_history_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_presentation_tests PREFIX kinetra_presentation
-        SOURCES tests/presentation_tests.cpp tests/slowdown_tests.cpp LIBRARIES Kinetra::Simulation)
+        SOURCES tests/presentation_tests.cpp tests/slowdown_tests.cpp tests/pixel_canvas_tests.cpp
+        LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_ui_layout_tests PREFIX kinetra_ui_layout
         SOURCES tests/ui_layout_tests.cpp tests/ui_tree_rows_tests.cpp tests/color_vision_tests.cpp
         LIBRARIES Kinetra::Simulation)

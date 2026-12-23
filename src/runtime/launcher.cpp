@@ -555,7 +555,8 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
     return start();
 }
 void LaunchMenu::draw(Runtime &runtime, std::string_view error,
-                      const std::function<void(Runtime &, ui::Rect)> &picture) const {
+                      const std::function<void(Runtime &, ui::Rect)> &picture,
+                      const std::function<void(Runtime &)> &panel) const {
     const Vec2 viewport = runtime.camera.viewport;
     const auto layout = this->layout(viewport);
     const float scale = layout.scale;
@@ -643,6 +644,8 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error,
                              arrow_lit(layout.previous_page));
         ui::draw_text_button(runtime, look, layout.next_page, ">", scale, arrow_lit(layout.next_page));
     }
+    if (panel)
+        panel(runtime);
     error_panel::draw(runtime, error, real_pointer_, std::nullopt,
                       error == error_text_ ? error_first_line_ : 0);
     runtime.end();

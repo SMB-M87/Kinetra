@@ -2,6 +2,7 @@
 
 #include <kinetra/runtime/renderer.h>
 #include <kinetra/view/color_vision.h>
+#include <kinetra/view/pixel_canvas.h>
 
 #include <glad/glad.h>
 
@@ -18,7 +19,7 @@ constexpr std::size_t channels = 4;
 constexpr float brightest = 255, display_gamma = 2.2f;
 
 std::uint8_t stored(float light) {
-    return static_cast<std::uint8_t>(std::lround(std::clamp(from_linear(light), 0.f, 1.f) * brightest));
+    return color_byte(from_linear(light));
 }
 
 std::vector<std::uint8_t> with_linear_light(std::span<const std::uint8_t> pixels) {

@@ -14,6 +14,10 @@ namespace {
 constexpr double unreached = std::numeric_limits<double>::infinity();
 constexpr std::uint8_t right_link = 1;
 constexpr std::uint8_t up_link = 2;
+constexpr std::uint8_t left_link = 4;
+constexpr std::uint8_t down_link = 8;
+constexpr std::uint8_t goal_cell = 16;
+constexpr std::uint8_t near_goal = 32;
 
 std::size_t slot(int id) {
     return static_cast<std::size_t>(id);
@@ -36,6 +40,10 @@ double upwind(double a, double b, double hx, double hy, double f) {
     const double both = (linear + std::sqrt(discriminant)) / quadratic;
     return both >= std::max(a, b) ? std::min(both, one_sided) : one_sided;
 }
+
+Vec2 longest(Vec2 d) {
+    return std::abs(d.x) >= std::abs(d.y) ? Vec2{d.x, 0} : Vec2{0, d.y};
+}
 }
 
 DistanceField::DistanceField(const WeightedGrid &grid, Vec2 goal, Vec2 half_extents)
@@ -55,7 +63,8 @@ void DistanceField::march(const WeightedGrid &grid, std::span<const Vec2> goals,
     const std::size_t cells = slot(width_) * slot(height_);
     time_.assign(cells, unreached);
     slowness_.resize(cells);
-    links_.assign(cells, 0);
+    marks_.assign(cells, 0);
+    down_.assign(cells, {});
     std::vector<bool> open(cells);
     for (int id = 0; id < int(cells); ++id) {
         slowness_[slot(id)] = 1 + double(grid.weight(id));
@@ -68,11 +77,15 @@ void DistanceField::march(const WeightedGrid &grid, std::span<const Vec2> goals,
             if (!open[slot(id)])
                 continue;
             const Vec2 c = grid.center(id);
-            if (x + 1 < width_ && open[slot(id + 1)] && grid.clear(c, grid.center(id + 1), half_extents))
-                links_[slot(id)] |= right_link;
+            if (x + 1 < width_ && open[slot(id + 1)] && grid.clear(c, grid.center(id + 1), half_extents)) {
+                marks_[slot(id)] |= right_link;
+                marks_[slot(id + 1)] |= left_link;
+            }
             if (y + 1 < height_ && open[slot(id + width_)] &&
-                grid.clear(c, grid.center(id + width_), half_extents))
-                links_[slot(id)] |= up_link;
+                grid.clear(c, grid.center(id + width_), half_extents)) {
+                marks_[slot(id)] |= up_link;
+                marks_[slot(id + width_)] |= down_link;
+            }
         }
 
     for (const Vec2 goal : goals) {
@@ -93,6 +106,12 @@ void DistanceField::march(const WeightedGrid &grid, std::span<const Vec2> goals,
         goal_cells_.insert(at, first);
         cell_goals_.insert(cell_goals_.begin() + std::ptrdiff_t(index), goal);
         time_[slot(first)] = start;
+        marks_[slot(first)] |= goal_cell;
+        const int column = first % width_;
+        const int row = first / width_;
+        for (int y = std::max(0, row - 1); y <= std::min(height_ - 1, row + 1); ++y)
+            for (int x = std::max(0, column - 1); x <= std::min(width_ - 1, column + 1); ++x)
+                marks_[slot(y * width_ + x)] |= near_goal;
     }
     if (goal_cells_.empty())
         return;
@@ -104,11 +123,11 @@ void DistanceField::march(const WeightedGrid &grid, std::span<const Vec2> goals,
     std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> trial;
     for (const int first : goal_cells_)
         trial.emplace(time_[slot(first)], first);
-    const auto lowest = [&](int id, int step) {
+    const auto lowest = [&](int id, int step, std::uint8_t back, std::uint8_t ahead) {
         double best = unreached;
-        if (joined(id, id - step) && settled[slot(id - step)])
+        if (marked(id, back) && settled[slot(id - step)])
             best = time_[slot(id - step)];
-        if (joined(id, id + step) && settled[slot(id + step)])
+        if (marked(id, ahead) && settled[slot(id + step)])
             best = std::min(best, time_[slot(id + step)]);
         return best;
     };
@@ -118,34 +137,33 @@ void DistanceField::march(const WeightedGrid &grid, std::span<const Vec2> goals,
         if (settled[slot(current)])
             continue;
         settled[slot(current)] = true;
-        for (const int next : {current - width_, current - 1, current + 1, current + width_}) {
-            if (!joined(current, next) || settled[slot(next)])
+        for (const auto &[link, next] :
+             {std::pair{down_link, current - width_}, std::pair{left_link, current - 1},
+              std::pair{right_link, current + 1}, std::pair{up_link, current + width_}}) {
+            if (!marked(current, link) || settled[slot(next)])
                 continue;
             const double candidate =
-                upwind(lowest(next, 1), lowest(next, width_), hx, hy, slowness_[slot(next)]);
+                upwind(lowest(next, 1, left_link, right_link), lowest(next, width_, down_link, up_link), hx,
+                       hy, slowness_[slot(next)]);
             if (candidate < time_[slot(next)]) {
                 time_[slot(next)] = candidate;
                 trial.emplace(candidate, next);
             }
         }
     }
+    for (int id = 0; id < int(cells); ++id)
+        if (time_[slot(id)] != unreached)
+            down_[slot(id)] = descent(id);
 }
 
-bool DistanceField::joined(int a, int b) const {
-    const int cells = width_ * height_;
-    if (a < 0 || b < 0 || a >= cells || b >= cells)
-        return false;
-    const int low = std::min(a, b);
-    const int high = std::max(a, b);
-    if (high - low == width_)
-        return (links_[slot(low)] & up_link) != 0;
-    return high - low == 1 && low % width_ != width_ - 1 && (links_[slot(low)] & right_link) != 0;
+bool DistanceField::marked(int cell, std::uint8_t mark) const {
+    return (marks_[slot(cell)] & mark) != 0;
 }
 
 const Vec2 *DistanceField::goal_of(int cell) const {
-    const auto at = std::lower_bound(goal_cells_.begin(), goal_cells_.end(), cell);
-    if (at == goal_cells_.end() || *at != cell)
+    if (!marked(cell, goal_cell))
         return nullptr;
+    const auto at = std::lower_bound(goal_cells_.begin(), goal_cells_.end(), cell);
     return &cell_goals_[std::size_t(at - goal_cells_.begin())];
 }
 
@@ -159,32 +177,35 @@ double DistanceField::time(int cell) const {
 
 Vec2 DistanceField::descent(int cell) const {
     const double t = time_[slot(cell)];
-    const auto component = [&](int step, double h) {
+    const auto component = [&](int step, std::uint8_t back, std::uint8_t ahead, double h) {
         double best = t;
         double sign = 0;
-        if (joined(cell, cell - step) && time_[slot(cell - step)] < best) {
+        if (marked(cell, back) && time_[slot(cell - step)] < best) {
             best = time_[slot(cell - step)];
             sign = -1;
         }
-        if (joined(cell, cell + step) && time_[slot(cell + step)] < best) {
+        if (marked(cell, ahead) && time_[slot(cell + step)] < best) {
             best = time_[slot(cell + step)];
             sign = 1;
         }
         return float(sign * (t - best) / h);
     };
-    Vec2 d{component(1, cell_size_.x), component(width_, cell_size_.y)};
-    if (d.x != 0 && d.y != 0) {
-        const int side_x = cell + (d.x > 0 ? 1 : -1);
-        const int side_y = cell + (d.y > 0 ? width_ : -width_);
-        const int corner = side_x + (side_y - cell);
-        if (!joined(side_x, corner) || !joined(side_y, corner) || !(time_[slot(corner)] < t)) {
-            if (std::abs(d.x) >= std::abs(d.y))
-                d.y = 0;
-            else
-                d.x = 0;
-        }
-    }
-    return d;
+    const Vec2 d{component(1, left_link, right_link, cell_size_.x),
+                 component(width_, down_link, up_link, cell_size_.y)};
+    if (d.x == 0 || d.y == 0)
+        return d;
+    const Corner corner = corner_of(cell, d.x > 0, d.y > 0);
+    return corner.open && time_[slot(corner.cell)] < t ? d : longest(d);
+}
+
+DistanceField::Corner DistanceField::corner_of(int own, bool right, bool up) const {
+    const std::uint8_t across = right ? right_link : left_link;
+    const std::uint8_t along = up ? up_link : down_link;
+    if (!marked(own, across) || !marked(own, along))
+        return {};
+    const int side_x = own + (right ? 1 : -1);
+    const int side_y = own + (up ? width_ : -width_);
+    return {side_x + side_y - own, marked(side_x, along) && marked(side_y, across)};
 }
 
 int DistanceField::cell(Vec2 position) const {
@@ -203,54 +224,44 @@ Vec2 DistanceField::direction(Vec2 position) const {
         return {};
     if (const Vec2 *goal = goal_of(own))
         return normalized(*goal - position);
+    const Vec2 down = down_[slot(own)];
     const Vec2 blend = blended(own, position);
-    const Vec2 kept = keep_out(own, blend);
-    return normalized(kept == blend && blend != Vec2{} ? blend : keep_out(own, descent(own)));
+    return normalized(blend != Vec2{} && keep_out(own, blend) == blend ? blend : keep_out(own, down));
 }
 
 Vec2 DistanceField::blended(int own, Vec2 position) const {
-    const int own_x = own % width_;
-    const int own_y = own / width_;
     const float u = position.x / cell_size_.x - 0.5f;
     const float v = position.y / cell_size_.y - 0.5f;
     const int left = int(std::floor(u));
     const int bottom = int(std::floor(v));
     const float tx = u - static_cast<float>(left);
     const float ty = v - static_cast<float>(bottom);
+    const bool right = left == own % width_;
+    const bool up = bottom == own / width_;
+    const bool across = marked(own, right ? right_link : left_link);
+    const bool along = marked(own, up ? up_link : down_link);
+    const bool corner = across && corner_of(own, right, up).open;
     Vec2 sum{};
     for (int j = 0; j < 2; ++j)
         for (int i = 0; i < 2; ++i) {
-            const int x = left + i;
-            const int y = bottom + j;
-            if (x < 0 || y < 0 || x >= width_ || y >= height_)
+            const bool beside_x = (i == 0) != right;
+            const bool beside_y = (j == 0) != up;
+            const bool counts = beside_x ? (beside_y ? corner : across) : (!beside_y || along);
+            if (!counts)
                 continue;
-            const int id = y * width_ + x;
-            bool counts = id == own;
-            if (x != own_x && y != own_y) {
-                const int side_x = own_y * width_ + x;
-                const int side_y = y * width_ + own_x;
-                counts =
-                    joined(own, side_x) && joined(side_x, id) && joined(own, side_y) && joined(side_y, id);
-            } else if (id != own) {
-                counts = joined(own, id);
-            }
-            if (!counts || !reachable(id))
-                continue;
+            const int id = own + (beside_x ? (right ? 1 : -1) : 0) + (beside_y ? (up ? width_ : -width_) : 0);
             const float weight = (i == 0 ? 1 - tx : tx) * (j == 0 ? 1 - ty : ty);
             const Vec2 *goal = goal_of(id);
-            const Vec2 d = goal ? normalized(*goal - position) * float(slowness_[slot(id)]) : descent(id);
+            const Vec2 d = goal ? normalized(*goal - position) * float(slowness_[slot(id)]) : down_[slot(id)];
             sum += d * weight;
         }
     return sum;
 }
 
-Vec2 DistanceField::stepped(Vec2 position, float stride) const {
-    const int own = cell(position);
-    if (!reachable(own))
-        return position;
+Vec2 DistanceField::stepped(int own, Vec2 position, float stride) const {
     if (const Vec2 *goal = goal_of(own))
         return position + normalized(*goal - position) * stride;
-    const Vec2 down = descent(own);
+    const Vec2 down = down_[slot(own)];
     const Vec2 blend = blended(own, position);
     if (dot(blend, down) > 0 && keep_out(own, blend) == blend) {
         const Vec2 next = position + normalized(blend) * stride;
@@ -268,13 +279,14 @@ void DistanceField::walk(Vec2 position, float length, float step, std::vector<Ve
         throw std::invalid_argument(
             "A walk down a distance field requires a positive step of at most half a cell's shorter side");
     route.clear();
-    if (!reachable(cell(position)))
-        return;
     const double steps = std::ceil(length / step);
     for (double taken = 0; taken < steps; ++taken) {
+        const int own = cell(position);
+        if (!reachable(own))
+            return;
         const float stride = std::min(step, float(double(length) - taken * double(step)));
-        const Vec2 *goal = goal_in_sight(position, stride);
-        const Vec2 next = goal ? *goal : stepped(position, stride);
+        const Vec2 *goal = marked(own, near_goal) ? goal_in_sight(own, position, stride) : nullptr;
+        const Vec2 next = goal ? *goal : stepped(own, position, stride);
         if (next == position)
             return;
         route.push_back(next);
@@ -282,10 +294,7 @@ void DistanceField::walk(Vec2 position, float length, float step, std::vector<Ve
     }
 }
 
-const Vec2 *DistanceField::goal_in_sight(Vec2 position, float reach) const {
-    const int own = cell(position);
-    if (own < 0)
-        return nullptr;
+const Vec2 *DistanceField::goal_in_sight(int own, Vec2 position, float reach) const {
     const int own_x = own % width_;
     const int own_y = own / width_;
     const Vec2 *nearest = nullptr;
@@ -309,16 +318,18 @@ const Vec2 *DistanceField::goal_in_sight(Vec2 position, float reach) const {
 bool DistanceField::straight(int own, Vec2 from, int other, Vec2 to) const {
     const int column = own % width_;
     const int row = own / width_;
-    const int side_x = row * width_ + other % width_;
-    const int side_y = other / width_ * width_ + column;
-    if (side_x == own || side_y == own)
-        return own == other || joined(own, other);
-    const bool past_x = joined(own, side_x) && joined(side_x, other);
-    const bool past_y = joined(own, side_y) && joined(side_y, other);
+    const int aside = other % width_ - column;
+    const int above = other / width_ - row;
+    const std::uint8_t across = aside > 0 ? right_link : left_link;
+    const std::uint8_t along = above > 0 ? up_link : down_link;
+    if (aside == 0 || above == 0)
+        return own == other || marked(own, aside == 0 ? along : across);
+    const bool past_x = marked(own, across) && marked(own + aside, along);
+    const bool past_y = marked(own, along) && marked(own + above * width_, across);
     if (past_x == past_y)
         return past_x;
-    const double corner_x = double(std::max(column, other % width_)) * double(cell_size_.x);
-    const double corner_y = double(std::max(row, other / width_)) * double(cell_size_.y);
+    const double corner_x = double(std::max(column, column + aside)) * double(cell_size_.x);
+    const double corner_y = double(std::max(row, row + above)) * double(cell_size_.y);
     const double dx = std::abs(double(to.x) - double(from.x));
     const double dy = std::abs(double(to.y) - double(from.y));
     const double lead = std::abs(corner_y - double(from.y)) * dx - std::abs(corner_x - double(from.x)) * dy;
@@ -327,19 +338,10 @@ bool DistanceField::straight(int own, Vec2 from, int other, Vec2 to) const {
 }
 
 Vec2 DistanceField::keep_out(int own, Vec2 d) const {
-    const int step_x = d.x > 0 ? 1 : -1;
-    const int step_y = d.y > 0 ? width_ : -width_;
-    if (d.x != 0 && !joined(own, own + step_x))
+    if (d.x != 0 && !marked(own, d.x > 0 ? right_link : left_link))
         d.x = 0;
-    if (d.y != 0 && !joined(own, own + step_y))
+    if (d.y != 0 && !marked(own, d.y > 0 ? up_link : down_link))
         d.y = 0;
-    if (d.x != 0 && d.y != 0 &&
-        !(joined(own + step_x, own + step_x + step_y) && joined(own + step_y, own + step_x + step_y))) {
-        if (std::abs(d.x) >= std::abs(d.y))
-            d.y = 0;
-        else
-            d.x = 0;
-    }
-    return d;
+    return d.x == 0 || d.y == 0 || corner_of(own, d.x > 0, d.y > 0).open ? d : longest(d);
 }
 }

@@ -4,6 +4,7 @@
 #include <kinetra/runtime/bitmap_text.h>
 #include <kinetra/runtime/detail/frame_history.h>
 #include <kinetra/runtime/engine.h>
+#include <kinetra/runtime/launcher.h>
 #include <kinetra/runtime/scene.h>
 #include <kinetra/runtime/solids.h>
 #include <kinetra/simulation/log.h>
@@ -158,6 +159,38 @@ TEST_CASE("what is drawn over a frame is on the screen and not in the history") 
     stage.frame({1, 0, 0, 1});
     CHECK(drawn == 6);
     CHECK((stage.runtime.reader().frame().pixel(100, 50) == std::array<std::uint8_t, 4>{255, 0, 0, 255}));
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("a panel in the launch menu's frame is kept, and a note drawn over that frame shows beside it") {
+    Stage stage(200, 100);
+    Runtime &runtime = stage.runtime;
+    runtime.history().keep(every_frame);
+    const LaunchMenu menu({{"ONE", "", {}, 0}});
+    const auto patch = [&](Vec2 middle, Color color) {
+        runtime.renderer().box(runtime.camera.screen_to_world(middle),
+                               Vec2{20, 20} / runtime.camera.pixels_per_unit, 0, color);
+    };
+    const std::array<std::uint8_t, 4> panel{0, 255, 0, 255}, note{0, 0, 255, 255};
+    for (int step = 0; step < 6; ++step) {
+        runtime.draw_over([&] { patch({150, 50}, {0, 0, 1}); });
+        menu.draw(runtime, {}, {}, [&](Runtime &) { patch({50, 50}, {0, 1, 0}); });
+        glFinish();
+        CHECK((runtime.reader().frame().pixel(50, 50) == panel));
+        CHECK((runtime.reader().frame().pixel(150, 50) == note));
+    }
+    const auto kept = runtime.history().frames();
+    REQUIRE(kept.size() >= 3);
+    for (const auto &frame : kept) {
+        const auto rgba = frame->rgba();
+        const auto at = [&](int share) {
+            const auto first =
+                std::size_t(frame->height() / 2 * frame->width() + frame->width() * share / 4) * 4;
+            return std::array<std::uint8_t, 4>{rgba[first], rgba[first + 1], rgba[first + 2], 255};
+        };
+        CHECK((at(1) == panel));
+        CHECK((at(3) != note));
+    }
     CHECK(glGetError() == GL_NO_ERROR);
 }
 

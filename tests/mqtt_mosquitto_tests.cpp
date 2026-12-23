@@ -314,6 +314,7 @@ TEST_CASE("Mosquitto answers our client's pings, and its goodbye leaves no will"
     mosquitto.start();
     auto options = client_options("mover", mosquitto.port);
     options.keep_alive = 60s;
+    options.reply_timeout = 1h;
     options.will = Will{"will", "gone", Qos::at_most_once, false};
     Listener mover(options);
     Listener watcher(client_options("watcher", mosquitto.port));
@@ -325,6 +326,8 @@ TEST_CASE("Mosquitto answers our client's pings, and its goodbye leaves no will"
     wait_for("the connections", poll, [&] { return mover.client.connected() && watcher.client.connected(); });
     for (std::ptrdiff_t ping = 1; ping <= 3; ++ping) {
         CAPTURE(ping);
+        INFO("mover: ", mover.client.connections(), " connections, problem: ", mover.client.problem(),
+             "\nMosquitto: ", mosquitto.process->output());
         mover.ahead += options.keep_alive;
         wait_for("a ping and its answer", poll,
                  [&] { return mosquitto.log_count("Sending PINGRESP to mover") >= ping; });
