@@ -189,6 +189,10 @@ void BatchRenderer::lit_scene(const LitScene &scene, const EyeCamera &eye, bool 
     scene_target_.close(opacity);
 }
 
+bool BatchRenderer::shadows_available() const {
+    return !lit_ || lit_->shadows_available();
+}
+
 void BatchRenderer::scene_vertex(Vec3 point, Color color, BehindSolids behind) {
     flush_solids();
     if (behind != behind_solids_)
