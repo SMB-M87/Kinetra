@@ -4,9 +4,11 @@
 #include <kinetra/runtime/detail/shader_program.h>
 #include <kinetra/runtime/detail/solid_renderer.h>
 #include <kinetra/runtime/font.h>
+#include <kinetra/runtime/lit_scene.h>
 
 #include <glad/glad.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
@@ -62,7 +64,7 @@ void main() {
 )";
 }
 
-BatchRenderer::BatchRenderer(Log &log) : log_(log), scene_target_(log) {
+BatchRenderer::BatchRenderer(Log &log) : log_(log), scene_target_(log), smaller_target_(log) {
     program_ = shader_program(R"(precision highp float;
 layout(location=0) in vec2 point;
 layout(location=1) in vec4 tint;
@@ -100,6 +102,7 @@ BatchRenderer::~BatchRenderer() {
 
 void BatchRenderer::begin(int width, int height, Color background) {
     scene_target_.begin_frame(width, height);
+    smaller_target_.begin_frame(width, height);
     if (lit_)
         lit_->begin_frame();
     draw_in({0, 0, width, height, false});
@@ -183,10 +186,16 @@ void BatchRenderer::lit_scene(const LitScene &scene, const EyeCamera &eye, bool 
     flush();
     lit_->prepare(scene, eye);
     draw_in(window_);
-    if (smooth || opacity < 1)
-        scene_target_.open();
+    const float scale = std::clamp(scene.resolution.scale, Resolution::smallest_scale, 1.f);
+    const int samples = smooth ? scene.resolution.samples : 1;
+    const bool whole = scale >= 1 && scene.resolution.samples > 1;
+    SceneTarget &target = whole ? scene_target_ : smaller_target_;
+    if (whole && (smooth || opacity < 1))
+        target.open();
+    else if (!whole && (scale < 1 || opacity < 1))
+        target.open({window_.x, window_.y, window_.width, window_.height}, scale, samples);
     lit_->draw();
-    scene_target_.close(opacity);
+    target.close(opacity);
 }
 
 bool BatchRenderer::shadows_available() const {
