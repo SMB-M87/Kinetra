@@ -238,6 +238,8 @@ if(BUILD_TESTING)
         SOURCES tests/cell_grid_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_dead_end_tests PREFIX kinetra_dead_end
         SOURCES tests/dead_end_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_schedule_tests PREFIX kinetra_schedule
+        SOURCES tests/schedule_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_flocking_tests PREFIX kinetra_flocking
         SOURCES tests/flocking_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_heading_body_tests PREFIX kinetra_heading_body
@@ -339,6 +341,7 @@ if(BUILD_TESTING)
     kinetra_add_doctest(kinetra_rolling_body_tests PREFIX kinetra_rolling_body
         SOURCES tests/rolling_body_tests.cpp tests/rolling_body_contract_tests.cpp
             tests/rolling_body_inside_tests.cpp tests/rolling_body_board_tests.cpp
+            tests/rolling_body_board_contract_tests.cpp
         LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_rolling_body_property_tests PREFIX kinetra_rolling_body_property
         SOURCES tests/rolling_body_property_tests.cpp LIBRARIES Kinetra::Simulation

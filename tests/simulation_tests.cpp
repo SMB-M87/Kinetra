@@ -439,6 +439,108 @@ TEST_CASE(
     CHECK_THROWS_AS(grid_cell_center({0, 0}, -1), std::invalid_argument);
 }
 
+TEST_CASE("the length of a grid counts back to exactly its cells") {
+    const auto counts_back = [](int cells, float cell_size) {
+        const float counted = at_run_time(grid_length(cells, cell_size)) / at_run_time(cell_size);
+        return counted >= float(cells) && double(counted) < double(cells) + 1;
+    };
+    CHECK(grid_length(5, 240) == 1200);
+    CHECK(grid_length(0, 240) == 0);
+    CHECK(grid_length(1, 0.1f) == 0.1f);
+
+    constexpr float smallest = std::numeric_limits<float>::denorm_min();
+    constexpr float largest = std::numeric_limits<float>::max();
+    for (const float cell_size : {smallest, 3 * smallest, std::numeric_limits<float>::min(), 0.1f, 0.3f, 1.f,
+                                  std::nextafter(1.f, 2.f), std::nextafter(2.f, 1.f), 240.f, 1e30f}) {
+        CAPTURE(cell_size);
+        for (const int cells : {0, 1, 2, 3, 41, 9999, 100000, (1 << 22) + 1, max_grid_length_cells - 1,
+                                max_grid_length_cells}) {
+            CAPTURE(cells);
+            CHECK(counts_back(cells, cell_size));
+        }
+    }
+
+    std::mt19937 random{492};
+    int stepped = 0, wrong = 0;
+    for (int i = 0; i < 200000; ++i) {
+        const auto count_bits = random();
+        const auto scale_bits = random();
+        const auto mantissa = random() >> 9;
+        const int cells = 1 + int((count_bits % (1u << 23)) >> (scale_bits % 23));
+        const int exponent = int((scale_bits >> 8) % 250) - 149;
+        const float cell_size = std::ldexp(1.f + float(mantissa) * 0x1p-23f, exponent);
+        stepped += grid_length(cells, cell_size) != at_run_time(float(cells)) * at_run_time(cell_size);
+        wrong += !counts_back(cells, cell_size);
+    }
+    CHECK(wrong == 0);
+    CHECK(stepped > 1000);
+
+    CHECK(grid_length(1, largest) == largest);
+    CHECK_THROWS_AS(grid_length(2, largest), std::invalid_argument);
+    CHECK_THROWS_AS(grid_length(-1, 240), std::invalid_argument);
+    CHECK_THROWS_AS(grid_length(max_grid_length_cells + 1, 240), std::invalid_argument);
+    CHECK_THROWS_AS(grid_length(5, 0), std::invalid_argument);
+    CHECK_THROWS_AS(grid_length(5, -240), std::invalid_argument);
+    CHECK_THROWS_AS(grid_length(5, std::numeric_limits<float>::infinity()), std::invalid_argument);
+    CHECK_THROWS_AS(grid_length(5, std::nanf("")), std::invalid_argument);
+}
+
+TEST_CASE("a grid's length is the plain product unless that counts too few cells, then the next float") {
+    const float too_short = at_run_time(15.f) * at_run_time(0.3f);
+    REQUIRE(too_short == 4.5f);
+    REQUIRE(too_short / at_run_time(0.3f) < 15);
+    CHECK(grid_length(15, 0.3f) == std::nextafter(4.5f, 5.f));
+
+    int kept_above = 0, stepped = 0, wrong = 0;
+    for (int tenths = 1; tenths <= 400; ++tenths)
+        for (int cells = 1; cells <= 1000; ++cells) {
+            const float cell_size = float(tenths) / 10;
+            const float product = at_run_time(float(cells)) * at_run_time(cell_size);
+            const float counted = product / at_run_time(cell_size);
+            const bool short_of = counted < float(cells);
+            const float expected = short_of ? std::nextafter(product, 2 * product) : product;
+            stepped += short_of;
+            kept_above += counted > float(cells);
+            wrong += grid_length(cells, cell_size) != expected;
+        }
+    CHECK(wrong == 0);
+    CHECK(stepped > 0);
+    CHECK(kept_above > 0);
+}
+
+TEST_CASE("the far corner of a grid's lengths lies in the cell after its last row and column") {
+    for (const float cell_size : {0.3f, 0.6f, 240.f})
+        for (const GridCell cells : {GridCell{15, 30}, GridCell{60, 55}, GridCell{1, 120}}) {
+            CAPTURE(cell_size);
+            CAPTURE(cells.row);
+            CAPTURE(cells.column);
+            const Vec2 corner{grid_length(cells.column, cell_size), grid_length(cells.row, cell_size)};
+            CHECK(grid_cell(corner, cell_size) == cells);
+            const Vec2 last = grid_cell_center({cells.row - 1, cells.column - 1}, cell_size);
+            CHECK(last.x < corner.x);
+            CHECK(last.y < corner.y);
+        }
+}
+
+TEST_CASE("a grid's length covers the whole range of int and float it accepts and refuses the rest") {
+    constexpr float smallest = std::numeric_limits<float>::denorm_min();
+    constexpr float largest = std::numeric_limits<float>::max();
+    CHECK(grid_length(2, largest / 2) == largest);
+    CHECK(grid_length(1 << 23, smallest) == std::numeric_limits<float>::min());
+    CHECK(grid_length(1 << 23, 1) == 8388608.f);
+    CHECK(grid_length(0, largest) == 0);
+    CHECK(grid_length(0, smallest) == 0);
+    CHECK_THROWS_AS(grid_length(2, std::nextafter(largest / 2, largest)), std::invalid_argument);
+    CHECK_THROWS_AS(grid_length((1 << 23) + 1, smallest), std::invalid_argument);
+    CHECK_THROWS_AS(grid_length(std::numeric_limits<int>::max(), 1), std::invalid_argument);
+    CHECK_THROWS_AS(grid_length(std::numeric_limits<int>::min(), 1), std::invalid_argument);
+    for (const float cell_size : {0.f, -0.f, -smallest, -std::numeric_limits<float>::infinity(),
+                                  std::numeric_limits<float>::infinity(), std::nanf("")}) {
+        CAPTURE(cell_size);
+        CHECK_THROWS_AS(grid_length(0, cell_size), std::invalid_argument);
+    }
+}
+
 TEST_CASE("a kept rotation turns vectors as the sine and cosine of its angle do, bit for bit") {
     for (const float angle : {0.f, -0.f, 0x1.00d5b8p-1f, -2.5f, 7.f}) {
         CAPTURE(angle);

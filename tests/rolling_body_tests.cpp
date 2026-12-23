@@ -1196,8 +1196,8 @@ TEST_CASE("a helped body that leans back when its nose drops rolls off a low led
                         RollingControls controls = holding(0.6f);
                         controls.weight_speed = 1.2f;
                         controls.weight_acceleration = 8;
-                        if ((wheels[0] || wheels[1]) != (wheels[2] || wheels[3]) &&
-                            body.state().forward().z < -0.1f) {
+                        const bool one_axle = (wheels[0] || wheels[1]) != (wheels[2] || wheels[3]);
+                        if ((one_axle || body.state().board_contact) && body.state().forward().z < -0.1f) {
                             controls.weight = {-0.3f, 0, 0.42f};
                             nose_down = true;
                         }
@@ -1696,6 +1696,6 @@ std::uint64_t ride_fingerprint(float settle_help) {
 }
 
 TEST_CASE("one ride has one fingerprint on every platform") {
-    CHECK(ride_fingerprint(0) == 10320059902301907222u);
-    CHECK(ride_fingerprint(1000) == 16984102872439546121u);
+    CHECK(ride_fingerprint(0) == 1486034391757184920u);
+    CHECK(ride_fingerprint(1000) == 12051463273517312971u);
 }
