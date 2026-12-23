@@ -81,5 +81,6 @@ Two habits keep the cost low:
 - The width of the moving map changes only by doubling or halving, and its middle moves by whole pixels, so the edge of a shadow does not crawl while something else moves.
 - A surface in the sun gets no stripes of its own shadow, whatever its slope. For that, the place that asks for light is lifted off the surface by about the width of the soft edge.
 - On a coarsely divided round shape, the edge between light and shade follows the triangles.
-- A driver may refuse a map. Scenes are then drawn without shadows for the rest of the run, and the log gets one warning in the [category](Work-workbench-log#categories) `runtime.scene` with the reason.
+- A driver may refuse a map. Scenes are then drawn without shadows for as long as the window lives, and the log gets one warning in the [category](Work-workbench-log#categories) `runtime.scene` with the reason.
+- `runtime.renderer().shadows_available()` turns false after such a refusal, so that you can draw a stand-in, such as a dark oval under the rider. The maps are made by the first scene that casts shadows, so until then the answer is true, and a stand-in appears one frame after the refusal. It answers for the driver only: shadows that you leave out yourself, or a sun that gives no light, do not make it false.
 - The graphics card frees the fixed map together with the [fixed pieces](Engine-ui-camera-views-lit#invariants-and-contracts) it belongs to, unless new fixed pieces take it over.
