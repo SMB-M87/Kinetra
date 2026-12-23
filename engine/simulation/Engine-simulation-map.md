@@ -94,6 +94,8 @@ All files are in [include/kinetra/simulation](https://github.com/SMB-M87/Kinetra
 
 **How many ticks a frame runs.** [clock.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/clock.h), with the [clocks of the runtime](Engine-runtime-clocks).
 
+**When something repeats, or lasts a while.** [schedule.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/schedule.h), in [rules that repeat](Engine-runtime-clocks#rules-that-repeat-or-last-a-while).
+
 **Arrows in a paused simulation.** [diagnostic_record.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/diagnostic_record.h), in [looking at a paused simulation](Engine-simulation-diagnostics).
 
 **Comparing two runs, storing one, and logging.** [fingerprint.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/fingerprint.h), [snapshot.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/snapshot.h), [state_text.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/state_text.h), [exact_text.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/exact_text.h) and [log.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/log.h). [Troubleshooting](Work-workbench) shows them at work.
