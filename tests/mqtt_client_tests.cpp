@@ -617,4 +617,239 @@ TEST_CASE("options and topics that cannot work are refused at once") {
     CHECK_THROWS_AS(client.subscribe("a#"), std::invalid_argument);
 }
 
+TEST_CASE("messages that come together with the answer to the connect are not lost") {
+    Rig rig;
+    rig.client->subscribe("live/#");
+    rig.until("a connect", [&] { return !rig.peer.packets.empty(); });
+    auto stream = encode(ConnAck{});
+    for (const auto *payload : {"1", "2"}) {
+        const auto bytes = encode(Publish{.topic = "live/a", .payload = payload, .retain = true});
+        stream.insert(stream.end(), bytes.begin(), bytes.end());
+    }
+    REQUIRE(rig.peer.write(stream) == stream.size());
+    rig.until("both messages", [&] { return rig.arrived.size() >= 2; });
+    CHECK(rig.arrived == std::vector<Message>{{"live/a", "1", true}, {"live/a", "2", true}});
+    CHECK(rig.client->connections() == 1);
+}
+
+TEST_CASE("a payload of any bytes passes unchanged both ways") {
+    std::string payload;
+    for (int round = 0; round < 2; ++round)
+        for (int byte = 0; byte < 256; ++byte)
+            payload.push_back(static_cast<char>(byte));
+    Rig rig;
+    rig.greet();
+    CHECK(rig.client->publish({"raw", payload, false}));
+    rig.until("the message out", [&] { return !rig.peer.all<Publish>().empty(); });
+    CHECK(rig.peer.all<Publish>().front().payload == payload);
+    rig.peer.send(Publish{.topic = "raw", .payload = payload});
+    rig.until("the message in", [&] { return !rig.arrived.empty(); });
+    CHECK(rig.arrived == std::vector<Message>{{"raw", payload, false}});
+}
+
+TEST_CASE("a message above the packet limit is skipped too when it comes byte by byte") {
+    Rig rig([](ClientOptions &options) { options.max_packet_bytes = 200; });
+    rig.greet();
+    auto stream = encode(Publish{.topic = "big", .payload = std::string(300, '0')});
+    const auto small = encode(Publish{.topic = "small", .payload = "1"});
+    stream.insert(stream.end(), small.begin(), small.end());
+    for (std::size_t i = 0; i < stream.size(); ++i) {
+        REQUIRE(rig.peer.write(std::span(stream).subspan(i, 1)) == 1);
+        rig.poll();
+    }
+    rig.until("the small message", [&] { return !rig.arrived.empty(); });
+    CHECK(rig.arrived == std::vector<Message>{{"small", "1", false}});
+    CHECK(rig.client->oversized() == 1);
+    CHECK(rig.client->connected());
+}
+
+TEST_CASE("what a lost connection left half done does not reach the next one") {
+    for (const std::size_t payload : {std::size_t{50}, std::size_t{5000}}) {
+        CAPTURE(payload);
+        Rig rig([](ClientOptions &options) { options.max_packet_bytes = 1000; });
+        rig.greet();
+        const auto cut = encode(Publish{.topic = "cut", .payload = std::string(payload, '.')});
+        const auto half = cut.size() / 2;
+        REQUIRE(rig.peer.write(std::span(cut).first(half)) == half);
+        rig.peer.leave();
+        rig.until_lost();
+        CHECK(rig.arrived.empty());
+
+        rig.now += rig.options.first_pause;
+        rig.greet();
+        rig.peer.send(Publish{.topic = "whole", .payload = "1"});
+        rig.until("the whole message", [&] { return !rig.arrived.empty(); });
+        CHECK(rig.arrived == std::vector<Message>{{"whole", "1", false}});
+        CHECK(rig.client->connections() == 2);
+    }
+}
+
+TEST_CASE("a backlog that was not sent is gone after a reconnect") {
+    Rig rig([](ClientOptions &options) { options.max_backlog_bytes = 100'000; });
+    rig.greet();
+    rig.peer.reads = false;
+    while (rig.client->publish({"old", std::string(10'000, '.'), false}))
+        rig.poll();
+    REQUIRE(rig.client->backlog_bytes() > 0);
+    rig.peer.leave();
+    rig.until_lost();
+    CHECK(rig.client->backlog_bytes() == 0);
+
+    rig.peer.reads = true;
+    rig.peer.packets.clear();
+    rig.now += rig.options.first_pause;
+    rig.greet();
+    CHECK(rig.client->publish({"new", "", false}));
+    rig.until("the new message", [&] { return !rig.peer.all<Publish>().empty(); });
+    CHECK(rig.peer.all<Publish>() == std::vector<Publish>{{.topic = "new", .payload = ""}});
+}
+
+TEST_CASE("a message that fills the backlog to its last byte is taken and one byte more is refused") {
+    constexpr std::size_t header_and_topic = 5;
+    Rig rig([](ClientOptions &options) { options.max_backlog_bytes = 100; });
+    rig.greet();
+    rig.until("an empty backlog", [&] { return rig.client->backlog_bytes() == 0; });
+    CHECK_FALSE(rig.client->publish({"t", std::string(100 - header_and_topic + 1, '.'), false}));
+    CHECK(rig.client->dropped() == 1);
+    CHECK(rig.client->publish({"t", std::string(100 - header_and_topic, '.'), false}));
+    CHECK(rig.client->backlog_bytes() == 100);
+    CHECK_FALSE(rig.client->publish({"t", "", false}));
+    CHECK(rig.client->dropped() == 2);
+}
+
+TEST_CASE("one poll sends no more than its share of a large backlog") {
+    Rig rig([](ClientOptions &options) { options.max_backlog_bytes = 2 * 1024 * 1024; });
+    rig.greet();
+    while (rig.client->publish({"bulk", std::string(100'000, '.'), false})) {
+    }
+    rig.until("an empty backlog", [&] {
+        const auto before = rig.client->backlog_bytes();
+        rig.poll();
+        CHECK(before - rig.client->backlog_bytes() <= Client::max_bytes_per_poll);
+        return rig.client->backlog_bytes() == 0;
+    });
+    CHECK(rig.client->connected());
+}
+
+TEST_CASE("a subscription made while the backlog is full goes out once, before what is published later") {
+    Rig rig([](ClientOptions &options) { options.max_backlog_bytes = 100; });
+    rig.greet();
+    CHECK(rig.client->publish({"t", std::string(95, '.'), false}));
+    REQUIRE(rig.client->backlog_bytes() == 100);
+    rig.client->subscribe("answers");
+    rig.until("room in the backlog", [&] { return rig.client->publish({"question", "", false}); });
+    rig.until("both messages", [&] { return rig.peer.all<Publish>().size() == 2; });
+    REQUIRE(rig.peer.packets.size() == 4);
+    CHECK(std::holds_alternative<Publish>(rig.peer.packets[1]));
+    REQUIRE(std::holds_alternative<Subscribe>(rig.peer.packets[2]));
+    CHECK(std::get<Subscribe>(rig.peer.packets[2]).subscriptions ==
+          std::vector<Subscription>{{"answers", Qos::at_most_once}});
+    CHECK(std::holds_alternative<Publish>(rig.peer.packets[3]));
+}
+
+TEST_CASE("a filter that is dropped and wanted again on one connection ends up subscribed") {
+    Rig rig;
+    rig.greet();
+    rig.client->subscribe("a");
+    rig.client->unsubscribe("a");
+    rig.client->subscribe("a");
+    rig.client->publish({"end", "", false});
+    rig.until("the end", [&] { return !rig.peer.all<Publish>().empty(); });
+    REQUIRE(rig.peer.packets.size() == 5);
+    const auto *first = std::get_if<Subscribe>(&rig.peer.packets[1]);
+    const auto *removed = std::get_if<Unsubscribe>(&rig.peer.packets[2]);
+    const auto *second = std::get_if<Subscribe>(&rig.peer.packets[3]);
+    REQUIRE((first && removed && second));
+    CHECK(first->packet_id != 0);
+    CHECK(removed->packet_id != first->packet_id);
+    CHECK(second->packet_id != removed->packet_id);
+    CHECK(second->packet_id != first->packet_id);
+}
+
+TEST_CASE("of several subscriptions in one packet the refused one is named") {
+    Rig rig;
+    for (const auto *filter : {"first", "second", "third"})
+        rig.client->subscribe(filter);
+    rig.greet();
+    rig.until("the subscribe", [&] { return !rig.peer.all<Subscribe>().empty(); });
+    const auto asked = rig.peer.all<Subscribe>().front();
+    REQUIRE(asked.subscriptions.size() == 3);
+    rig.peer.send(SubAck{asked.packet_id, {Qos::at_most_once, std::nullopt, Qos::at_most_once}});
+    rig.until("a problem", [&] { return !rig.client->problem().empty(); });
+    CHECK(rig.client->problem() == "the broker refused the subscription to second");
+    CHECK(rig.client->connected());
+}
+
+TEST_CASE("a refused subscription is named when the answer is larger than the limit for messages") {
+    Rig rig([](ClientOptions &options) { options.max_packet_bytes = 16; });
+    for (int i = 0; i < 20; ++i)
+        rig.client->subscribe("filter/" + std::to_string(i));
+    rig.greet();
+    rig.until("the subscribe", [&] { return !rig.peer.all<Subscribe>().empty(); });
+    std::vector<std::optional<Qos>> granted(20, Qos::at_most_once);
+    granted[7] = std::nullopt;
+    rig.peer.send(SubAck{rig.peer.all<Subscribe>().front().packet_id, granted});
+    rig.peer.send(Publish{.topic = "end", .payload = ""});
+    rig.until("the message after it", [&] { return !rig.arrived.empty(); });
+    CHECK(rig.client->problem() == "the broker refused the subscription to filter/7");
+    CHECK(rig.client->oversized() == 0);
+}
+
+TEST_CASE("an answer above the packet limit that no subscription asked for closes the connection") {
+    Rig rig([](ClientOptions &options) { options.max_packet_bytes = 16; });
+    rig.greet();
+    rig.peer.send(SubAck{1, std::vector<std::optional<Qos>>(20, Qos::at_most_once)});
+    rig.until("the client to leave", [&] { return rig.peer.client_left; });
+    CHECK_FALSE(rig.client->problem().empty());
+    CHECK(rig.client->oversized() == 0);
+}
+
+TEST_CASE("a broker that reads slowly but steadily is not taken for one that stopped answering") {
+    Rig rig([](ClientOptions &options) {
+        options.max_backlog_bytes = 4 * 1024 * 1024;
+        options.keep_alive = 1s;
+        options.reply_timeout = 1s;
+    });
+    rig.greet();
+    rig.peer.reads = false;
+    while (rig.client->publish({"bulk", std::string(60'000, '.'), false}))
+        rig.poll();
+    const auto start = rig.now;
+    while (rig.client->backlog_bytes() > 0) {
+        rig.now += 250ms;
+        const auto before = rig.client->backlog_bytes();
+        rig.until("progress", [&] {
+            std::array<char, 4096> chunk{};
+            const auto got = rig.peer.client.read(chunk);
+            rig.peer.incoming.insert(rig.peer.incoming.end(), chunk.begin(),
+                                     chunk.begin() + static_cast<std::ptrdiff_t>(got.bytes));
+            return rig.client->backlog_bytes() < before;
+        });
+        CAPTURE(rig.client->problem());
+        REQUIRE(rig.client->connected());
+    }
+    REQUIRE(rig.now - start > rig.options.keep_alive + rig.options.reply_timeout);
+
+    rig.peer.reads = true;
+    rig.until("a ping", [&] { return !rig.peer.all<PingReq>().empty(); });
+    rig.peer.send(PingResp{});
+    rig.peer.send(Publish{.topic = "after", .payload = "ping"});
+    rig.until("the answer", [&] { return !rig.arrived.empty(); });
+    CHECK(rig.client->connections() == 1);
+}
+
+TEST_CASE("a disconnect that cannot hand over the backlog says so and sends no goodbye") {
+    Rig rig([](ClientOptions &options) { options.max_backlog_bytes = 100'000; });
+    rig.greet();
+    rig.peer.reads = false;
+    while (rig.client->publish({"bulk", std::string(10'000, '.'), false}))
+        rig.poll();
+    CHECK_FALSE(rig.client->disconnect());
+    CHECK(rig.client->state() == ClientState::closed);
+    CHECK(rig.client->backlog_bytes() == 0);
+    rig.peer.reads = true;
+    rig.until("the client to leave", [&] { return rig.peer.client_left; });
+    CHECK(rig.peer.all<Disconnect>().empty());
+}
+
 #endif
