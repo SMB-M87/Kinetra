@@ -67,6 +67,9 @@ constexpr std::size_t read_chunk_bytes = 16 * 1024;
 constexpr std::size_t smallest_packet_limit = 16;
 constexpr std::size_t longest_header_bytes = 5;
 constexpr std::size_t any_packet_bytes = max_remaining_length + longest_header_bytes;
+constexpr std::size_t packet_id_bytes = 2;
+constexpr std::uint8_t publish_type = 3;
+constexpr std::uint8_t suback_type = 9;
 constexpr std::chrono::hours longest_time{24};
 
 void require(bool allowed, const char *problem) {
@@ -100,6 +103,10 @@ Bytes connect_packet(const ClientOptions &options) {
                           .will = options.will,
                           .user_name = {},
                           .password = {}});
+}
+
+std::uint8_t type_of(std::span<const std::uint8_t> packet) {
+    return static_cast<std::uint8_t>(packet.front() >> 4U);
 }
 
 std::span<const char> as_chars(std::span<const std::uint8_t> bytes) {
@@ -144,7 +151,8 @@ struct Client::State {
     void finish_connecting();
     void read(std::vector<Message> &arrived);
     void take_packets(std::vector<Message> &arrived);
-    bool skip_packet(std::span<const std::uint8_t> stream);
+    std::size_t packet_limit(std::span<const std::uint8_t> stream) const;
+    bool skip_message(std::span<const std::uint8_t> stream);
     void handle(Packet packet, std::vector<Message> &arrived);
     void greeted(const ConnAck &answer);
     void granted(const SubAck &answer);
@@ -175,7 +183,7 @@ struct Client::State {
     std::optional<Time> pinged_at{}, stalled_since{};
 
     Bytes incoming{}, outgoing{};
-    std::size_t bytes_to_skip{};
+    std::size_t bytes_to_skip{}, bytes_to_ping{};
     std::vector<Filter> filters{};
     std::map<std::uint16_t, std::vector<std::string>> unanswered{};
     std::uint16_t packet_id{};
@@ -242,14 +250,14 @@ void Client::State::take_packets(std::vector<Message> &arrived) {
     std::size_t used = 0;
     while (talking() && used < incoming.size()) {
         const auto rest = std::span<const std::uint8_t>(incoming).subspan(used);
-        auto result = decode(rest, options.max_packet_bytes);
+        auto result = decode(rest, packet_limit(rest));
         if (result.status == DecodeStatus::incomplete)
             break;
         if (result.status == DecodeStatus::complete) {
             used += result.bytes;
             handle(std::move(*result.packet), arrived);
         } else if (phase == Phase::connected && result.status == DecodeStatus::too_large &&
-                   skip_packet(rest)) {
+                   skip_message(rest)) {
             const auto skipped = std::min(bytes_to_skip, rest.size());
             bytes_to_skip -= skipped;
             used += skipped;
@@ -261,7 +269,17 @@ void Client::State::take_packets(std::vector<Message> &arrived) {
         incoming.erase(incoming.begin(), incoming.begin() + static_cast<std::ptrdiff_t>(used));
 }
 
-bool Client::State::skip_packet(std::span<const std::uint8_t> stream) {
+std::size_t Client::State::packet_limit(std::span<const std::uint8_t> stream) const {
+    std::size_t awaited = 0;
+    if (type_of(stream) == suback_type)
+        for (const auto &[id, asked] : unanswered)
+            awaited = std::max(awaited, longest_header_bytes + packet_id_bytes + asked.size());
+    return std::max(options.max_packet_bytes, awaited);
+}
+
+bool Client::State::skip_message(std::span<const std::uint8_t> stream) {
+    if (type_of(stream) != publish_type)
+        return false;
     const auto header = decode(stream.first(std::min(stream.size(), longest_header_bytes)), any_packet_bytes);
     if (header.status != DecodeStatus::incomplete)
         return false;
@@ -312,6 +330,8 @@ void Client::State::keep_alive() {
             lose("the broker does not answer the connect");
         return;
     }
+    if (bytes_to_ping > 0)
+        return;
     if (pinged_at) {
         if (*now - *pinged_at >= options.reply_timeout)
             lose("the broker stopped answering");
@@ -319,7 +339,7 @@ void Client::State::keep_alive() {
     }
     if (*now - last_sent >= options.keep_alive || *now - last_received >= options.keep_alive) {
         queue(PingReq{});
-        pinged_at = *now;
+        bytes_to_ping = outgoing.size();
     }
 }
 
@@ -365,6 +385,9 @@ void Client::State::write() {
     outgoing.erase(outgoing.begin(), outgoing.begin() + static_cast<std::ptrdiff_t>(sent));
     if (sent > 0)
         last_sent = *now;
+    if (bytes_to_ping > 0 && sent >= bytes_to_ping)
+        pinged_at = *now;
+    bytes_to_ping -= std::min(bytes_to_ping, sent);
     if (sent > 0 || outgoing.empty())
         stalled_since.reset();
     else if (!stalled_since)
@@ -403,7 +426,7 @@ void Client::State::lose(std::string_view reason) {
     socket.close();
     incoming.clear();
     outgoing.clear();
-    bytes_to_skip = 0;
+    bytes_to_skip = bytes_to_ping = 0;
     unanswered.clear();
     pinged_at.reset();
     stalled_since.reset();

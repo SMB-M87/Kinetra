@@ -795,6 +795,15 @@ TEST_CASE("a refused subscription is named when the answer is larger than the li
     CHECK(rig.client->oversized() == 0);
 }
 
+TEST_CASE("an answer above the packet limit that no subscription asked for closes the connection") {
+    Rig rig([](ClientOptions &options) { options.max_packet_bytes = 16; });
+    rig.greet();
+    rig.peer.send(SubAck{1, std::vector<std::optional<Qos>>(20, Qos::at_most_once)});
+    rig.until("the client to leave", [&] { return rig.peer.client_left; });
+    CHECK_FALSE(rig.client->problem().empty());
+    CHECK(rig.client->oversized() == 0);
+}
+
 TEST_CASE("a broker that reads slowly but steadily is not taken for one that stopped answering") {
     Rig rig([](ClientOptions &options) {
         options.max_backlog_bytes = 4 * 1024 * 1024;
