@@ -71,8 +71,6 @@ void DistanceField::march(const WeightedGrid &grid, std::span<const Vec2> goals,
         const Vec2 c = grid.center(id);
         open[slot(id)] = grid.clear(c, c, half_extents);
     }
-    const std::uint8_t upward = width_ == 1 ? up_link | right_link : up_link;
-    const std::uint8_t downward = width_ == 1 ? down_link | left_link : down_link;
     for (int y = 0; y < height_; ++y)
         for (int x = 0; x < width_; ++x) {
             const int id = y * width_ + x;
@@ -85,8 +83,8 @@ void DistanceField::march(const WeightedGrid &grid, std::span<const Vec2> goals,
             }
             if (y + 1 < height_ && open[slot(id + width_)] &&
                 grid.clear(c, grid.center(id + width_), half_extents)) {
-                marks_[slot(id)] |= upward;
-                marks_[slot(id + width_)] |= downward;
+                marks_[slot(id)] |= up_link;
+                marks_[slot(id + width_)] |= down_link;
             }
         }
 
@@ -240,7 +238,7 @@ Vec2 DistanceField::blended(int own, Vec2 position) const {
     const float ty = v - static_cast<float>(bottom);
     const bool right = left == own % width_;
     const bool up = bottom == own / width_;
-    const bool across = width_ > 1 && marked(own, right ? right_link : left_link);
+    const bool across = marked(own, right ? right_link : left_link);
     const bool along = marked(own, up ? up_link : down_link);
     const bool corner = across && corner_of(own, right, up).open;
     Vec2 sum{};
