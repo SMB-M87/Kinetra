@@ -365,6 +365,153 @@ TEST_CASE(
     CHECK(one_way == 0);
 }
 
+TEST_CASE("space beyond the last whole cell of a weighted grid is crossed as outside") {
+    const WeightedGrid grid({57, 38}, {10, 10});
+    using Cells = std::vector<int>;
+    REQUIRE(grid.width() == 5);
+    REQUIRE(grid.height() == 3);
+    CHECK(grid.crossed_cells({45, 15}, {56, 15}) == Cells{9});
+    CHECK(grid.crossed_cells({56, 37}, {25, 25}) == Cells{13, 12});
+    CHECK(grid.crossed_cells({52, 5}, {55, 36}).empty());
+    CHECK(grid.crossed_cells({55, 25}, {45, 35}).empty());
+}
+
+TEST_CASE("a segment that misses a corner by less than a double can tell passes it on its own side") {
+    const WeightedGrid grid({50, 30}, {10, 10});
+    using Cells = std::vector<int>;
+    for (const float little : {1e-30f, std::numeric_limits<float>::denorm_min()}) {
+        CAPTURE(little);
+        CHECK(grid.crossed_cells({0, little}, {25, 25}) == Cells{0, 5, 6, 11, 12});
+        CHECK(grid.crossed_cells({little, 0}, {25, 25}) == Cells{0, 1, 6, 7, 12});
+        CHECK(grid.crossed_cells({25, 25}, {0, little}) == Cells{12, 11, 6, 5, 0});
+        CHECK(grid.crossed_cells({0, -little}, {25, 25}) == Cells{0, 1, 6, 7, 12});
+        CHECK(grid.crossed_cells({25, 25}, {-little, 0}) == Cells{12, 11, 6, 5, 0});
+    }
+    CHECK(grid.crossed_cells({-0.f, -0.f}, {25, 25}) == Cells{0, 6, 12});
+}
+
+TEST_CASE(
+    "a segment along a border crosses the same cells as one through the middle of their row or column") {
+    const WeightedGrid grid({24, 14}, {3, 2});
+    std::mt19937 random{866};
+    int different = 0, filled = 0;
+    for (int i = 0; i < 4000; ++i) {
+        const float from_x = float(int(random() % 64) - 8) / 2, to_x = float(int(random() % 64) - 8) / 2;
+        const float from_y = float(int(random() % 44) - 8) / 2, to_y = float(int(random() % 44) - 8) / 2;
+        const float x = float(random() % 9) * 3, y = float(random() % 8) * 2;
+        const auto row = grid.crossed_cells({from_x, y}, {to_x, y});
+        const auto column = grid.crossed_cells({x, from_y}, {x, to_y});
+        different += row != grid.crossed_cells({from_x, y + 1}, {to_x, y + 1});
+        different += column != grid.crossed_cells({x + 1.5f, from_y}, {x + 1.5f, to_y});
+        filled += !row.empty() && !column.empty();
+    }
+    CHECK(different == 0);
+    CHECK(filled > 1000);
+}
+
+TEST_CASE("a segment drawn in two parts crosses the cells of the whole, and the parts share one cell") {
+    const WeightedGrid grid({35, 30}, {5, 5});
+    std::mt19937 random{4920};
+    int different = 0, compared = 0;
+    for (int i = 0; i < 20000; ++i) {
+        Vec2 start, half;
+        start.x = float(int(random() % 100) - 30) / 2;
+        start.y = float(int(random() % 100) - 30) / 2;
+        half.x = float(int(random() % 60) - 30) / 2;
+        half.y = float(int(random() % 60) - 30) / 2;
+        const Vec2 middle = start + half, end = middle + half;
+        if (grid.cell(middle) < 0 || std::fmod(middle.x, 5.f) == 0 || std::fmod(middle.y, 5.f) == 0)
+            continue;
+        auto parts = grid.crossed_cells(start, middle);
+        const auto rest = grid.crossed_cells(middle, end);
+        REQUIRE(!parts.empty());
+        REQUIRE(!rest.empty());
+        different += parts.back() != rest.front();
+        parts.insert(parts.end(), rest.begin() + 1, rest.end());
+        different += parts != grid.crossed_cells(start, end);
+        ++compared;
+    }
+    CHECK(different == 0);
+    CHECK(compared > 4000);
+}
+
+TEST_CASE("a wall of the crossed cells from side to side leaves no path through it") {
+    const Vec2 cell_size{4, 2};
+    const WeightedGrid open({48, 18}, cell_size);
+    const int last = open.width() * open.height() - 1;
+    REQUIRE(!open.path(open.center(0), open.center(last)).empty());
+    std::mt19937 random{4921};
+    int leaks = 0, walls = 0, diagonal = 0;
+    for (int i = 0; i < 3000; ++i) {
+        const float left = float(random() % 37) / 2, right = float(random() % 37) / 2;
+        const bool forward = random() % 2 == 0;
+        const Vec2 from{forward ? -2.f : 50.f, left}, to{forward ? 50.f : -2.f, right};
+        const auto cells = open.crossed_cells(from, to);
+        WeightedGrid grid = open;
+        for (const int cell : cells)
+            grid.block(cell);
+        if (cells.size() < std::size_t(open.width()) || grid.blocked(0) || grid.blocked(last))
+            continue;
+        ++walls;
+        for (std::size_t k = 1; k < cells.size(); ++k)
+            diagonal += std::abs(cells[k] - cells[k - 1]) == open.width() + 1 ||
+                        std::abs(cells[k] - cells[k - 1]) == open.width() - 1;
+        for (const RouteTies ties : {RouteTies::index, RouteTies::travel})
+            leaks += !grid.path(grid.center(0), grid.center(last), {}, ties).empty();
+        leaks += !grid.any_angle_path(grid.center(0), grid.center(last)).empty();
+    }
+    CHECK(leaks == 0);
+    CHECK(walls > 1000);
+    CHECK(diagonal > 200);
+}
+
+TEST_CASE("one blocked cell stops a segment exactly when the segment crosses its inside") {
+    const WeightedGrid open({40, 32}, {8, 8});
+    std::mt19937 random{4922};
+    int different = 0, stopped = 0;
+    for (int i = 0; i < 4000; ++i) {
+        Vec2 start, end;
+        start.x = float(random() % 40) + 0.5f;
+        start.y = float(random() % 32) + 0.5f;
+        end.x = float(random() % 40) + 0.5f;
+        end.y = float(random() % 32) + 0.5f;
+        const auto cells = open.crossed_cells(start, end);
+        for (int cell = 0; cell < open.width() * open.height(); ++cell) {
+            WeightedGrid grid = open;
+            grid.block(cell);
+            const bool crossed = std::ranges::find(cells, cell) != cells.end();
+            different += grid.clear(start, end) == crossed;
+            stopped += crossed;
+        }
+    }
+    CHECK(different == 0);
+    CHECK(stopped > 4000);
+}
+
+TEST_CASE("blocked cells and weights do not change which cells a segment crosses") {
+    WeightedGrid grid({50, 30}, {10, 10});
+    const auto before = grid.crossed_cells({5, 5}, {45, 25});
+    REQUIRE(before == std::vector<int>{0, 1, 6, 7, 8, 13, 14});
+    for (int cell = 0; cell < 15; ++cell)
+        grid.block(cell);
+    grid.weights(congestion());
+    CHECK(grid.crossed_cells({5, 5}, {45, 25}) == before);
+}
+
+TEST_CASE("a segment crosses the longest grid from end to end, however far away its own ends are") {
+    const WeightedGrid grid({100000, 10}, {1, 1});
+    constexpr float far = std::numeric_limits<float>::max();
+    const auto row = grid.crossed_cells({far, 3.5f}, {-far, 3.5f});
+    REQUIRE(row.size() == 100000);
+    CHECK(row.front() == 399999);
+    CHECK(row.back() == 300000);
+    const auto across = grid.crossed_cells({0.5f, 0.5f}, {99999.5f, 9.25f});
+    CHECK(across.size() == 100009);
+    CHECK(across.front() == 0);
+    CHECK(across.back() == 999999);
+    CHECK(grid.crossed_cells({0.5f, 0.5f}, {99999.5f, 9.5f}).size() == 100000);
+}
+
 TEST_CASE("a point one float inside the far border is in the last column and the last row") {
     const float size = 0.1f;
     const float border = 9 * size;
