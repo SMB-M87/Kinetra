@@ -763,6 +763,275 @@ TEST_CASE("a goodbye that was sent still counts when the broker can no longer wr
 }
 #endif
 
+TEST_CASE("what a client sent before it left counts, also when its successor is already waiting") {
+    std::string successor = "mover";
+    bool goodbye = true;
+    SUBCASE("after a goodbye, under the same identifier") {
+    }
+    SUBCASE("without a goodbye, under the same identifier") {
+        goodbye = false;
+    }
+    SUBCASE("after a goodbye, in the last free place") {
+        successor = "other";
+    }
+    for (const std::size_t size : {std::size_t{5}, std::size_t{50'000}})
+        for (int turn = 0; turn < 3; ++turn) {
+            CAPTURE(size);
+            CAPTURE(turn);
+            Rig rig({.max_clients = 2});
+            auto &watcher = rig.listener("watcher");
+            auto &first = rig.guest(with_will("mover", true));
+            auto &second = rig.visitor();
+            rig.settle(turn == 1 ? first : watcher);
+            if (turn == 2)
+                rig.settle(first);
+            std::vector expected{plain("last", std::string(size, 'x'))};
+            first.send(expected.front());
+            if (goodbye)
+                first.send(Disconnect{});
+            else
+                expected.push_back(plain("will/mover", "gone"));
+            first.socket.close();
+            second.send(Connect{.client_id = successor});
+            rig.until("the answer to the successor", [&] { return !second.packets.empty(); });
+            rig.settle(watcher);
+            CHECK(second.packets == std::vector<Packet>{ConnAck{}});
+            const bool as_expected = watcher.messages() == expected;
+            CHECK(as_expected);
+            CHECK(rig.broker.identifiers() == Names{"watcher", successor});
+        }
+}
+
+TEST_CASE("the will of a client that is taken over goes out before anything its successor says") {
+    Rig rig;
+    auto &watcher = rig.listener("watcher");
+    auto connect = with_will("mover", true);
+    connect.will->topic = "status";
+    rig.guest(connect);
+    auto &second = rig.visitor();
+    second.send({connect, plain("status", "online", true)});
+    rig.until("both messages", [&] { return watcher.messages().size() >= 2; });
+    CHECK(watcher.messages() == std::vector{plain("status", "gone"), plain("status", "online")});
+    auto &late = rig.guest("late");
+    rig.subscribe(late, {{"status", Qos::at_most_once}});
+    rig.settle(late);
+    CHECK(late.messages() == std::vector{plain("status", "online", true)});
+}
+
+TEST_CASE("a client that says everything at once and is gone is heard, and leaves no will") {
+    Rig rig;
+    auto &watcher = rig.listener("watcher");
+    auto &hasty = rig.visitor();
+    hasty.send({with_will("hasty"), plain("a", "1"), plain("a", "2", true), Disconnect{}});
+    hasty.socket.close();
+    rig.until("both messages", [&] { return watcher.messages().size() >= 2; });
+    rig.settle(watcher);
+    CHECK(watcher.messages() == std::vector{plain("a", "1"), plain("a", "2")});
+    CHECK(rig.broker.identifiers() == Names{"watcher"});
+    CHECK(rig.broker.retained() == 1);
+    CHECK(rig.broker.dropped() == 0);
+}
+
+TEST_CASE("a client that is refused leaves no will") {
+    Rig rig({.max_clients = 1});
+    auto &watcher = rig.listener("watcher");
+    auto &refused = rig.visitor();
+    refused.send({with_will("refused", true), plain("a", "1", true)});
+    rig.until_left(refused);
+    refused.socket.close();
+    rig.settle(watcher);
+    rig.settle(watcher);
+    CHECK(refused.packets == std::vector<Packet>{ConnAck{false, ConnectCode::server_unavailable}});
+    CHECK(watcher.messages().empty());
+    CHECK(rig.broker.retained() == 0);
+}
+
+TEST_CASE("a topic that begins with a dollar sign is heard only by a filter that names it") {
+    Rig rig;
+    auto &all = rig.listener("all", "#");
+    auto &level = rig.listener("level", "+/state");
+    auto &exact = rig.listener("exact", "$plant/+");
+    exact.send({plain("$plant/state", "x", true), plain("b/state", "y", true)});
+    rig.until("the other message", [&] { return !all.messages().empty() && !level.messages().empty(); });
+    rig.settle(exact);
+    CHECK(all.messages() == std::vector{plain("b/state", "y")});
+    CHECK(level.messages() == std::vector{plain("b/state", "y")});
+    CHECK(exact.messages() == std::vector{plain("$plant/state", "x")});
+    auto &late = rig.guest("late");
+    rig.subscribe(late, {{"#", Qos::at_most_once}, {"+/state", Qos::at_most_once}});
+    rig.settle(late);
+    CHECK(late.messages() == std::vector{plain("b/state", "y", true)});
+}
+
+TEST_CASE("an unsubscribe names a filter, not the topics it matches, and makes room for another") {
+    Rig rig({.max_subscriptions = 2});
+    auto &guest = rig.guest("guest");
+    const auto granted = std::optional(Qos::at_most_once);
+    rig.subscribe(guest, {{"job/#", Qos::at_most_once}, {"a", Qos::at_most_once}});
+    guest.packets.clear();
+    guest.send({Unsubscribe{8, {"job/1", "job/+", "#"}}, plain("job/1", "still"), Unsubscribe{9, {"a"}},
+                Subscribe{10, {{"b", Qos::at_most_once}, {"a", Qos::at_most_once}}}, plain("a", "no"),
+                plain("b", "yes")});
+    rig.settle(guest);
+    CHECK(guest.packets == std::vector<Packet>{UnsubAck{8}, plain("job/1", "still"), UnsubAck{9},
+                                               SubAck{10, {granted, std::nullopt}}, plain("b", "yes"),
+                                               PingResp{}});
+}
+
+TEST_CASE("a program that stood still drops nobody who did their part meanwhile") {
+    Rig rig({.max_backlog_bytes = any_size});
+    auto &slow = rig.listener("slow", "bulk");
+    slow.reads = false;
+    auto &sender = rig.guest("sender");
+    constexpr std::size_t count = 400;
+    for (std::size_t i = 0; i < count; ++i) {
+        sender.send(plain("bulk", std::string(50'000, 'x')));
+        rig.settle(sender);
+    }
+    auto &fresh = rig.visitor();
+    rig.settle(sender);
+    fresh.send(Connect{.client_id = "fresh"});
+    slow.reads = true;
+    slow.step();
+    REQUIRE(slow.messages().size() < count);
+    rig.now += 1h;
+    rig.until("all messages", [&] { return slow.left || slow.messages().size() >= count; });
+    CHECK(slow.messages().size() == count);
+    CHECK(rig.broker.identifiers() == Names{"slow", "sender", "fresh"});
+    CHECK(rig.broker.dropped() == 0);
+}
+
+TEST_CASE("wills that overflow other backlogs go out once each, and so do the wills of those they drop") {
+    Rig rig({.max_backlog_bytes = 128 * 1024, .max_retained_bytes = 0});
+    auto &watcher = rig.listener("watcher");
+    const std::string large(50'000, 'x');
+    for (const std::string name : {"slow-1", "slow-2"}) {
+        auto connect = with_will(name);
+        connect.will->payload = large;
+        auto &slow = rig.guest(connect);
+        rig.subscribe(slow, {{"will/#", Qos::at_most_once}});
+        slow.reads = false;
+    }
+    std::size_t lost = 0;
+    const auto name_of_slow = [](std::string_view name) { return name.starts_with("slow"); };
+    rig.until("both slow clients' ends", [&] {
+        if (std::ranges::none_of(rig.broker.identifiers(), name_of_slow))
+            return true;
+        if (watcher.packets.size() >= lost) {
+            auto connect = with_will("lost");
+            connect.will->payload = large;
+            rig.guest(connect).socket.close();
+            ++lost;
+        }
+        return false;
+    });
+    rig.until("every will", [&] { return watcher.packets.size() >= lost + 2; });
+    rig.settle(watcher);
+    const auto heard = watcher.messages();
+    CHECK(std::ranges::count(heard, plain("will/lost", large)) == static_cast<std::ptrdiff_t>(lost));
+    CHECK(std::ranges::count(heard, plain("will/slow-1", large)) == 1);
+    CHECK(std::ranges::count(heard, plain("will/slow-2", large)) == 1);
+    CHECK(heard.size() == lost + 2);
+    CHECK(rig.broker.dropped() == 2);
+}
+
+TEST_CASE("a client that catches up slowly is not dropped for answers it asked for itself") {
+    constexpr std::size_t half = 64 * 1024;
+    constexpr std::size_t asked = 12;
+    Rig rig({.max_packet_bytes = half, .max_backlog_bytes = 2 * half, .max_retained_bytes = half});
+    auto &sender = rig.guest("sender");
+    const auto kept = plain("a", std::string(half - 7, 'k'), true);
+    REQUIRE(encode(kept).size() == half);
+    sender.send(kept);
+    rig.settle(sender);
+    REQUIRE(rig.broker.retained() == 1);
+
+    auto &greedy = rig.listener("greedy", "bulk");
+    auto &probe = rig.listener("probe", "probe");
+    greedy.reads = false;
+    const auto bulk = plain("bulk", std::string(50'000, 'x'));
+    std::size_t answers = 0;
+    std::size_t probes = 0;
+    while (probe.messages().size() == probes) {
+        sender.send(bulk);
+        rig.settle(sender);
+        answers += encode(bulk).size();
+        greedy.send(plain("probe", ""));
+        ++probes;
+        rig.settle(sender);
+        rig.settle(probe);
+    }
+    REQUIRE(rig.broker.connected() == 3);
+
+    std::mt19937 random(845);
+    Bytes questions;
+    const auto ping = encode(PingReq{});
+    for (std::size_t i = 0; i < asked; ++i) {
+        const std::size_t pings = random() % (half / 2);
+        for (std::size_t n = 0; n < pings; ++n)
+            questions.insert(questions.end(), ping.begin(), ping.end());
+        const std::size_t filters = 8000 + random() % 8000;
+        const auto question = encode(Subscribe{1, std::vector<Subscription>(filters, {"a", Qos{}})});
+        questions.insert(questions.end(), question.begin(), question.end());
+        answers += 2 * pings + half +
+                   encode(SubAck{1, std::vector<std::optional<Qos>>(filters, Qos::at_most_once)}).size();
+    }
+    std::size_t sent = 0;
+    std::size_t read = 0;
+    bool left = false;
+    rig.until("every answer", [&] {
+        if (sent < questions.size())
+            sent += greedy.offer(std::span(questions).subspan(sent));
+        std::array<char, 16 * 1024> chunk{};
+        const auto got = greedy.socket.read(chunk);
+        read += got.bytes;
+        left = got.outcome == tcp::Outcome::closed || got.outcome == tcp::Outcome::failed;
+        return left || read >= answers;
+    });
+    CHECK_FALSE(left);
+    CHECK(read == answers);
+    CHECK(rig.broker.problem() == "");
+    CHECK(rig.broker.identifiers() == Names{"sender", "greedy", "probe"});
+}
+
+TEST_CASE("one packet that names the same filter thousands of times does not hold up the program") {
+    Rig rig;
+    auto &sender = rig.guest("sender");
+    std::string deep;
+    for (int i = 0; i < 200; ++i)
+        deep += "a/";
+    for (int i = 0; i < 1000; ++i) {
+        sender.send(plain(deep + std::to_string(i), "1", true));
+        if (i % 50 == 0)
+            rig.settle(sender);
+    }
+    rig.settle(sender);
+    REQUIRE(rig.broker.retained() == 1000);
+
+    auto &rude = rig.guest("rude");
+    rude.send(Subscribe{1, std::vector<Subscription>(2500, {"b", Qos{}})});
+    auto longest = std::chrono::steady_clock::duration::zero();
+    rig.until("the answer", [&] {
+        const auto start = std::chrono::steady_clock::now();
+        rig.broker.poll(rig.now);
+        longest = std::max(longest, std::chrono::steady_clock::now() - start);
+        return !rude.packets.empty();
+    });
+    CHECK(longest < 1s);
+    REQUIRE(rude.all<SubAck>().size() == 1);
+    CHECK(rude.all<SubAck>().front().granted.size() == 2500);
+}
+
+TEST_CASE("only this computer's own address reaches the broker") {
+    Rig rig;
+    const auto other = tcp::Socket::connect(*tcp::ipv4_address("127.0.0.2"), rig.broker.port());
+    if (!other.open())
+        return;
+    auto answer = tcp::Attempt::pending;
+    rig.until("an answer", [&] { return (answer = other.attempt()) != tcp::Attempt::pending; });
+    CHECK(answer == tcp::Attempt::failed);
+}
+
 TEST_CASE("damaged and random bytes drop at most their sender") {
     std::mt19937 random(222);
     Rig rig;
