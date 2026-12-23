@@ -10,6 +10,7 @@ A skate park is a few hundred ramps, bowls and rails. What moves through it does
 - [Starting in touch, sunk in or inside](#starting-in-touch-sunk-in-or-inside)
 - [A wheel, a ray and a camera](#a-wheel-a-ray-and-a-camera)
 - [The order of the answers](#the-order-of-the-answers)
+- [Leaving out what is far away](#leaving-out-what-is-far-away)
 - [Invariants and contracts](#invariants-and-contracts)
 - [Known limits](#known-limits)
 
@@ -90,12 +91,18 @@ In the last case the scene does not choose a way out for you. Ask `nearest`: its
 
 Two solids can be equally far away. Which comes first must not depend on the order in which the park was built, or the same park gives two different runs. The scene therefore keeps its solids sorted by their contents: kind, pose and sizes. Adding them in another order, or removing some and adding them again, changes no surface, distance or order in an answer. Only the handles differ, so do not sort by those.
 
+## Leaving out what is far away
+
+A tree 150 meters away should not cost a wheel anything. So the scene cuts the ground into 64 strips along x and 64 along y, and remembers which boxes around solids reach into each strip. A question looks up the strips it touches, and only solids that share a strip with it in both directions are looked at. Strips are narrow where many solids stand, so far-away trees do not make them coarse in the middle of the park.
+
+This changes the time, never an answer: the strips leave out only solids that cannot matter, and the rest are asked in the scene's fixed order. What a question costs depends mostly on what stands near it. Height does not count, so solids stacked above each other are all candidates. With fewer than nine solids, the scene simply looks at each.
+
 ## Invariants and contracts
 
 - `remove` and `solid` throw `std::out_of_range` for a handle whose solid is gone; `contains` asks first. A reference from `solid(handle)` lasts until the next `insert` or `remove`.
 - `surfaces_within` empties the list you pass before it fills it, so one list can serve every step.
 - Points, paths and directions must be finite, a direction must not be zero, a sweep's radius and a ray's reach must not be negative, and no reach may be NaN. Anything else throws `std::invalid_argument`.
-- `bounds(solid)` gives the box around a solid in the world, an `Aabb3`. The scene compares each question with these boxes one by one, which is enough for a few hundred solids: among 300, a wheel's step takes a few microseconds.
+- `bounds(solid)` gives the box around a solid in the world, an `Aabb3`. The scene uses the same box to [leave out what is far away](#leaving-out-what-is-far-away).
 
 ## Known limits
 
