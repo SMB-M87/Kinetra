@@ -28,10 +28,14 @@ There are two maps, because a park stands still and a rider does not:
 
 | Map | Holds | Drawn |
 | --- | --- | --- |
-| Fixed | The fixed pieces | When those pieces, the sun or the size of the map change |
+| Fixed | The fixed pieces | When the shape, place or order of those pieces, the sun or the size of the map changes, and after a frame that did not draw the scene |
 | Moving | The moving pieces | Every frame |
 
 *Takeaway:* a large park costs its shadow once, and a place is in the sun when neither map blocks it.
+
+**A new look keeps the fixed map.** The map knows only distances, so another shade, color, material or mural changes nothing in it. That also holds for a new mesh with the same corners and triangles, such as one whose [light from the sky](Engine-ui-camera-views-meshes#light-from-the-sky) has been computed in the meantime. A piece that becomes see-through does change the map, because it stops casting a shadow.
+
+**A frame without the scene loses the fixed map.** After a menu or a map view that does not draw the scene, the first frame that shows it again draws all fixed pieces a second time for their shadows, even when nothing has changed.
 
 ## Keeping shadows sharp
 
