@@ -273,6 +273,7 @@ class Stepper {
                             (length(state_.velocity) + length(state_.weight_velocity)) * 2 * seconds +
                             length(set_.gravity) * seconds * seconds;
         scene_.surfaces_within(from, reach, near_);
+        searched_ = from;
         planes_ = {};
         sights_ = {};
     }
@@ -555,6 +556,27 @@ class Stepper {
         bool crossed;
     };
 
+    static bool above_field(const Field &field, const Pose &pose, const Bar &bar, float room) {
+        const Vec3 front = to_local(pose, bar.front), back = to_local(pose, bar.back);
+        const auto lines_within = [&](const std::vector<float> &lines, float one, float other) {
+            const auto first = std::ranges::upper_bound(lines, std::min(one, other) - room);
+            const auto last = std::ranges::lower_bound(lines, std::max(one, other) + room);
+            return std::pair{first == lines.begin() ? first : first - 1,
+                             last == lines.end() ? last : last + 1};
+        };
+        const auto &grid = field.grid();
+        const auto [first_column, last_column] = lines_within(grid.x, front.x, back.x);
+        const auto [first_row, last_row] = lines_within(grid.y, front.y, back.y);
+        float highest = -unbounded;
+        for (auto row = first_row; row != last_row; ++row)
+            for (auto column = first_column; column != last_column; ++column)
+                highest = std::max(highest, field
+                                                .corner(static_cast<std::size_t>(column - grid.x.begin()),
+                                                        static_cast<std::size_t>(row - grid.y.begin()))
+                                                .z);
+        return std::min(front.z, back.z) - highest > room;
+    }
+
     Touch bar_point(const Bar &bar, SolidHandle handle, float part) const {
         const float radius = bar_rounding * set_.wheel_radius;
         const Vec3 center = bar.at(part);
@@ -571,7 +593,15 @@ class Stepper {
                        radius >
                    reach;
         };
-        const bool kept = near < most_sights;
+        const float away = std::max(length(bar.front - searched_), length(bar.back - searched_));
+        if (near_[near].surface.distance - away - radius > reach)
+            return std::nullopt;
+        if (const Field *field = std::get_if<Field>(&solid.shape());
+            field && above_field(*field, solid.pose(), bar, reach + radius))
+            return std::nullopt;
+        const bool kept = near < most_sights, flat_sided = std::holds_alternative<Block>(solid.shape());
+        if (const SurfacePoint &seen = near_[near].surface; kept && flat_sided && !planes_[near])
+            planes_[near] = Plane{seen.normal, dot(seen.normal, searched_) - seen.distance};
         if (kept && planes_[near] && behind(*planes_[near]))
             return std::nullopt;
         if (const auto &seen = sights_[side][kept ? near : 0]; kept && seen) {
@@ -582,7 +612,7 @@ class Stepper {
         }
         const auto distance = [&](float part) { return nearest_surface(solid, bar.at(part)).distance; };
         const SurfacePoint middle = nearest_surface(solid, bar.at(0.5f));
-        if (kept && std::holds_alternative<Block>(solid.shape())) {
+        if (kept && flat_sided) {
             planes_[near] = Plane{middle.normal, dot(middle.normal, middle.on_surface(bar.at(0.5f)))};
             if (behind(*planes_[near]))
                 return std::nullopt;
@@ -1562,7 +1592,7 @@ class Stepper {
     const RollingControls &controls_;
     RollingState &state_;
     std::vector<SceneSurface> &near_;
-    Vec3 first_up_, up_{};
+    Vec3 first_up_, up_{}, searched_{};
     std::array<float, axle_count> lean_load_{}, shift_{};
     std::array<float, wheel_count> loads_{}, side_loads_{};
     float weight_load_{}, board_load_{};
