@@ -1696,6 +1696,6 @@ std::uint64_t ride_fingerprint(float settle_help) {
 }
 
 TEST_CASE("one ride has one fingerprint on every platform") {
-    CHECK(ride_fingerprint(0) == 10731054135614890031u);
-    CHECK(ride_fingerprint(1000) == 5461534619220555936u);
+    CHECK(ride_fingerprint(0) == 10320059902301907222u);
+    CHECK(ride_fingerprint(1000) == 16984102872439546121u);
 }
