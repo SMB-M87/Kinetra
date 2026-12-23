@@ -52,7 +52,7 @@ These classes keep storage between calls, so use one per thread.
 
 In a maze of square blocks the walls are not bodies but a table: this cell is solid, that one is free. A [CollisionGrid](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/collision_grid.h) is a view on such a table. It copies nothing, so the cells must stay alive as long as you use it. Rows count upward along y, columns along x, from an origin you choose.
 
-- `segment_grid(start, end, grid)` follows a line and gives the fraction at which it first meets a solid cell. Outside the grid counts as solid. This answers "can this enemy see the player?".
+- `segment_grid(start, end, grid)` follows a line and gives the fraction at which it first meets a solid cell. Outside the grid counts as solid. This answers "can this enemy see the player?". For a list of the cells under a line, use the [weighted grid](Engine-navigation-grids#the-cells-under-a-line).
 - `collide_grid(body, grid)` pushes a body out of every solid cell it overlaps, in eight passes. Here, outside the grid is *not* solid.
 - `grid_cell` gives the cell of a position and `grid_cell_center` the way back. A position on an edge belongs to the cell after it, and left of the origin the numbers go negative.
 - `grid_length(cells, cell_size)` gives the length of that many cells, for example when an editor resizes a floor. Multiplying yourself can round just too short, and the floor then counts a cell less. This length always counts back to the same number, up to `max_grid_length_cells` (2^23). It holds for a count that rounds down, as `grid_cell` and the [weighted grid](Engine-navigation-grids) do.

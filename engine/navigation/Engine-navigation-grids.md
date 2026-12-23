@@ -11,6 +11,7 @@ Some worlds are grids to begin with: a maze, a factory floor. There a cell is fr
 - [Following a grid route](#following-a-grid-route)
 - [Boxes that stand on the grid](#boxes-that-stand-on-the-grid)
 - [Walls and routes in step](#walls-and-routes-in-step)
+- [The cells under a line](#the-cells-under-a-line)
 - [Limits](#limits)
 
 [Navigation and steering](Engine-navigation) · [Documentation index](Home)
@@ -74,11 +75,32 @@ A game with a maze has two views of the same walls: one for collisions, one for 
 
 `borders()` of the grid gives the outline of the free cells, with edges that lie on one line joined together. Without that, a body sliding along a smooth wall would meet a small seam at every cell.
 
+## The cells under a line
+
+In a level editor you draw a wall by dragging the pointer. The game sees the pointer only now and then, so it must fill in the cells between two positions. Testing points along the line can miss a cell when the line only cuts its corner. `crossed_cells(start, end)` gives every cell the line enters, each once, in order from start to end. With cells of 10 by 10 and row 0 at the top:
+
+```text
+(5, 5) to (45, 25)     (5, 5) to (25, 25)
+
+# # . . .              # . . . .
+. # # # .              . # . . .
+. . . # #              . . # . .
+```
+
+The right line goes exactly through the corners. There it takes one diagonal step and leaves out the two cells beside the corner, which it only touches. Such a wall still stops a route, because a route [never cuts the corner of a wall](#cells-with-a-price).
+
+- **On the edge between two cells** a line belongs to the cells toward +x or +y, as a point does for `cell(position)`. So a line along the far border crosses nothing.
+- **The cells that hold the two ends** are in the list, even if the line only touches them.
+- **Outside the grid** there are no cells: that part is left out, and the list may be empty.
+
+Drawn backwards, a line gives the same cells in reverse order. Walls and weights play no part; whether a mover can go straight is a question for `clear()`.
+
 ## Limits
 
 - At most 100,000 cells along one side and a million in all; the world must hold at least one whole cell. A last row or column that does not fit whole is left out.
 - `OccupancyRaster` refuses a size where that would lose a cell. That happens sooner than you would think: 15 cells of 0.3 make 4.5, but in single precision only 14.99 cells fit in 4.5. For a `WeightedGrid`, [`grid_length`](Engine-math-physics-broad-phase#occupancy-grids) gives a length that does hold them all.
 - `cell(position)` gives −1 outside the grid, and `blocked()` calls such a cell blocked. `center`, `block` and `weight` throw for it.
+- `crossed_cells` throws for an end that is not finite, where `cell(position)` gives −1. Its first and last cell agree with `cell(position)`. In between, with a cell size that a float cannot hold exactly, such as 0.1, an edge may lie one rounding away from where `cell(position)` puts it.
 - With `RouteTies::travel`, costs that differ by no more than rounding count as equal. That margin grows with the longest side of the grid, so on a very long grid with small weights a route can cost slightly more than the cheapest one.
 - `accept`, `enter` and `forbidden` may be called any number of times, and must not change the grid.
 
