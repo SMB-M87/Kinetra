@@ -1,3 +1,4 @@
+#include <kinetra/simulation/collision_grid.h>
 #include <kinetra/simulation/occupancy_raster.h>
 #include <kinetra/simulation/passing.h>
 #include <kinetra/simulation/steering.h>
@@ -117,6 +118,39 @@ TEST_CASE("a weighted grid keeps the cell size it was built with") {
     const WeightedGrid grid({50, 31}, {10, 0.1f});
     CHECK(grid.cell_size() == Vec2{10, 0.1f});
     CHECK(grid.width() == 5);
+}
+
+TEST_CASE("a weighted grid over the length of n cells has n cells along both axes") {
+    const WeightedGrid floor({grid_length(15, 0.3f), grid_length(55, 0.6f)}, {0.3f, 0.6f});
+    CHECK(floor.width() == 15);
+    CHECK(floor.height() == 55);
+
+    std::mt19937 random{836};
+    int wrong = 0;
+    for (int i = 0; i < 2000; ++i) {
+        const int columns = 1 + int(random() % 1000);
+        const int rows = 1 + int(random() % 50);
+        const float width = 0.01f + float(random() % 100000) / 1000;
+        const float height = 0.01f + float(random() % 100000) / 1000;
+        const WeightedGrid grid({grid_length(columns, width), grid_length(rows, height)}, {width, height});
+        wrong += grid.width() != columns || grid.height() != rows;
+    }
+    CHECK(wrong == 0);
+}
+
+TEST_CASE("a weighted grid takes the length of the 100,000 cells an axis may have, whatever the cell size") {
+    for (const float cell_size : {1.f, 0.3f, 240.f, 5.89079523f}) {
+        CAPTURE(cell_size);
+        const float length = grid_length(100000, cell_size);
+        const auto cells_along = [&](Vec2 dimension) {
+            const WeightedGrid grid(dimension, {cell_size, cell_size});
+            return std::pair{grid.width(), grid.height()};
+        };
+        CHECK_NOTHROW(CHECK(cells_along({length, cell_size}) == std::pair{100000, 1}));
+        CHECK_NOTHROW(CHECK(cells_along({cell_size, length}) == std::pair{1, 100000}));
+        const float beyond = grid_length(100001, cell_size);
+        CHECK_THROWS_AS(cells_along({beyond, cell_size}), std::invalid_argument);
+    }
 }
 
 TEST_CASE("a point one float inside the far border is in the last column and the last row") {
