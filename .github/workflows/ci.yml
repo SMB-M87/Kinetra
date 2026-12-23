@@ -502,14 +502,21 @@ jobs:
           cmake --build --preset dev
 
       - name: Lab's quick tests (dev-quick preset)
+        id: tests
         timeout-minutes: 15
         working-directory: lab
-        run: ctest --preset dev-quick
+        run: |
+          trap 'exit 130' INT
+          status=0
+          ctest --preset dev-quick || status=$?
+          [ "$status" -ge 128 ] || echo "finished=true" >> "$GITHUB_OUTPUT"
+          exit "$status"
 
       - name: Say what a red Lab means
         if: ${{ failure() && steps.place.outcome == 'success' }}
         env:
           BUILD: ${{ steps.build.outcome }}
+          FINISHED: ${{ steps.tests.outputs.finished }}
           LAB_PULL: ${{ steps.lab.outputs.pull }}
           LAB_SHA: ${{ steps.place.outputs.lab_sha }}
           KINETRA_SHA: ${{ steps.place.outputs.kinetra_sha }}
@@ -519,6 +526,9 @@ jobs:
         run: |
           fault="does not build against this Kinetra"
           [ "$BUILD" = success ] && fault="builds against this Kinetra but fails its quick tests"
+          unfinished=""
+          [ "$BUILD" = success ] && [ "$FINISHED" != true ] && unfinished=true
+          [ -n "$unfinished" ] && fault="builds against this Kinetra but its quick tests did not finish"
           lab="Lab main"
           [ -n "$LAB_PULL" ] && lab="Lab pull request SMB-M87/Kinetra-Lab#$LAB_PULL"
           if [ -n "$BASE" ]; then
@@ -530,7 +540,11 @@ jobs:
             built="Built $lab at ${LAB_SHA:0:7} with external/Kinetra at Kinetra main ${KINETRA_SHA:0:7}."
             next="Lab's pointer pull request will fail the same way: open the Lab fix as a pull request that moves external/Kinetra ($DOCS)."
           fi
-          if [ "$BUILD" = success ] && [ -n "$LAB_PULL" ]; then
+          if [ -n "$unfinished" ]; then
+            slower="this change"
+            [ -n "$LAB_PULL" ] && slower="this change or that Lab pull request"
+            next="The step was most likely stopped by its time limit, so perhaps no test failed: first look in its log for a test marked Failed. If there is none, re-run this job. If it stops again, compare the step's duration with other runs on main ($MAIN_RUNS): if those are clearly shorter, $slower slows the tests; if not, Lab main already runs close to the limit."
+          elif [ "$BUILD" = success ] && [ -n "$LAB_PULL" ]; then
             next="If that Lab pull request has no preset dev-quick yet, merge Lab main into it first. $next"
           fi
           echo "::error title=Lab $fault::$built $next"
