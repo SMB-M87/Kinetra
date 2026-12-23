@@ -126,7 +126,13 @@ class Reader {
             require(level == 0, qos_three);
         return Qos::at_most_once;
     }
-    Qos highest_supported_qos(unsigned level) {
+    Qos granted_qos(unsigned code) {
+        require(code <= 3, "a SUBACK code is not a QoS and not 0x80, the code for a refusal");
+        return qos(code);
+    }
+    Qos highest_supported_qos(unsigned requested) {
+        const auto level = requested & 3u;
+        require(requested == level, "reserved bits are set beside the QoS that a subscribe asks for");
         require(level <= 2, qos_three);
         return level == 0 ? Qos::at_most_once : Qos::at_least_once;
     }
@@ -232,7 +238,7 @@ SubAck read_suback(Reader &reader) {
         if (code == suback_failure)
             suback.granted.push_back(std::nullopt);
         else
-            suback.granted.push_back(reader.qos(code));
+            suback.granted.push_back(reader.granted_qos(code));
     }
     return suback;
 }
