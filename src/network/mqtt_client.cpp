@@ -37,7 +37,10 @@ void Client::subscribe(std::string_view) {
 }
 void Client::unsubscribe(std::string_view) {
 }
-bool Client::disconnect() {
+void Client::disconnect() {
+}
+
+bool Client::left_cleanly() const {
     return false;
 }
 ClientState Client::state() const {
@@ -134,7 +137,7 @@ std::string_view refusal_of(ConnectCode code) {
 }
 
 struct Client::State {
-    enum class Phase : std::uint8_t { waiting, connecting, greeting, connected, closed };
+    enum class Phase : std::uint8_t { waiting, connecting, greeting, connected, leaving, closed };
 
     struct Filter {
         std::string text{};
@@ -159,7 +162,8 @@ struct Client::State {
     void keep_alive();
     void announce();
     void write();
-    bool say_goodbye();
+    void leave();
+    void end(bool goodbye_taken, std::string_view reason);
     void lose(std::string_view reason);
 
     void queue(const Packet &packet);
@@ -180,7 +184,8 @@ struct Client::State {
     std::optional<Time> retry_at{};
     std::chrono::milliseconds pause;
     Time phase_since{}, last_sent{}, last_received{};
-    std::optional<Time> pinged_at{}, stalled_since{};
+    std::optional<Time> pinged_at{}, stalled_since{}, goodbye_at{};
+    bool write_broken{}, left_cleanly{};
 
     Bytes incoming{}, outgoing{};
     std::size_t bytes_to_skip{}, bytes_to_ping{};
@@ -242,7 +247,7 @@ void Client::State::read(std::vector<Message> &arrived) {
         return;
     if (outcome == tcp::Outcome::closed)
         lose("the broker closed the connection");
-    else if (outcome == tcp::Outcome::failed)
+    else if (outcome == tcp::Outcome::failed || (write_broken && outcome == tcp::Outcome::would_block))
         lose("the connection to the broker broke");
 }
 
@@ -318,13 +323,18 @@ void Client::State::granted(const SubAck &answer) {
     const auto asked = unanswered.find(answer.packet_id);
     if (asked == unanswered.end() || asked->second.size() != answer.granted.size())
         return lose("the broker answered a subscription that nobody made");
+    std::string refused;
     for (std::size_t i = 0; i < answer.granted.size(); ++i)
         if (!answer.granted[i])
-            problem = "the broker refused the subscription to " + asked->second[i];
+            refused += (refused.empty() ? "" : ", ") + asked->second[i];
+    if (!refused.empty())
+        problem = "the broker refused the subscription to " + refused;
     unanswered.erase(asked);
 }
 
 void Client::State::keep_alive() {
+    if (write_broken)
+        return;
     if (phase == Phase::greeting) {
         if (*now - phase_since >= options.reply_timeout)
             lose("the broker does not answer the connect");
@@ -371,6 +381,8 @@ void Client::State::announce() {
 }
 
 void Client::State::write() {
+    if (write_broken)
+        return;
     std::size_t sent = 0;
     while (sent < outgoing.size() && sent < max_bytes_per_poll) {
         const auto rest = std::span<const std::uint8_t>(outgoing).subspan(sent);
@@ -378,8 +390,10 @@ void Client::State::write() {
             socket.write(as_chars(rest.first(std::min(rest.size(), max_bytes_per_poll - sent))));
         if (part.outcome == tcp::Outcome::would_block)
             break;
-        if (part.outcome != tcp::Outcome::moved)
-            return lose("the connection to the broker broke");
+        if (part.outcome != tcp::Outcome::moved) {
+            write_broken = true;
+            return;
+        }
         sent += part.bytes;
     }
     outgoing.erase(outgoing.begin(), outgoing.begin() + static_cast<std::ptrdiff_t>(sent));
@@ -396,27 +410,44 @@ void Client::State::write() {
         lose("the broker stopped reading");
 }
 
-bool Client::State::say_goodbye() {
-    queue(Disconnect{});
-    for (auto left = outgoing.size() + 1; talking() && !outgoing.empty() && outgoing.size() < left;) {
-        left = outgoing.size();
-        write();
-    }
-    if (!talking() || !outgoing.empty())
-        return false;
-    socket.finish_writing();
+void Client::State::leave() {
     std::array<char, read_chunk_bytes> unread{};
     std::size_t taken = 0;
-    while (taken < max_bytes_per_poll) {
+    auto outcome = tcp::Outcome::moved;
+    while (outcome == tcp::Outcome::moved && taken < max_bytes_per_poll) {
         const auto got = socket.read(unread);
-        if (got.outcome != tcp::Outcome::moved)
-            break;
+        outcome = got.outcome;
         taken += got.bytes;
     }
-    return true;
+    if (outcome == tcp::Outcome::closed)
+        return end(goodbye_at.has_value(), "the broker closed the connection before the goodbye");
+    if (outcome == tcp::Outcome::failed || write_broken)
+        return end(false, "the connection to the broker broke");
+    if (goodbye_at) {
+        if (*now - *goodbye_at >= options.reply_timeout)
+            end(false, "the broker did not close the connection after the goodbye");
+        return;
+    }
+    write();
+    if (phase == Phase::leaving && !write_broken && outgoing.empty()) {
+        socket.finish_writing();
+        goodbye_at = *now;
+    }
+}
+
+void Client::State::end(bool goodbye_taken, std::string_view reason) {
+    left_cleanly = goodbye_taken;
+    if (!goodbye_taken)
+        problem = reason;
+    phase = Phase::closed;
+    socket.close();
+    incoming.clear();
+    outgoing.clear();
 }
 
 void Client::State::lose(std::string_view reason) {
+    if (phase == Phase::leaving)
+        return end(false, reason);
     if (phase == Phase::connected && *now - phase_since >= options.longest_pause)
         pause = options.first_pause;
     problem = reason;
@@ -430,6 +461,7 @@ void Client::State::lose(std::string_view reason) {
     unanswered.clear();
     pinged_at.reset();
     stalled_since.reset();
+    write_broken = false;
     std::erase_if(filters, [](const Filter &filter) { return !filter.wanted; });
     for (auto &filter : filters)
         filter.announced = false;
@@ -454,6 +486,10 @@ std::vector<Message> Client::poll(Time now) {
     if (state.phase == Phase::closed)
         return arrived;
     state.advance(now);
+    if (state.phase == Phase::leaving) {
+        state.leave();
+        return arrived;
+    }
     if (state.phase == Phase::waiting)
         state.open();
     if (state.phase == Phase::connecting)
@@ -521,14 +557,20 @@ void Client::unsubscribe(std::string_view filter) {
     state_->announce();
 }
 
-bool Client::disconnect() {
+void Client::disconnect() {
     auto &state = *state_;
-    const bool told = connected() && state.say_goodbye();
-    state.socket.close();
-    state.incoming.clear();
-    state.outgoing.clear();
-    state.phase = State::Phase::closed;
-    return told;
+    if (state.phase == State::Phase::leaving || state.phase == State::Phase::closed)
+        return;
+    if (!connected())
+        return state.end(false, "there was no connection to say goodbye on");
+    state.problem.clear();
+    state.phase = State::Phase::leaving;
+    state.queue(Disconnect{});
+    state.leave();
+}
+
+bool Client::left_cleanly() const {
+    return state_->left_cleanly;
 }
 
 ClientState Client::state() const {
@@ -540,6 +582,8 @@ ClientState Client::state() const {
         return ClientState::connecting;
     case State::Phase::connected:
         return ClientState::connected;
+    case State::Phase::leaving:
+        return ClientState::leaving;
     case State::Phase::closed:
         break;
     }

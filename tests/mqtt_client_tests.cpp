@@ -9,10 +9,12 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <span>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -148,7 +150,29 @@ struct Rig {
     void until_lost() {
         until("a lost connection", [&] { return client->state() == ClientState::waiting; });
     }
+
+    void until_closed() {
+        until("the end of the client", [&] { return client->state() == ClientState::closed; });
+    }
 };
+
+#if defined(__linux__)
+std::size_t unread_bytes_of_client(std::uint16_t broker_port) {
+    std::ifstream table("/proc/net/tcp");
+    std::string line;
+    while (std::getline(table, line)) {
+        std::istringstream fields(line);
+        std::string row, local, remote, state, queues;
+        fields >> row >> local >> remote >> state >> queues;
+        const auto colon = remote.find(':');
+        const auto split = queues.find(':');
+        if (colon != std::string::npos && split != std::string::npos && state == "01" &&
+            std::stoul(remote.substr(colon + 1), nullptr, 16) == broker_port)
+            return std::stoul(queues.substr(split + 1), nullptr, 16);
+    }
+    return 0;
+}
+#endif
 
 }
 
@@ -545,6 +569,49 @@ TEST_CASE("messages that came just before the broker left are kept") {
     CHECK(rig.arrived == std::vector<Message>{{"last", "words", false}});
 }
 
+#if defined(__linux__)
+TEST_CASE("a client that keeps publishing still gets all that arrived before the broker left") {
+    const auto packet = encode(Publish{.topic = "words", .payload = std::string(1000, '.')});
+    constexpr std::size_t more_than_one_poll = Client::max_bytes_per_poll + 32 * 1024;
+    bool tried = false;
+    for (int attempt = 0; attempt < 100 && !tried; ++attempt) {
+        Rig rig;
+        rig.greet();
+        std::size_t sent = 0;
+        const auto fill = [&] {
+            for (std::size_t bytes = 1; bytes > 0; sent += bytes)
+                bytes = rig.peer.write(std::span(packet).subspan(sent % packet.size()));
+        };
+        for (int round = 0; round < 4; ++round) {
+            fill();
+            rig.until("what fits", [&] { return rig.arrived.size() == sent / packet.size(); });
+        }
+        rig.peer.reads = false;
+        rig.client->publish({"mine", "", false});
+        rig.poll();
+        const auto before = sent;
+        const auto known = rig.arrived.size();
+        fill();
+        const auto unread = unread_bytes_of_client(rig.peer.port);
+        if (unread < more_than_one_poll)
+            continue;
+        tried = true;
+        rig.peer.leave();
+        while (rig.client->connected()) {
+            rig.client->publish({"mine", "", false});
+            rig.poll();
+        }
+        CHECK(rig.arrived.size() - known >= (before % packet.size() + unread) / packet.size());
+
+        rig.peer.reads = true;
+        rig.now += rig.options.first_pause;
+        rig.greet();
+        CHECK(rig.client->connected());
+    }
+    CHECK(tried);
+}
+#endif
+
 TEST_CASE("without a connection a message is refused and not kept") {
     Rig rig;
     CHECK_FALSE(rig.client->publish({"early", "", false}));
@@ -559,17 +626,95 @@ TEST_CASE("a disconnect sends the backlog and a goodbye, and ends the client") {
     Rig rig;
     rig.greet();
     rig.client->publish({"plant/status", "gone", true});
-    CHECK(rig.client->disconnect());
-    CHECK(rig.client->state() == ClientState::closed);
-    rig.until("the client to leave", [&] { return rig.peer.client_left; });
+    rig.client->disconnect();
+    CHECK(rig.client->state() == ClientState::leaving);
+    CHECK_FALSE(rig.client->connected());
+    CHECK_FALSE(rig.client->left_cleanly());
+    CHECK_FALSE(rig.client->publish({"late", "", false}));
+    rig.until_closed();
+    CHECK(rig.client->left_cleanly());
+    CHECK(rig.client->problem().empty());
     REQUIRE(rig.peer.packets.size() == 3);
     CHECK(std::holds_alternative<Publish>(rig.peer.packets[1]));
     CHECK(std::holds_alternative<Disconnect>(rig.peer.packets[2]));
     rig.now += 1h;
     rig.poll();
     CHECK(rig.client->state() == ClientState::closed);
-    CHECK_FALSE(rig.client->disconnect());
+    rig.client->disconnect();
+    CHECK(rig.client->left_cleanly());
     CHECK_FALSE(rig.client->publish({"late", "", false}));
+}
+
+TEST_CASE("the last state and the goodbye arrive although the broker keeps sending") {
+    Rig rig;
+    rig.greet();
+    rig.peer.reads = false;
+    const auto flood = encode(Publish{.topic = "flood", .payload = std::string(1000, '.')});
+    std::size_t part = 0;
+    const auto pour = [&] {
+        for (int i = 0; i < 1000 && rig.peer.client.open(); ++i) {
+            const auto sent = rig.peer.write(std::span(flood).subspan(part));
+            part = (part + sent) % flood.size();
+            if (sent == 0)
+                break;
+        }
+    };
+    pour();
+    while (rig.client->backlog_bytes() < 500'000)
+        REQUIRE(rig.client->publish({"bulk", std::string(50'000, '.'), false}));
+    REQUIRE(rig.client->publish({"plant/status", "gone", true}));
+    rig.client->disconnect();
+    for (int i = 0; i < 20; ++i) {
+        pour();
+        rig.poll();
+    }
+    rig.peer.reads = true;
+    rig.until("the end of the client", [&] {
+        pour();
+        return rig.client->state() == ClientState::closed;
+    });
+    CHECK(rig.client->left_cleanly());
+    REQUIRE(rig.peer.all<Publish>().size() == 11);
+    CHECK(rig.peer.all<Publish>().back().topic == "plant/status");
+    CHECK(rig.peer.all<Disconnect>().size() == 1);
+}
+
+TEST_CASE("a broker that keeps the connection open after the goodbye does not hold the client") {
+    Rig rig;
+    rig.greet();
+    rig.peer.reads = false;
+    rig.client->disconnect();
+    rig.now += rig.options.reply_timeout - 1ms;
+    rig.poll();
+    CHECK(rig.client->state() == ClientState::leaving);
+    rig.now += 1ms;
+    rig.poll();
+    CHECK(rig.client->state() == ClientState::closed);
+    CHECK_FALSE(rig.client->left_cleanly());
+    CHECK(rig.client->problem() == "the broker did not close the connection after the goodbye");
+}
+
+TEST_CASE("a broker that leaves before the goodbye got through is not a clean end") {
+    Rig rig;
+    rig.greet();
+    rig.peer.reads = false;
+    while (rig.client->publish({"bulk", std::string(60'000, '.'), false}))
+        rig.poll();
+    rig.client->disconnect();
+    rig.poll();
+    REQUIRE(rig.client->state() == ClientState::leaving);
+    rig.peer.client.finish_writing();
+    rig.until_closed();
+    CHECK_FALSE(rig.client->left_cleanly());
+    CHECK(rig.client->problem() == "the broker closed the connection before the goodbye");
+}
+
+TEST_CASE("a disconnect without a connection ends the client at once") {
+    Rig rig;
+    rig.client->disconnect();
+    CHECK(rig.client->state() == ClientState::closed);
+    CHECK_FALSE(rig.client->left_cleanly());
+    CHECK(rig.client->problem() == "there was no connection to say goodbye on");
 }
 
 TEST_CASE("a client that is only destroyed says no goodbye, so that its last will is sent") {
@@ -838,14 +983,82 @@ TEST_CASE("a broker that reads slowly but steadily is not taken for one that sto
     CHECK(rig.client->connections() == 1);
 }
 
+TEST_CASE("a ping cut off by a lost connection does not silence the next one") {
+    Rig rig([](ClientOptions &options) {
+        options.max_backlog_bytes = 4 * 1024 * 1024;
+        options.keep_alive = 1s;
+    });
+    rig.greet();
+    rig.peer.reads = false;
+    while (rig.client->publish({"bulk", std::string(60'000, '.'), false}))
+        rig.poll();
+    rig.now += 1s;
+    rig.poll();
+    REQUIRE(rig.client->connected());
+    rig.peer.leave();
+    rig.until_lost();
+    rig.peer.reads = true;
+    rig.peer.packets.clear();
+    rig.now += rig.options.first_pause;
+    rig.greet();
+    rig.now += 1s;
+    rig.until("a ping", [&] { return !rig.peer.all<PingReq>().empty(); });
+}
+
+TEST_CASE("one ping waits in a backlog, not one per poll") {
+    Rig rig([](ClientOptions &options) {
+        options.max_backlog_bytes = 4 * 1024 * 1024;
+        options.keep_alive = 1s;
+    });
+    rig.greet();
+    rig.peer.reads = false;
+    while (rig.client->publish({"bulk", std::string(60'000, '.'), false}))
+        rig.poll();
+    for (int i = 0; i < 100; ++i)
+        rig.poll();
+    const auto before = rig.client->backlog_bytes();
+    rig.now += 1s;
+    for (int i = 0; i < 10; ++i)
+        rig.poll();
+    CHECK(rig.client->backlog_bytes() == before + 2);
+}
+
+TEST_CASE("only the header of a huge answer closes the connection") {
+    Rig rig;
+    rig.client->subscribe("a");
+    rig.greet();
+    rig.until("the subscribe", [&] { return !rig.peer.all<Subscribe>().empty(); });
+    const Bytes header{0x90, 0xff, 0xff, 0xff, 0x7f};
+    REQUIRE(rig.peer.write(header) == header.size());
+    rig.until_lost();
+}
+
+TEST_CASE("all refused subscriptions of one answer are named") {
+    Rig rig;
+    for (const auto *filter : {"a", "b", "c"})
+        rig.client->subscribe(filter);
+    rig.greet();
+    rig.until("the subscribe", [&] { return !rig.peer.all<Subscribe>().empty(); });
+    rig.peer.send(
+        SubAck{rig.peer.all<Subscribe>().front().packet_id, {std::nullopt, Qos::at_most_once, std::nullopt}});
+    rig.until("the refusal", [&] { return !rig.client->problem().empty(); });
+    CHECK(rig.client->problem() == "the broker refused the subscription to a, c");
+}
+
 TEST_CASE("a disconnect that cannot hand over the backlog says so and sends no goodbye") {
     Rig rig([](ClientOptions &options) { options.max_backlog_bytes = 100'000; });
     rig.greet();
     rig.peer.reads = false;
     while (rig.client->publish({"bulk", std::string(10'000, '.'), false}))
         rig.poll();
-    CHECK_FALSE(rig.client->disconnect());
+    rig.client->disconnect();
+    rig.poll();
+    CHECK(rig.client->state() == ClientState::leaving);
+    rig.now += rig.options.reply_timeout;
+    rig.poll();
     CHECK(rig.client->state() == ClientState::closed);
+    CHECK_FALSE(rig.client->left_cleanly());
+    CHECK(rig.client->problem() == "the broker stopped reading");
     CHECK(rig.client->backlog_bytes() == 0);
     rig.peer.reads = true;
     rig.until("the client to leave", [&] { return rig.peer.client_left; });

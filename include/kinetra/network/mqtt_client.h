@@ -27,7 +27,7 @@ struct ClientOptions {
     std::chrono::milliseconds longest_pause{30000};
 };
 
-enum class ClientState : std::uint8_t { waiting, connecting, connected, closed };
+enum class ClientState : std::uint8_t { waiting, connecting, connected, leaving, closed };
 
 class Client final : public Messenger {
   public:
@@ -43,7 +43,8 @@ class Client final : public Messenger {
     void subscribe(std::string_view filter) override;
     void unsubscribe(std::string_view filter) override;
 
-    bool disconnect();
+    void disconnect();
+    bool left_cleanly() const;
 
     ClientState state() const;
     std::string_view problem() const;
