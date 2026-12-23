@@ -7,6 +7,7 @@ Drawing means telling the graphics card which triangles go where, thousands of t
 - [Shapes](#shapes)
 - [Text](#text)
 - [Images](#images)
+- [Making a picture without a window](#making-a-picture-without-a-window)
 - [Fading a whole element](#fading-a-whole-element)
 - [A frame inside a frame](#a-frame-inside-a-frame)
 - [Reading a frame back](#reading-a-frame-back)
@@ -46,6 +47,22 @@ An `RgbaImage` is a picture in memory: rows from the top left, four bytes per pi
 
 The renderer copies an image to the graphics card when it is first drawn and uses that copy again as long as you keep drawing the same image. It stores the colors already multiplied by their transparency, which prevents dark edges around see-through pictures.
 
+## Making a picture without a window
+
+A card in a menu can show a small map of a level. Nobody has to draw that map by hand: the program knows where the walls are. A `PixelCanvas` ([pixel_canvas.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/pixel_canvas.h)) lets it fill in the pixels itself, without a window or a graphics card, so a test can check the result too:
+
+```cpp
+kinetra::PixelCanvas canvas(384, 216, background);
+canvas.rectangle({{40, 30}, {120, 60}}, wall);
+canvas.outline({{0, 0}, {384, 216}}, 2, border);
+canvas.circle({250, 100}, 12, station);
+const auto picture = std::make_shared<const kinetra::RgbaImage>(canvas.width(), canvas.height(), canvas.pixels());
+```
+
+Places and sizes are in pixels from the top left. What lies outside the canvas is cut off, and an outline runs along the inside of its rectangle. A shape replaces what was there, its transparency included; nothing is mixed.
+
+Every pixel is either filled or not, without soft edges, and the picture is the same with every compiler. Edges are rounded to whole pixels, and the center and radius of a circle to half pixels. So a thin thing can vanish: give a rectangle sides of at least one pixel and a circle a radius of at least one. An outline is always at least one pixel wide, unless you ask for a width of zero or less.
+
 ## Fading a whole element
 
 To make a panel half transparent, with its text and its pictures, wrap its drawing:
@@ -83,6 +100,7 @@ Why copy *before* the frame is shown? Afterwards the content of the buffer is no
 
 - A shape with a value that is not finite or a size that is not positive throws `std::invalid_argument`, as does a polygon with fewer than three points.
 - So does an image larger than the graphics card allows, or one whose number of bytes does not match its size.
+- A `PixelCanvas` throws `std::invalid_argument` for a width or height that is not above zero, and for a place, size or color that is not finite. A circle without a radius draws nothing.
 - `begin` checks the camera and throws for a zoom that is not above zero.
 - `frame()` throws `std::logic_error` when nothing has been read yet. The next `end` overwrites what it returned.
 - Without a screen the drawing surface keeps the size with which the window opened, so after growing the window there, the new part is undefined.
