@@ -11,6 +11,7 @@
 #include <numbers>
 #include <random>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 using namespace kinetra;
@@ -522,6 +523,44 @@ TEST_CASE("a solid's distance falls no faster than the point comes closer") {
                 REQUIRE(nearest_surface(solid, to).distance >= seen.distance - length(to - from) - rounding);
             }
         }
+}
+
+TEST_CASE("a solid's distance falls no faster than the point moves from a start inside it either") {
+    std::vector<std::pair<SolidShape, Vec3>> shapes;
+    shapes.emplace_back(box_block({0.7f, 0.4f, 0.3f}), Vec3{0, 0, 0});
+    shapes.emplace_back(box_block({60, 40, 0.5f}), Vec3{20, -10, 0});
+    shapes.emplace_back(Block{wedge_corners}, Vec3{1.4f, 0.5f, 0.1f});
+    shapes.emplace_back(Basin{pool}, Vec3{0, 0, -pool.radius});
+    shapes.emplace_back(Curve{{.radius = 1, .height = 1, .width = 1, .arc = pi / 2}}, Vec3{0.9f, 0, 0.3f});
+    shapes.emplace_back(Curve{{.radius = 20, .height = 8, .width = 9, .arc = arc_to_height(20, 8)}},
+                        Vec3{14, 2, 2});
+    shapes.emplace_back(Tube{{.radius = 0.3f, .length = 1, .bend = 0.8f}}, Vec3{0, 0, 0});
+    shapes.emplace_back(hills(), Vec3{1, 1, 0});
+    std::mt19937 random{869};
+    for (std::size_t shape = 0; shape < shapes.size(); ++shape) {
+        CAPTURE(shape);
+        const auto &[form, middle] = shapes[shape];
+        const Pose pose{{4, -3, 2}, rotation_about({1, 1, 0.3f}, 1.1f)};
+        const Solid solid{form, pose};
+        int inside = 0;
+        for (int i = 0; i < 6000; ++i) {
+            const auto around = [&](float room) {
+                const float x = uniform_between(random, -room, room);
+                const float y = uniform_between(random, -room, room);
+                const float z = uniform_between(random, -room, room);
+                return Vec3{x, y, z};
+            };
+            const Vec3 from = to_world(pose, middle + around(0.8f));
+            const auto seen = nearest_surface(solid, from);
+            if (seen.distance >= 0)
+                continue;
+            ++inside;
+            const Vec3 to = i % 2 == 0 ? from + around(i % 3 == 0 ? 0.6f : 0.02f)
+                                       : from - seen.normal * uniform_between(random, 0, 0.6f);
+            REQUIRE(nearest_surface(solid, to).distance >= seen.distance - length(to - from) - 5e-5f);
+        }
+        CHECK(inside > 150);
+    }
 }
 
 TEST_CASE("a slide edge is named by its solid and its number") {
