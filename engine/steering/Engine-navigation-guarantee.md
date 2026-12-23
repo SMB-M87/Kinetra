@@ -30,7 +30,9 @@ flowchart LR
     Room --> Best["Choose the best velocity<br/>within that"]
     Best --> Check{"Really inside?"}
     Check -->|yes| Go["Move"]
-    Check -->|no| Slower["Slow down until it is"] --> Go
+    Check -->|no| Slide["Give up speed toward<br/>what is too close"] --> Again{"Inside now?"}
+    Again -->|yes| Go
+    Again -->|no| Slower["Slow down until it is"] --> Go
 ```
 
 *Takeaway:* the safe answer, braking, always exists, and every other answer has to prove itself against it.
@@ -60,7 +62,9 @@ A body that does not cooperate may simply drive on. Against that one the mover s
 
 There are now two kinds of constraint. The *hard* ones come from the rule above and are never broken. The *soft* ones are those of ordinary avoidance, which look further ahead and make the crowd flow. If they conflict, only the soft ones give in. `feasible` and `violation` speak of the soft ones only.
 
-For speed the solver treats a hard constraint as a straight line, although it is really curved. That is why the result is checked afterwards against the real one, with the same rounding as your update. If it fails, the mover slows down in the direction of braking until it fits.
+For speed the solver treats a hard constraint as a straight line, although it is really curved. That is why the result is checked afterwards against the real one, with the same rounding as your update.
+
+If it fails, slowing down as a whole would be safe but clumsy: a mover pressed at an angle against a wall would lose its speed *along* the wall too, and stand still where it could slide. So the solver first tightens only the constraints that were broken and solves again, at most three times. The mover gives up speed toward the wall and keeps the speed along it. Each answer must pass the same check. If none does, the mover slows down in the direction of braking until it fits.
 
 Some bodies should only be hard. Terrain beside a route is an example: the mover must not touch it, but it should not shy away from it either. Set `hard_only` on such a neighbor.
 
@@ -75,14 +79,14 @@ The guarantee always computes signs without rounding, whatever `predicates` says
 ## Reading the result
 
 - `unguarded` counts the pairs that were already too close when the step began. The promise does not hold for them; ordinary avoidance moves them apart.
-- `bound_by` names every neighbor whose hard constraint holds the mover back, each once, in order of id. A mover wedged between a wall and another mover hears of both. Use this one to find out who waits for whom. A neighbor that closed up behind the mover does not hold it back, and is left out.
+- `bound_by` names every neighbor whose hard constraint holds the mover back, each once, in order of id. Use this one to find out who waits for whom. A neighbor holds the mover when the mover wants to go toward it, or when it would move differently without that neighbor. Two walls that only together stop a mover are both named. A wall it slides along freely, or a neighbor that closed up behind it, is left out.
 - `binding` names only the neighbor with the tightest hard constraint, which can be the one behind. It can be empty while `bound_by` is not, when the mover had to slow down after the check.
 
 Both are empty in the ordinary mode. A neighbor appears only once its hard constraint is reached; the soft one may have slowed the mover down long before that.
 
 ## What it does not promise
 
-Movers stay apart, but they may stand. A crowd that is stuck stays stuck, safely. For that there are [stall detection](Engine-navigation-stalls) and [rules about who goes first](Engine-navigation-traffic).
+Movers stay apart, but they may stand. A crowd that is stuck stays stuck, safely. A mover can also stand still in a corridor that only just fits it. For a crowd that is stuck there are [stall detection](Engine-navigation-stalls) and [rules about who goes first](Engine-navigation-traffic).
 
 It costs about 25 % more work per call than ordinary avoidance, measured on a crowd of 48 among walls.
 

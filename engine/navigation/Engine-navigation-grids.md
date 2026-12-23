@@ -77,7 +77,7 @@ A game with a maze has two views of the same walls: one for collisions, one for 
 ## Limits
 
 - At most 100,000 cells along one side and a million in all; the world must hold at least one whole cell. A last row or column that does not fit whole is left out.
-- `OccupancyRaster` refuses a size where that would lose a cell. That happens sooner than you would think: 15 cells of 0.3 make 4.5, but in single precision only 14.99 cells fit in 4.5.
+- `OccupancyRaster` refuses a size where that would lose a cell. That happens sooner than you would think: 15 cells of 0.3 make 4.5, but in single precision only 14.99 cells fit in 4.5. For a `WeightedGrid`, [`grid_length`](Engine-math-physics-broad-phase#occupancy-grids) gives a length that does hold them all.
 - `cell(position)` gives −1 outside the grid, and `blocked()` calls such a cell blocked. `center`, `block` and `weight` throw for it.
 - With `RouteTies::travel`, costs that differ by no more than rounding count as equal. That margin grows with the longest side of the grid, so on a very long grid with small weights a route can cost slightly more than the cheapest one.
 - `accept`, `enter` and `forbidden` may be called any number of times, and must not change the grid.

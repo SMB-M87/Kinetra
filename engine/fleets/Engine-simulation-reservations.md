@@ -53,7 +53,7 @@ Two questions feed the planner:
 
 Both are rounded to the careful side by at most `time_tolerance`, one millisecond by default. A conflict shorter than that is not missed.
 
-Why does each booking give only one blocked period per move? Everything moves in straight lines at constant speed. As you shift the departure, the smallest distance between the two first shrinks and then grows, once. The function finds the lowest point and then both ends of the blocked period.
+Why does each booking give only one blocked period per move? Everything moves in straight lines at constant speed. As you shift the departure, the smallest distance between the two first shrinks and then grows, once. So the bad departures form one period, and the function computes its two ends directly from the shapes. Rounded corners count as round: a place just outside the clearance is free. Behind a booking that never ends, such as a parked vehicle, the period never ends either.
 
 ## Finding the earliest arrival
 
@@ -62,6 +62,8 @@ Time has endlessly many moments, so a planner cannot try them all. The trick is 
 `plan_route(roadmap, table, request)` runs it. The request names the start, the goal, the start time, the speed and the shape. The answer holds all moves and waits up to the arrival, each starting where the one before ends. It is the earliest possible arrival on that roadmap, up to the time tolerance.
 
 A goal counts only when the vehicle can stay there forever. Otherwise the plan would end with the vehicle parked in someone's way.
+
+One margin does not always suit a whole route. Vehicles on the road need room to brake, while parked ones may stand almost against each other. With the wide margin, a vehicle in a tight parking place could never leave. Give the request `node_margins`, one margin per place of the roadmap, and they replace the margin of its shape. A move between two places takes the smaller of their margins over its whole length. On a map with a sight range one such move can be long, so a parking place then narrows the margin far out on the road.
 
 ## Planning a whole fleet
 
@@ -77,8 +79,8 @@ The [planning design](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-12-04-opt
 
 ## Throws and edge cases
 
-- `plan_route` returns nothing when the start is not safe at the start time, when there is no route, or after `max_expansions` steps (100,000 by default).
-- It throws for a place that does not exist and for a speed that is not finite and positive.
+- `plan_route` returns nothing when the start is not safe at the start time, when there is no route, also because a booking without end blocks every way, or after `max_expansions` steps (100,000 by default).
+- It throws for a place that does not exist, for a speed that is not finite and positive, and for `node_margins` that are not one finite, nonnegative number per place.
 - A shape may have at most 64 core points. Clearance and margins must not be negative, and only a standing piece may last forever.
 - `reserve` checks everything first and changes nothing when something is wrong.
 - Asking may happen from several threads at once. Booking and releasing may not.

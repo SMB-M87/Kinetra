@@ -55,6 +55,7 @@ In a maze of square blocks the walls are not bodies but a table: this cell is so
 - `segment_grid(start, end, grid)` follows a line and gives the fraction at which it first meets a solid cell. Outside the grid counts as solid. This answers "can this enemy see the player?".
 - `collide_grid(body, grid)` pushes a body out of every solid cell it overlaps, in eight passes. Here, outside the grid is *not* solid.
 - `grid_cell` gives the cell of a position and `grid_cell_center` the way back. A position on an edge belongs to the cell after it, and left of the origin the numbers go negative.
+- `grid_length(cells, cell_size)` gives the length of that many cells, for example when an editor resizes a floor. Multiplying yourself can round just too short, and the floor then counts a cell less. This length always counts back to the same number, up to `max_grid_length_cells` (2^23). It holds for a count that rounds down, as `grid_cell` and the [weighted grid](Engine-navigation-grids) do.
 
 If the table also has to serve a route planner, let an [occupancy raster](Engine-navigation-grids#walls-and-routes-in-step) own it.
 
@@ -65,4 +66,4 @@ If the table also has to serve a route planner, let an [occupancy raster](Engine
 - `OverlapSweep` never refuses a box. A box with a NaN overlaps nothing.
 - Lists returned as a view are valid until the next call or rebuild.
 - `WideQuery` throws for a negative or nonfinite slack. When only the widened area is too large, it asks the grid for the exact area and keeps nothing.
-- Every grid function throws when the number of cells does not equal rows times columns, or when the cell size is not finite and positive.
+- Every grid function throws when the number of cells does not equal rows times columns, or when the cell size is not finite and positive. `grid_length` also throws for a negative count, for more than 2^23 cells, and for a length no float can hold.
