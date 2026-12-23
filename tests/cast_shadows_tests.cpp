@@ -1,4 +1,5 @@
 #include <glad/glad.h>
+#include <kinetra/runtime/detail/shader_program.h>
 #include <kinetra/runtime/engine.h>
 #include <kinetra/runtime/lit_scene.h>
 #include <kinetra/simulation/log.h>
@@ -1249,12 +1250,78 @@ struct Patch {
     bool operator==(const Patch &) const = default;
 };
 
-std::vector<Patch> casters_in_the_map(int pixels) {
-    std::vector<float> depth(static_cast<std::size_t>(pixels) * static_cast<std::size_t>(pixels));
-    glBindTexture(GL_TEXTURE_2D, noted_map);
-    glGetTexImage(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
-    glBindTexture(GL_TEXTURE_2D, 0);
+struct Enabled {
+    Enabled(GLenum what, bool on) : what_(what), before_(glIsEnabled(what)) { set(on); }
+    ~Enabled() { set(before_ == GL_TRUE); }
+    Enabled(const Enabled &) = delete;
+    Enabled &operator=(const Enabled &) = delete;
+
+  private:
+    void set(bool on) const { on ? glEnable(what_) : glDisable(what_); }
+
+    GLenum what_;
+    GLboolean before_;
+};
+
+std::vector<Rgba> casters_as_colors(int pixels) {
+    constexpr const char *everywhere = R"(void main() {
+    gl_Position = vec4(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3 : -1, 0, 1);
+}
+)";
+    constexpr const char *caster = R"(precision highp float;
+uniform highp sampler2D map;
+out vec4 color;
+void main() { color = vec4(texelFetch(map, ivec2(gl_FragCoord.xy), 0).r < 1.0 ? 1.0 : 0.0); }
+)";
+    std::array<GLint, 4> viewport{};
+    GLint program = 0, vertices = 0, framebuffer = 0;
+    glGetIntegerv(GL_VIEWPORT, viewport.data());
+    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vertices);
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
+    const auto read_as = [](GLint filter, GLint compare) {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, compare);
+    };
+    std::vector<Rgba> colors(static_cast<std::size_t>(pixels) * static_cast<std::size_t>(pixels));
+    GLuint shown = 0, target = 0, none = 0;
+    glGenRenderbuffers(1, &shown);
+    glBindRenderbuffer(GL_RENDERBUFFER, shown);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, pixels, pixels);
+    glGenFramebuffers(1, &target);
+    glBindFramebuffer(GL_FRAMEBUFFER, target);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, shown);
+    REQUIRE(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+    glGenVertexArrays(1, &none);
+    glBindVertexArray(none);
+    const GLuint copy = detail::shader_program(everywhere, caster);
+    {
+        const Enabled scissor(GL_SCISSOR_TEST, false), blend(GL_BLEND, false), depth(GL_DEPTH_TEST, false);
+        glViewport(0, 0, pixels, pixels);
+        glUseProgram(copy);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, noted_map);
+        read_as(GL_NEAREST, GL_NONE);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        read_as(GL_LINEAR, GL_COMPARE_REF_TO_TEXTURE);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glReadPixels(0, 0, pixels, pixels, GL_RGBA, GL_UNSIGNED_BYTE, colors.data());
+    }
+    glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    glUseProgram(static_cast<GLuint>(program));
+    glBindVertexArray(static_cast<GLuint>(vertices));
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(framebuffer));
+    glDeleteProgram(copy);
+    glDeleteVertexArrays(1, &none);
+    glDeleteFramebuffers(1, &target);
+    glDeleteRenderbuffers(1, &shown);
     REQUIRE(glGetError() == GL_NO_ERROR);
+    return colors;
+}
+
+std::vector<Patch> casters_in_the_map(int pixels) {
+    std::vector<Rgba> colors = casters_as_colors(pixels);
     std::vector<Patch> patches;
     std::vector<std::pair<int, int>> open;
     for (int start = 0; start < pixels * pixels; ++start) {
@@ -1265,10 +1332,10 @@ std::vector<Patch> casters_in_the_map(int pixels) {
             open.pop_back();
             if (x < 0 || y < 0 || x >= pixels || y >= pixels)
                 continue;
-            float &here = depth[static_cast<std::size_t>(y * pixels + x)];
-            if (here >= 1)
+            std::uint8_t &here = colors[static_cast<std::size_t>(y * pixels + x)][0];
+            if (here == 0)
                 continue;
-            here = 1;
+            here = 0;
             patch = {std::min(patch.left, x), std::min(patch.bottom, y), std::max(patch.right, x),
                      std::max(patch.top, y), patch.texels + 1};
             for (const auto &[aside, up] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}})
