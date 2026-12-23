@@ -6,6 +6,7 @@ Is one computer player better than another? One round says nothing: it may have 
 
 - [An example](#an-example)
 - [The player](#the-player)
+- [Looking ahead](#looking-ahead)
 - [Who moves time](#who-moves-time)
 - [The time limit](#the-time-limit)
 - [The recording](#the-recording)
@@ -39,10 +40,28 @@ A player, called a *policy*, is a function that is called once per decision. It 
 
 - `ask(line)` returns the answer as data, and throws when the command fails.
 - `execute(line)` returns the answer as text, also when it fails.
+- `query(line)` returns the data of one of the game's own queries, such as `observe`, without turning it into text and back. It is the fast way for a player that looks thousands of times per move. The values come raw: a `2.0` stays a fraction, where `ask` gives the whole number 2.
 
-No socket is involved, so this works in a browser too. And what a player learns to do here, it can do over a socket.
+No socket is involved, so this works in a browser too. What a player does with commands alone, it can also do over a socket; [looking ahead](#looking-ahead) it can do only here.
 
 Each episode gets its own player. They run on several threads, and a shared player would have to guard its memory. It also makes sure that a result depends only on the seed.
+
+## Looking ahead
+
+A chess player tries a move in their head before touching a piece. A policy can do the same: it asks its channel for a *branch*, a copy of the round as it stands, tries the move there and throws the copy away.
+
+```cpp
+const auto branch = channel.branch(dice);
+branch->ask("go 1 0");
+branch->ask("step 60");
+const auto then = branch->query("observe");
+```
+
+Nothing done in a branch reaches the real round: not its time, its state, its result or its recording. A branch is a channel like any other, so it can branch again.
+
+The copy rolls new dice, starting from the number you pass. With the real dice, a player would see the future by accident; now it knows the rules and not its luck. `seed()` in a branch still gives the seed of the episode.
+
+The time limit does not stop a branch, so the player decides how far it looks. And only the game knows how to copy its state: it does so in `EpisodeRun::branch(dice)`. A game that leaves that out plays as usual, and throws when a player asks for a branch.
 
 ## Who moves time
 
