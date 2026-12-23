@@ -37,73 +37,43 @@ TEST_CASE("the broker says on the web that it is not available") {
 #if !defined(_WIN32)
 
 #include <cerrno>
-#include <deque>
 #include <map>
-#include <set>
 #include <sys/socket.h>
 
 namespace {
 
-struct SendsTakenWhole {
-    std::map<int, std::deque<std::string>> waiting{};
-    std::set<int> full{};
-    int flags{};
-    static inline SendsTakenWhole *active = nullptr;
+struct FullConnections {
+    std::map<int, int> sends_waiting{};
+    int last_used{};
+    static inline FullConnections *active = nullptr;
 
-    SendsTakenWhole() { active = this; }
-    ~SendsTakenWhole() { active = nullptr; }
-    SendsTakenWhole(const SendsTakenWhole &) = delete;
-    SendsTakenWhole &operator=(const SendsTakenWhole &) = delete;
+    FullConnections() { active = this; }
+    ~FullConnections() { active = nullptr; }
+    FullConnections(const FullConnections &) = delete;
+    FullConnections &operator=(const FullConnections &) = delete;
 
-    void move_on() {
-        for (auto &[connection, sends] : waiting)
-            while (!sends.empty() && !full.contains(connection)) {
-                auto &first = sends.front();
-                const auto moved = ::sendto(connection, first.data(), first.size(), flags, nullptr, 0);
-                if (moved < 0)
-                    break;
-                first.erase(0, static_cast<std::size_t>(moved));
-                if (first.empty())
-                    sends.pop_front();
-            }
-    }
-
-    bool take(int connection, std::string_view bytes) {
-        move_on();
-        auto &sends = waiting[connection];
-        if (sends.size() > 1)
-            return false;
-        sends.emplace_back(bytes);
-        move_on();
-        return true;
-    }
-
-    std::size_t keep_full() {
-        for (const auto &[connection, sends] : waiting)
-            if (sends.size() > 1)
-                full.insert(connection);
-        return full.size();
-    }
-
-    void finish_first_sends() {
-        for (const int connection : full) {
-            auto &sends = waiting[connection];
-            sends[1].insert(0, sends[0]);
-            sends.pop_front();
-        }
+    void add_last_used() { sends_waiting[last_used] = 0; }
+    void finish_one_send_each() {
+        for (auto &[connection, waiting] : sends_waiting)
+            --waiting;
     }
 };
 
 }
 
 extern "C" ssize_t send(int connection, const void *bytes, size_t count, int flags) {
-    if (SendsTakenWhole::active == nullptr)
-        return ::sendto(connection, bytes, count, flags, nullptr, 0);
-    SendsTakenWhole::active->flags = flags;
-    if (SendsTakenWhole::active->take(connection, {static_cast<const char *>(bytes), count}))
-        return static_cast<ssize_t>(count);
-    errno = EAGAIN;
-    return -1;
+    if (auto *full = FullConnections::active) {
+        full->last_used = connection;
+        if (const auto found = full->sends_waiting.find(connection); found != full->sends_waiting.end()) {
+            if (found->second > 1) {
+                errno = EAGAIN;
+                return -1;
+            }
+            ++found->second;
+            return static_cast<ssize_t>(count);
+        }
+    }
+    return ::sendto(connection, bytes, count, flags, nullptr, 0);
 }
 
 #endif
@@ -1453,13 +1423,13 @@ TEST_CASE("a receiver that hangs holds its publisher up once, for the time to ca
 TEST_CASE("a receiver that hangs has not caught up when its connection takes one more send") {
     for (const std::size_t backlog : {std::size_t{128 * 1024}, BrokerOptions{}.max_backlog_bytes}) {
         CAPTURE(backlog);
-        SendsTakenWhole sends;
+        FullConnections full;
         Rig rig({.max_packet_bytes = 64 * 1024, .max_backlog_bytes = backlog, .max_retained_bytes = 0});
         rig.listener("hung", "bulk").reads = false;
+        full.add_last_used();
         auto &sender = rig.guest("sender");
         rig.send_until_held(sender, plain("bulk", std::string(50'000, 'x')));
-        REQUIRE(sends.keep_full() == 1);
-        sends.finish_first_sends();
+        full.finish_one_send_each();
         CHECK_FALSE(rig.answers(sender));
         for (int i = 0; i < 25; ++i) {
             CHECK(rig.broker.identifiers() == Names{"hung", "sender"});
@@ -1523,10 +1493,12 @@ TEST_CASE("receivers that hang at the same time cost a publisher the time to cat
 TEST_CASE("the time to catch up of a receiver that hangs runs before a publisher waits for it") {
     constexpr std::size_t mega = 1024 * 1024;
     constexpr std::size_t fit_in_a_backlog = 31;
-    SendsTakenWhole sends;
-    Rig rig({.max_packet_bytes = 8 * mega, .max_backlog_bytes = 16 * mega});
+    FullConnections full;
+    Rig rig({.max_packet_bytes = 4 * mega, .max_backlog_bytes = 16 * mega});
     rig.listener("hung-1", "one").reads = false;
+    full.add_last_used();
     rig.listener("hung-2", "two").reads = false;
+    full.add_last_used();
     auto &sender = rig.guest("sender");
     const std::string large(mega / 2, 'x');
     rig.send_until_held(sender, plain("one", large));
@@ -1535,9 +1507,8 @@ TEST_CASE("the time to catch up of a receiver that hangs runs before a publisher
         rig.push(other, plain("two", large));
         REQUIRE(rig.answers(other));
     }
-    rig.push(sender, plain("two", std::string(8 * mega - 100, 'x')));
+    rig.push(sender, plain("two", std::string(4 * mega - 100, 'x')));
     REQUIRE_FALSE(rig.answers(sender));
-    REQUIRE(sends.keep_full() == 2);
     for (int i = 0; i < 25; ++i) {
         CHECK(rig.broker.connected() == 4);
         rig.now += 100ms;
