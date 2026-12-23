@@ -527,7 +527,7 @@ std::vector<std::uint8_t> encode(const Packet &packet) {
 
 DecodeResult decode(std::span<const std::uint8_t> stream, std::size_t max_packet_bytes) {
     if (stream.empty())
-        return incomplete(2);
+        return incomplete(1);
     const auto kind = static_cast<Kind>(stream[0] >> 4);
     const auto flags = static_cast<std::uint8_t>(stream[0] & 0x0f);
     if (const auto refusal = check_first_byte(kind, flags); refusal.status != DecodeStatus::complete)

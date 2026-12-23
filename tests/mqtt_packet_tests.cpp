@@ -8,9 +8,12 @@
 #include <cstdint>
 #include <optional>
 #include <random>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -116,6 +119,86 @@ void check_random_result(const Bytes &stream, std::size_t limit) {
     REQUIRE((*again.packet == *result.packet));
 }
 
+std::string length_prefixed(std::string_view text) {
+    std::string field{static_cast<char>(text.size() >> 8), static_cast<char>(text.size() & 0xff)};
+    return field.append(text);
+}
+
+Bytes small_packet(std::uint8_t first, std::string_view body) {
+    Bytes packet{first, static_cast<std::uint8_t>(body.size())};
+    packet.insert(packet.end(), body.begin(), body.end());
+    return packet;
+}
+
+std::string utf8_in(std::uint32_t code, std::size_t width) {
+    if (width == 1)
+        return {static_cast<char>(code)};
+    std::string text(width, '\0');
+    for (std::size_t at = width - 1; at > 0; --at, code >>= 6)
+        text[at] = static_cast<char>(0x80 | (code & 0x3f));
+    text[0] = static_cast<char>((0xf00u >> width & 0xf0u) | code);
+    return text;
+}
+
+std::vector<std::string> split_levels(std::string_view text) {
+    std::vector<std::string> levels(1);
+    for (const char c : text)
+        if (c == '/')
+            levels.emplace_back();
+        else
+            levels.back() += c;
+    return levels;
+}
+
+std::vector<std::string> texts_up_to(std::size_t longest, std::string_view alphabet) {
+    std::vector<std::string> texts{""};
+    for (std::size_t first = 0, length = 0; length < longest; ++length)
+        for (const auto end = texts.size(); first < end; ++first)
+            for (const char c : alphabet)
+                texts.push_back(texts[first] + c);
+    return texts;
+}
+
+bool filter_follows_the_rules(const std::vector<std::string> &levels) {
+    for (std::size_t i = 0; i < levels.size(); ++i) {
+        const bool wildcard = levels[i].find_first_of("+#") != std::string::npos;
+        if (wildcard && levels[i] != "+" && !(levels[i] == "#" && i + 1 == levels.size()))
+            return false;
+    }
+    return levels != std::vector<std::string>{""};
+}
+
+bool levels_match(const std::vector<std::string> &filter, const std::vector<std::string> &name) {
+    const bool rest = filter.back() == "#";
+    const auto fixed = filter.size() - (rest ? 1 : 0);
+    if (rest ? name.size() < fixed : name.size() != fixed)
+        return false;
+    for (std::size_t i = 0; i < fixed; ++i)
+        if (filter[i] != "+" && filter[i] != name[i])
+            return false;
+    return !(name[0].starts_with('$') && (filter[0] == "+" || filter[0] == "#"));
+}
+
+void check_same_answer_however_cut(const Bytes &stream) {
+    std::size_t promised = 1;
+    std::size_t size = 1;
+    auto answer = decode(std::span(stream).first(size), no_limit);
+    while (answer.status == DecodeStatus::incomplete && size < stream.size()) {
+        REQUIRE(answer.bytes > size);
+        REQUIRE(answer.bytes >= promised);
+        promised = answer.bytes;
+        answer = decode(std::span(stream).first(++size), no_limit);
+        if (size < promised)
+            REQUIRE(answer.status == DecodeStatus::incomplete);
+    }
+    for (; size <= stream.size(); ++size) {
+        const auto later = decode(std::span(stream).first(size), no_limit);
+        REQUIRE(later.status == answer.status);
+        REQUIRE(later.bytes == answer.bytes);
+        REQUIRE((later.packet == answer.packet));
+    }
+}
+
 }
 
 TEST_CASE("each packet matches its bytes both ways") {
@@ -163,7 +246,7 @@ TEST_CASE("the remaining length takes one to four bytes") {
 
 TEST_CASE("every cut-off packet is incomplete and names the bytes to wait for") {
     CHECK(decode({}, no_limit).status == DecodeStatus::incomplete);
-    CHECK(decode({}, no_limit).bytes == 2);
+    CHECK(decode({}, no_limit).bytes == 1);
     for (const auto &example : examples()) {
         CAPTURE(example.name);
         const auto whole = bytes_of(example.hex);
@@ -453,4 +536,249 @@ TEST_CASE("a filter matches the topics it names") {
         CAPTURE(name);
         CHECK(topic_matches(filter, name) == matches);
     }
+}
+
+TEST_CASE("each connect option has its own flag") {
+    const auto will = [](Qos qos, bool retain) { return Will{.topic = "t", .qos = qos, .retain = retain}; };
+    struct Case {
+        unsigned flags;
+        Connect connect;
+    };
+    for (const auto &[flags, connect] : {
+             Case{0x00, {.client_id = "a", .clean_session = false}},
+             Case{0x02, {.client_id = "a"}},
+             Case{0x06, {.client_id = "a", .will = will(Qos::at_most_once, false)}},
+             Case{0x0e, {.client_id = "a", .will = will(Qos::at_least_once, false)}},
+             Case{0x26, {.client_id = "a", .will = will(Qos::at_most_once, true)}},
+             Case{0x82, {.client_id = "a", .user_name = "u"}},
+             Case{0xc2, {.client_id = "a", .user_name = "u", .password = "p"}},
+         }) {
+        CAPTURE(flags);
+        const auto bytes = encode(connect);
+        REQUIRE(bytes.size() > 9);
+        CHECK(bytes[9] == flags);
+        const auto result = decode(bytes, no_limit);
+        REQUIRE(result.packet.has_value());
+        CHECK((*result.packet == Packet{connect}));
+    }
+}
+
+TEST_CASE("a field that is present but empty is not an absent one") {
+    const std::vector<Example> cases{
+        {"user name", "10 0f 00 04 4d 51 54 54 04 82 00 00 00 01 61 00 00",
+         Connect{.client_id = "a", .user_name = ""}},
+        {"password", "10 11 00 04 4d 51 54 54 04 c2 00 00 00 01 61 00 00 00 00",
+         Connect{.client_id = "a", .user_name = "", .password = ""}},
+        {"will payload", "10 12 00 04 4d 51 54 54 04 06 00 00 00 01 61 00 01 74 00 00",
+         Connect{.client_id = "a", .will = Will{.topic = "t"}}},
+        {"publish payload after an identifier", "32 05 00 01 61 00 07",
+         Publish{.topic = "a", .qos = Qos::at_least_once, .packet_id = 7}},
+    };
+    for (const auto &[name, hex, packet] : cases) {
+        CAPTURE(name);
+        CHECK(hex_of(encode(packet)) == hex);
+        const auto result = decode(bytes_of(hex), no_limit);
+        REQUIRE(result.packet.has_value());
+        CHECK((*result.packet == packet));
+    }
+}
+
+TEST_CASE("every packet identifier but zero crosses in network byte order") {
+    for (const unsigned id : {1u, 255u, 256u, 65'535u}) {
+        CAPTURE(id);
+        const auto packet_id = static_cast<std::uint16_t>(id);
+        const std::vector<std::pair<std::size_t, Packet>> cases{
+            {5, Publish{.topic = "a", .qos = Qos::at_least_once, .packet_id = packet_id}},
+            {2, PubAck{packet_id}},
+            {2, Subscribe{.packet_id = packet_id, .subscriptions = {{.filter = "a"}}}},
+            {2, SubAck{.packet_id = packet_id, .granted = {Qos::at_most_once}}},
+            {2, Unsubscribe{.packet_id = packet_id, .filters = {"a"}}},
+            {2, UnsubAck{packet_id}},
+        };
+        for (const auto &[at, packet] : cases) {
+            CAPTURE(packet.index());
+            const auto bytes = encode(packet);
+            REQUIRE(bytes.size() > at + 1);
+            CHECK(bytes[at] == id / 256);
+            CHECK(bytes[at + 1] == id % 256);
+            const auto result = decode(bytes, no_limit);
+            REQUIRE(result.packet.has_value());
+            CHECK((*result.packet == packet));
+        }
+    }
+}
+
+TEST_CASE("a received text field is checked and a binary field is not") {
+    const auto connect = [](int flags, std::string_view fields) {
+        const std::string head{4, static_cast<char>(flags), 0, 0};
+        return small_packet(0x10, length_prefixed("MQTT") + head + std::string(fields));
+    };
+    const auto a = length_prefixed("a");
+    for (const auto &wrong : {"\xff"s, "a\0"s, "\xc0\x80"s, "\xed\xa0\x80"s}) {
+        const auto field = length_prefixed(wrong);
+        CAPTURE(hex_of(Bytes(wrong.begin(), wrong.end())));
+        const std::vector<std::pair<std::string_view, Bytes>> texts{
+            {"client identifier", connect(0x02, field)},
+            {"will topic", connect(0x06, a + field + a)},
+            {"user name", connect(0x82, a + field)},
+            {"publish topic", small_packet(0x30, field)},
+            {"subscribe filter", small_packet(0x82, "\0\1"s + a + "\0"s + field + "\0"s)},
+            {"unsubscribe filter", small_packet(0xa2, "\0\1"s + a + field)},
+        };
+        for (const auto &[name, bytes] : texts) {
+            CAPTURE(name);
+            CHECK(decode(bytes, no_limit).status == DecodeStatus::malformed);
+        }
+
+        const auto binary = decode(connect(0xc6, a + a + field + a + field), no_limit);
+        REQUIRE(binary.status == DecodeStatus::complete);
+        const auto &read = std::get<Connect>(*binary.packet);
+        REQUIRE(read.will.has_value());
+        CHECK((read.will->payload == wrong));
+        CHECK((read.password == wrong));
+        const auto publish = decode(small_packet(0x30, a + wrong), no_limit);
+        REQUIRE(publish.status == DecodeStatus::complete);
+        CHECK((std::get<Publish>(*publish.packet).payload == wrong));
+    }
+}
+
+TEST_CASE("a byte order mark stays part of a topic") {
+    const auto result = decode(bytes_of("30 07 00 04 ef bb bf 61 21"), no_limit);
+    REQUIRE(result.status == DecodeStatus::complete);
+    CHECK((*result.packet == Packet{Publish{.topic = "\xef\xbb\xbf\x61", .payload = "!"}}));
+    CHECK_FALSE(topic_matches("a", "\xef\xbb\xbf\x61"));
+}
+
+TEST_CASE("a field holds up to 65535 bytes") {
+    const auto packets = [](const std::string &text) {
+        return std::vector<Packet>{
+            Connect{.client_id = text},
+            Connect{.client_id = "a", .will = Will{.topic = text}},
+            Connect{.client_id = "a", .will = Will{.topic = "a", .payload = text}},
+            Connect{.client_id = "a", .user_name = text},
+            Connect{.client_id = "a", .user_name = "u", .password = text},
+            Publish{.topic = text},
+            Subscribe{.packet_id = 1, .subscriptions = {{.filter = text}}},
+            Unsubscribe{.packet_id = 1, .filters = {text}},
+        };
+    };
+    for (const auto &packet : packets(std::string(65'535, 'x'))) {
+        const auto result = decode(encode(packet), no_limit);
+        REQUIRE(result.packet.has_value());
+        CHECK((*result.packet == packet));
+    }
+    const auto too_long = packets(std::string(65'536, 'x'));
+    for (std::size_t i = 0; i < too_long.size(); ++i) {
+        CAPTURE(i);
+        CHECK_THROWS_AS(encode(too_long[i]), std::invalid_argument);
+    }
+}
+
+TEST_CASE("the limit counts the whole packet with its header") {
+    for (const auto &example : examples()) {
+        CAPTURE(example.name);
+        const auto bytes = bytes_of(example.hex);
+        CHECK(decode(bytes, bytes.size()).status == DecodeStatus::complete);
+        CHECK(decode(bytes, bytes.size() - 1).status == DecodeStatus::too_large);
+    }
+    const auto long_form = bytes_of("c0 80 80 00 d0 00");
+    CHECK(decode(long_form, 3).status == DecodeStatus::too_large);
+    const auto ping = decode(long_form, 4);
+    REQUIRE(ping.status == DecodeStatus::complete);
+    CHECK(ping.bytes == 4);
+    CHECK((*ping.packet == Packet{PingReq{}}));
+}
+
+TEST_CASE("the answer does not depend on where a stream is cut") {
+    std::mt19937 random(838);
+    const auto byte = [&random] { return static_cast<std::uint8_t>(random() >> 24); };
+    const auto below = [&random](std::size_t count) { return static_cast<std::size_t>(random()) % count; };
+    const auto known = examples();
+    for (int round = 0; round < 4'000; ++round) {
+        auto stream = bytes_of(known[below(known.size())].hex);
+        if (below(4) != 0) {
+            const auto at = below(std::min<std::size_t>(stream.size(), 6));
+            stream[at] = byte();
+        }
+        for (auto extra = below(6); extra > 0; --extra)
+            stream.push_back(byte());
+        CAPTURE(hex_of(stream));
+        check_same_answer_however_cut(stream);
+    }
+}
+
+TEST_CASE("every other protocol level is another version whatever follows it") {
+    for (unsigned level = 0; level < 256; ++level) {
+        CAPTURE(level);
+        auto connect = bytes_of("10 0f 00 04 4d 51 54 54 05 16 00 3c 05 11 00 00 00");
+        connect[8] = static_cast<std::uint8_t>(level);
+        const auto status = decode(connect, no_limit).status;
+        CHECK((status == DecodeStatus::unsupported_version) == (level != 4));
+    }
+}
+
+TEST_CASE("damage wins over QoS 2 in a will and in a subscribe acknowledgement") {
+    for (const std::string_view hex : {"10 14 00 04 4d 51 54 54 04 16 00 00 00 01 61 00 01 74 00 01 70 00",
+                                       "10 13 00 04 4d 51 54 54 04 17 00 00 00 01 61 00 01 74 00 01 70",
+                                       "10 13 00 04 4d 51 54 54 04 16 00 00 00 01 61 00 01 2b 00 01 70",
+                                       "90 04 00 01 02 03", "90 04 00 01 81 02", "90 03 00 00 02"}) {
+        CAPTURE(hex);
+        CHECK(status_of(hex) == DecodeStatus::malformed);
+    }
+}
+
+TEST_CASE("a QoS 2 publish and its acknowledgements are refused by their first byte, whatever follows") {
+    for (const std::string_view hex : {"34 05 00 01 2b 00 01", "34 05 00 01 61 00 00", "34 03 00 01 61",
+                                       "50 03 00 01 00", "50 02 00 00", "62 00", "70 01 01"}) {
+        CAPTURE(hex);
+        CHECK(status_of(hex) == DecodeStatus::unsupported);
+        CHECK(status_of(hex.substr(0, 2)) == DecodeStatus::unsupported);
+    }
+}
+
+TEST_CASE("each code point has one valid form") {
+    constexpr std::uint32_t past_width[]{0x80, 0x800, 0x10000, 0x200000};
+    for (std::size_t width = 1; width <= 4; ++width) {
+        const std::uint32_t shortest = width == 1 ? 1 : past_width[width - 2];
+        for (std::uint32_t code = 0; code < past_width[width - 1]; ++code) {
+            const bool surrogate = code >= 0xd800 && code < 0xe000;
+            const bool valid = code >= shortest && code < 0x110000 && !surrogate;
+            if (text_valid(utf8_in(code, width)) != valid) {
+                CAPTURE(width);
+                CAPTURE(code);
+                FAIL_CHECK("a code point is judged wrong");
+            }
+        }
+    }
+    const auto whole = utf8_in(0x20ac, 3);
+    CHECK((whole == "\xe2\x82\xac"));
+    for (std::size_t at = 1; at < whole.size(); ++at)
+        for (unsigned byte = 0; byte < 256; ++byte) {
+            CAPTURE(at);
+            CAPTURE(byte);
+            auto text = whole;
+            text[at] = static_cast<char>(byte);
+            CHECK(text_valid(text) == (byte >= 0x80 && byte < 0xc0));
+        }
+}
+
+TEST_CASE("short filters and names match as their levels say") {
+    const auto names = texts_up_to(4, "a$/+");
+    std::size_t matches = 0;
+    for (const auto &filter : texts_up_to(4, "a$/+#")) {
+        const auto wanted = split_levels(filter);
+        const bool filter_valid = filter_follows_the_rules(wanted);
+        CAPTURE(filter);
+        CHECK(topic_filter_valid(filter) == filter_valid);
+        for (const auto &name : names) {
+            const bool name_valid = !name.empty() && name.find('+') == std::string::npos;
+            const bool match = filter_valid && name_valid && levels_match(wanted, split_levels(name));
+            matches += match;
+            if (topic_matches(filter, name) != match) {
+                CAPTURE(name);
+                FAIL_CHECK("a filter and a name are judged wrong");
+            }
+        }
+    }
+    CHECK(matches > 0);
 }
