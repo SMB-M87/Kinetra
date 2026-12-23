@@ -174,9 +174,18 @@ struct Rig {
         poll();
     }
 
+    static constexpr auto longer_than_a_tcp_retry = 300ms;
+
+    void rest() {
+        const auto deadline = std::chrono::steady_clock::now() + longer_than_a_tcp_retry;
+        while (std::chrono::steady_clock::now() < deadline) {
+            poll();
+            std::this_thread::sleep_for(1ms);
+        }
+    }
+
     bool answers(Guest &guest) {
         constexpr int without_pause = 20, with_pause = 50;
-        constexpr auto longer_than_a_tcp_retry = 300ms;
         const auto before = guest.all<PingResp>().size();
         push(guest, PingReq{});
         const auto deadline = std::chrono::steady_clock::now() + longer_than_a_tcp_retry;
@@ -744,7 +753,7 @@ TEST_CASE("a client that stops reading is dropped after the timeout, also below 
         sender.send(message);
         rig.settle(sender);
     }
-    rig.poll();
+    rig.rest();
     rig.now += 4999ms;
     rig.settle(sender);
     CHECK(rig.broker.identifiers() == Names{"slow", "sender"});
