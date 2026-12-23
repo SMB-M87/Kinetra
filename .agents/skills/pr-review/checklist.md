@@ -114,6 +114,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **Test extracted geometry under translation and another scale of world units.**
 - **Trial: when an exact geometric check guards a call made every frame, test it on a valid shape after turning it and moving it far from the origin**: rounding can break a property that the caller's own data has (case: SMB-M87/Kinetra#700; look again at the v0.3.0 retro).
 - **Keep assertion operands printable** when replacing scalar checks with value types, so failures show values.
+- **Give a file that a test writes a name of its own process**, with the process id in it: CTest runs each doctest case as a process, several at a time, and a shared name makes them fail at random (case: SMB-M87/Kinetra-Lab#1479).
 - **Compare a text file a test reads by its content, never its bytes**: Windows writes `\r\n`.
 - **After a layout change, assert the content whose position must change**, not a control that responds anyway.
 - **Sample the transition between opaque and transparent texels when testing filtered images.**
