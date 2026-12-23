@@ -24,6 +24,7 @@ class LitRenderer {
     void begin_frame();
     void prepare(const LitScene &scene, const EyeCamera &eye);
     void draw();
+    bool shadows_available() const { return !shadows_refused_; }
 
   private:
     struct Grain {

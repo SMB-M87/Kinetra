@@ -377,6 +377,10 @@ bool Renderer::text_available() {
     return batch_.glyphs_ready();
 }
 
+bool Renderer::shadows_available() const {
+    return batch_.shadows_available();
+}
+
 void Renderer::force_text_fallback(bool forced) {
     batch_.force_glyph_fallback(forced);
 }

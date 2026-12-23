@@ -464,8 +464,11 @@ TEST_CASE("a driver that refuses the map draws the scene without shadows and war
     const EyeView view = eye_at({0, -4, 14}, {});
     const Picture plain = stage.picture(without_shadows(scene), view);
     const auto check = [&] {
-        for (int i = 0; i < 3; ++i)
+        CHECK(stage.runtime.renderer().shadows_available());
+        for (int i = 0; i < 3; ++i) {
             CHECK(stage.picture(scene, view) == plain);
+            CHECK_FALSE(stage.runtime.renderer().shadows_available());
+        }
         REQUIRE(stage.warnings.records().size() == 1);
         const LogRecord warning = stage.warnings.records().front();
         CHECK(warning.level == LogLevel::warn);
@@ -480,6 +483,19 @@ TEST_CASE("a driver that refuses the map draws the scene without shadows and war
         const Replaced refuse{glad_glCheckFramebufferStatus, unsupported_framebuffer, real_check_framebuffer};
         check();
     }
+}
+
+TEST_CASE("shadows stay available on a device that makes the maps, also while a scene asks for none") {
+    Stage stage;
+    const auto available = [&] { return stage.runtime.renderer().shadows_available(); };
+    LitScene scene = plain_day();
+    scene.fixed = {ground(), {block({-1, -1, 0}, {1, 1, 2}), {grey}}};
+    const EyeView view = eye_at({0, -4, 14}, {});
+    CHECK(available());
+    const Picture with_shadows = stage.picture(scene, view);
+    CHECK(available());
+    CHECK(stage.picture(without_shadows(scene), view) != with_shadows);
+    CHECK(available());
 }
 
 TEST_CASE("the map of a scene no longer drawn leaves the graphics card") {
