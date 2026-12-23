@@ -86,6 +86,8 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **When a fix splits one step into two calls, test the second call after a first call that did nothing**, with state left from an earlier frame: the early return of the first does not protect the second.
 - **When a longer-lived object stores a function that a session gives it, test a frame after that session is gone.**
 - **When a fix resets one piece of state a call depends on, reset its whole group** (all pack parameters, not one).
+- **Trial: before a TCP socket closes after its last write, read until the other side closes, within a limit, and test it with input that is still arriving**: closing with unread input resets the connection and drops what was not yet delivered (case: SMB-M87/Kinetra#840; look again at the v0.3.0 retro).
+- **Trial: when a fix after the tester's round adds state or a branch, remove each part once and record which test fails**: the tester never saw it (case: SMB-M87/Kinetra#840; look again at the v0.3.0 retro).
 - **Save and restore OpenGL state with the object it belongs to bound** (`GL_READ_BUFFER` belongs to the read framebuffer).
 - **Size a spatial grid's cells from the widest query that runs on it, and test the tuning that widens that query most.**
 - **Count the total cells visited when a query repeats along a route**: a sweep per waypoint can turn cubic.
