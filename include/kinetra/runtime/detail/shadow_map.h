@@ -87,7 +87,7 @@ class MovingCasters {
     void make_groups(int pixels);
     void join_neighbours(float least_gap, int pixels, int across);
     void join_finest_pair();
-    bool finer_in_parts(int pixels) const;
+    bool fine_in_parts(int pixels) const;
 
     CastersFromSun none_, all_;
     const CasterGroups &before_;

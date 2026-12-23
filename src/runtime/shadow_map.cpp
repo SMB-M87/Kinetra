@@ -208,22 +208,23 @@ void MovingCasters::make_groups(int pixels) {
     }
 }
 
-bool MovingCasters::finer_in_parts(int pixels) const {
-    constexpr float room_to_grow = 9.f / 8, favor_for_parts = 5.f / 4;
+bool MovingCasters::fine_in_parts(int pixels) const {
+    constexpr float room_to_grow = 9.f / 8, favor_for_whole = 5.f / 4;
+    const bool was_whole = !before_.divided && !before_.squares.empty();
+    const float room = was_whole ? room_to_grow : 1.f, favor = was_whole && too_many_ ? favor_for_whole : 1.f;
     const auto seen = [this](float texel, float nearest) { return too_many_ ? texel / nearest : texel; };
     float coarsest = 0, nearest = std::numeric_limits<float>::infinity();
     for (const Group &group : groups_) {
-        const float texel = part_texel(group.casters.side(), pixels, divisions(groups_.size()));
+        const float texel = part_texel(group.casters.side() * room, pixels, divisions(groups_.size()));
         coarsest = std::max(coarsest, seen(texel, group.nearest));
         nearest = std::min(nearest, group.nearest);
     }
-    const float whole = map_texel(all_.side() * (before_.divided ? room_to_grow : 1.f), pixels);
-    return coarsest < seen(whole, nearest) * (too_many_ && before_.divided ? favor_for_parts : 1.f);
+    return coarsest * favor <= seen(map_texel(all_.side() / room, pixels), nearest);
 }
 
 ShadowParts MovingCasters::parts(int pixels) {
     make_groups(pixels);
-    divided_ = groups_.size() > 1 && finer_in_parts(pixels);
+    divided_ = groups_.size() > 1 && fine_in_parts(pixels);
     if (!divided_) {
         ShadowParts one = ShadowParts::whole(all_.steady_view(pixels));
         one.across = all_.across();
