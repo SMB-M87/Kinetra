@@ -9,7 +9,7 @@
 <summary>Architecture</summary>
 
 - [The architecture of the Kinetra engine](Engine-architecture)
-- [Kinetra's six libraries and what they link to](Engine-architecture-libraries)
+- [Kinetra's seven libraries and what they link to](Engine-architecture-libraries)
 - [Who owns which object in Kinetra](Engine-architecture-ownership)
 
 </details>
@@ -110,6 +110,15 @@
 - [Recording a run and replaying it](Engine-control-records)
 - [Playing many rounds to compare players](Engine-control-episodes)
 - [Changing and testing the Control library](Engine-control-tests)
+
+</details>
+
+<details>
+<summary>Network</summary>
+
+- [Network: sending a game's state to other programs](Engine-network)
+- [Hosting a message broker inside a program](Engine-network-broker)
+- [Reading and writing MQTT packets and topics](Engine-network-packets)
 
 </details>
 

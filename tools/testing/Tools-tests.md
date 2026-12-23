@@ -21,6 +21,7 @@ What each suite guards is told with its module. This is where to look:
 
 - **The world without a picture** has by far the most suites, listed under [Simulation](Engine-simulation-tests). They cover bodies and collisions, finding what is near, planning and following a route, steering and avoiding each other, waiting and giving way, searching a game's moves, and storing and restoring a state.
 - **Playing by command**, under [Control](Engine-control-tests#tests): `kinetra_control`, `kinetra_record`, `kinetra_episodes`.
+- **Messages to other programs**, under [Network](Engine-network#changing-and-testing-the-library): `kinetra_mqtt_packet`, `kinetra_mqtt_client`, `kinetra_mqtt_broker`, `kinetra_mqtt_memory`, `kinetra_mqtt_mosquitto`.
 - **Comparing many runs**, under [Experiment](Engine-experiment#tests): `kinetra_runner`, `kinetra_statistics`, `kinetra_cma_es`.
 - **The menu and the panels over a game**, under [Launcher and overlays](Engine-launcher-overlays#tests): `kinetra_launcher`, `kinetra_settings_view`, `kinetra_presentation`, `kinetra_label_stack`, `kinetra_layer_set`, `kinetra_debug_steer`, `kinetra_view_switch`.
 - **Buttons, sliders and cards**, under [UI kit](Engine-ui#tests): `kinetra_ui_layout`, `kinetra_ui_widgets`, `kinetra_ui_explain`.
@@ -58,7 +59,7 @@ The names of those folders follow two rules. Only `A-Z a-z 0-9 - _ .` are kept, 
 
 ## External consumer
 
-Kinetra's own tests are built together with Kinetra, so they would not notice if a header were missing for everyone else. [consumer/](https://github.com/SMB-M87/Kinetra/tree/main/tests/consumer) is a separate CMake project that takes in Kinetra as a game does, with `add_subdirectory`, and turns Kinetra's own tests off. It links only the public targets, `Kinetra::Simulation`, `Kinetra::Experiment` and `Kinetra::Film`. With `CONSUMER_GRAPHICS=ON` come `Kinetra::Runtime` and `Kinetra::Launcher`.
+Kinetra's own tests are built together with Kinetra, so they would not notice if a header were missing for everyone else. [consumer/](https://github.com/SMB-M87/Kinetra/tree/main/tests/consumer) is a separate CMake project that takes in Kinetra as a game does, with `add_subdirectory`, and turns Kinetra's own tests off. It links only the public targets, `Kinetra::Simulation`, `Kinetra::Experiment`, `Kinetra::Film` and `Kinetra::Network`. With `CONSUMER_GRAPHICS=ON` come `Kinetra::Runtime` and `Kinetra::Launcher`.
 
 Its [main.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/consumer/main.cpp) uses most public mechanisms and runs a few small cases, such as an experiment on two threads and a body that falls asleep. A library that was not linked then fails at once. It also builds the session and input types without a single header of Lab, which proves that they do not depend on it. It never opens a window, so it does not replace the graphics suites.
 

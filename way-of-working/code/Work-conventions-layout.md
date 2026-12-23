@@ -31,7 +31,7 @@ Kinetra and every module of Kinetra-Lab are laid out the same way:
 
 - **A `.h` is always under an include folder.** Not in `src/`, not loose in `tests/`.
 - **Every include begins with the module's name:** `"i4sim/simulation/simulation.h"` in a game, `<kinetra/view/camera.h>` for Kinetra. Never `"../"`, and never a bare `"session.h"`, which another module may have as well.
-- **Layers come before topics.** What draws goes in `presentation/`. Kinetra's own layers are `simulation/`, `experiment/`, `control/`, `film/`, `view/` and `runtime/`, and these are its topics too.
+- **Layers come before topics.** What draws goes in `presentation/`. Kinetra's own layers are `simulation/`, `experiment/`, `control/`, `film/`, `network/`, `view/` and `runtime/`, and these are its topics too.
 - **Every header is in a topic folder,** and its `.cpp` in the folder of the same name under `src/`. The only exceptions are the entry headers, such as Demo's `application.h` and i4sim's `controller.h`.
 - **A topic has at least two files.** One file is not a topic: put it with the topic it serves most. A module so small that every topic would hold one file stays flat, as the launcher does.
 - **`detail/`** holds what no header outside it includes. Code outside the module leaves it alone.

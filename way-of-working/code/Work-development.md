@@ -44,6 +44,7 @@ That builds the simulation without a window, because the runtime is off unless y
 - **For the presets:** CMake 3.25 or newer and Ninja. ccache makes building again faster.
 - **For the window:** SDL2 2.0.18 or newer, the development files of OpenGL, and a driver that offers OpenGL 3.3.
 - **For the web, if you want it:** the [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html) in the version that CI uses (`EMSDK_VERSION` in [ci.yml](https://github.com/SMB-M87/Kinetra/blob/main/.github/workflows/ci.yml)), activated with `source emsdk_env.sh`. It brings its own SDL2 and Node. The [browser test](Tools-web-smoke) also needs the package `playwright` and its Chromium.
+- **For the [tests against a real message broker](Engine-network#changing-and-testing-the-library):** `mosquitto` and `mosquitto-clients`. Without them those are skipped.
 
 | Family | Command |
 | --- | --- |

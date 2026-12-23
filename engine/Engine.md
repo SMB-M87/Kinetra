@@ -25,6 +25,8 @@ flowchart TD
     C --> S
     C --> E["Experiment:<br/>many runs compared"]
     G --> F["Film:<br/>a GIF from frames"]
+    G --> N["Network:<br/>messages to other programs"]
+    C --> N
 ```
 
 *Takeaway:* an arrow means "needs". Simulation needs nobody else, so everything a game computes can also be tested without a screen.
@@ -44,6 +46,7 @@ Open one of these when you *change* that part. It has the concepts, what must al
 - [Simulation](Engine-simulation): the world without a window.
 - [Experiment](Engine-experiment): is this version really better than the last? Many seeded runs, compared with statistics, and a search for better settings.
 - [Control](Engine-control): lets a program play and inspect a run by sending lines of text.
+- [Network](Engine-network): sends messages to other programs and receives theirs, and can host the broker between them.
 - [Runtime and launcher](Engine-runtime-module): the window, the sessions, the overlays and the menu.
 - [Film](Engine-architecture-libraries#writing-a-gif): turns drawn frames into a GIF.
 
