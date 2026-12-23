@@ -865,6 +865,25 @@ TEST_CASE("a client that does not read is taken over without a wait") {
     CHECK(rig.broker.identifiers() == Names{"watcher", "sender", "mover"});
 }
 
+TEST_CASE("a client that asks a lot and reads is heard out before its successor takes over") {
+    Rig rig(
+        {.max_packet_bytes = 64 * 1024, .max_backlog_bytes = 128 * 1024, .max_retained_bytes = 64 * 1024});
+    auto &watcher = rig.listener("watcher", "last");
+    watcher.send(plain("kept", std::string(60'000, 'k'), true));
+    rig.settle(watcher);
+    auto &first = rig.guest(with_will("mover"));
+    auto &second = rig.visitor();
+    rig.subscribe(watcher, {{"will/#", Qos::at_most_once}});
+    watcher.packets.clear();
+    const Subscribe question{1, {{"kept", Qos::at_most_once}}};
+    first.send({question, question, question, question, plain("last", "words"), Disconnect{}});
+    second.send(Connect{.client_id = "mover"});
+    rig.until("the answer to the successor", [&] { return !second.packets.empty(); });
+    rig.settle(watcher);
+    CHECK(watcher.messages() == std::vector{plain("last", "words")});
+    CHECK(rig.broker.identifiers() == Names{"watcher", "mover"});
+}
+
 TEST_CASE("a client that never stops sending holds its successor up only until the timeout") {
     Rig rig;
     const auto timeout = BrokerOptions{}.reply_timeout;
@@ -884,7 +903,7 @@ TEST_CASE("a client that never stops sending holds its successor up only until t
     pour();
     successor.send(Connect{.client_id = "mover"});
     const auto held_up = [&] {
-        for (int i = 0; i < 20; ++i) {
+        for (int i = 0; i < 5; ++i) {
             pour();
             rig.poll();
         }

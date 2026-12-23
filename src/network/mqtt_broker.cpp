@@ -58,6 +58,7 @@ constexpr std::size_t max_write_bytes = 256 * 1024;
 constexpr std::size_t smallest_packet_limit = 16;
 constexpr std::size_t packet_work = 64;
 constexpr std::size_t match_work = 64;
+constexpr std::size_t confirmation_bytes = 4;
 constexpr int waiting_connections = 64;
 constexpr std::chrono::hours longest_time{24};
 
@@ -114,6 +115,7 @@ struct Broker::State {
         std::optional<Time> connect_seen{};
         bool nothing_waits{};
         bool all_taken{};
+        bool answer_waits{};
         bool ended{};
         bool write_broken{};
         bool finished_writing{};
@@ -156,11 +158,15 @@ struct Broker::State {
         return topic_matches(filter, topic);
     }
     bool busy(const Session &session) const {
-        const auto largest_answer = options.max_retained_bytes + options.max_packet_bytes;
-        return session.outgoing.size() > options.max_backlog_bytes - largest_answer;
+        return session.outgoing.size() > options.max_backlog_bytes / 2;
+    }
+    bool answer_fits(const Session &session, const Packet &packet, std::size_t bytes) const {
+        const auto kept = std::holds_alternative<Subscribe>(packet) ? retained_bytes : 0;
+        return session.outgoing.size() + kept + bytes + confirmation_bytes <= options.max_backlog_bytes;
     }
     bool heard_out(const Session &session) const {
-        return busy(session) || (session.nothing_waits && session.all_taken);
+        const bool not_read = busy(session) || session.answer_waits;
+        return not_read ? session.stalled_since.has_value() : session.nothing_waits && session.all_taken;
     }
 
     BrokerOptions options;
@@ -251,6 +257,9 @@ bool Broker::State::take_packets(Session &session) {
         } else if (result.status == DecodeStatus::complete) {
             const auto *connect = std::get_if<Connect>(&*result.packet);
             if (connect && session.phase == Phase::greeting && must_wait(session, *connect))
+                break;
+            session.answer_waits = !answer_fits(session, *result.packet, result.bytes);
+            if (session.answer_waits)
                 break;
             used += result.bytes;
             work += packet_work;
