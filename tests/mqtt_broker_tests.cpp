@@ -173,6 +173,28 @@ struct Rig {
         poll();
     }
 
+    bool answers(Guest &guest) {
+        const auto before = guest.all<PingResp>().size();
+        guest.send(PingReq{});
+        const auto deadline = std::chrono::steady_clock::now() + 200ms;
+        for (int polls = 0; polls < 50 || std::chrono::steady_clock::now() < deadline; ++polls) {
+            poll();
+            if (guest.all<PingResp>().size() > before)
+                return true;
+        }
+        return false;
+    }
+
+    std::size_t send_until_held(Guest &sender, const Publish &message) {
+        std::size_t sent = 0;
+        do {
+            REQUIRE(sent < 1000);
+            sender.send(message);
+            ++sent;
+        } while (answers(sender));
+        return sent;
+    }
+
     void until_left(const Guest &guest) {
         until("a closed connection", [&] { return guest.left; });
     }
@@ -217,7 +239,9 @@ TEST_CASE("limits that cannot work are refused at once") {
         {.max_packet_bytes = 1024, .max_backlog_bytes = 2047, .max_retained_bytes = 0},
         {.max_packet_bytes = 16, .max_backlog_bytes = 1000, .max_retained_bytes = 501},
         {.reply_timeout = 0ms},
-        {.reply_timeout = 25h}};
+        {.reply_timeout = 25h},
+        {.catch_up_time = -1ms},
+        {.catch_up_time = 25h}};
     for (const auto &options : wrong)
         CHECK_THROWS_AS(Broker{on_a_free_port(options)}, std::invalid_argument);
 }
@@ -641,6 +665,7 @@ TEST_CASE("a client that reads too slowly is dropped at its backlog's limit, and
     std::size_t sent = 0;
     const auto message = plain("bulk", std::string(50'000, 'x'));
     rig.until("the slow client's will", [&] {
+        rig.now += 10ms;
         if (watcher.messages().size() == sent) {
             sender.send(message);
             ++sent;
@@ -1209,18 +1234,11 @@ TEST_CASE("a packet that waits for room costs the other clients no time") {
 
 TEST_CASE("a client that reads at once gets every large message") {
     constexpr std::size_t size = 400'000, count = 40, backlog = 2 * 1024 * 1024;
-#if defined(_WIN32)
-    constexpr std::size_t most_under_way = backlog / (size + 16);
-#else
-    constexpr std::size_t most_under_way = count;
-#endif
     Rig rig({.max_packet_bytes = 1024 * 1024, .max_backlog_bytes = backlog});
     auto &reader = rig.listener("reader", "bulk");
     auto &sender = rig.guest("sender");
     const auto message = encode(plain("bulk", std::string(size, 'x')));
     for (std::size_t i = 0; i < count; ++i) {
-        rig.until("room for a message",
-                  [&] { return reader.left || i < reader.messages().size() + most_under_way; });
         for (std::size_t sent = 0; sent < message.size() && !reader.left;) {
             sent += sender.offer(std::span(message).subspan(sent));
             if (sent < message.size())
@@ -1232,8 +1250,7 @@ TEST_CASE("a client that reads at once gets every large message") {
     CHECK(rig.broker.dropped() == 0);
 }
 
-TEST_CASE("a client that reads a little on every poll gets every message of a burst" *
-          doctest::should_fail()) {
+TEST_CASE("a client that reads a little on every poll gets every message of a burst") {
     constexpr std::size_t size = 400'000, count = 40;
     Rig rig({.max_packet_bytes = 1024 * 1024, .max_backlog_bytes = 2 * 1024 * 1024});
     auto &reader = rig.listener("reader", "bulk");
@@ -1249,6 +1266,199 @@ TEST_CASE("a client that reads a little on every poll gets every message of a bu
     rig.until("every message", [&] { return reader.left || reader.messages().size() >= count; });
     CHECK(reader.messages().size() == count);
     CHECK(rig.broker.dropped() == 0);
+}
+
+TEST_CASE("a backlog is written out before a last will drops a client that keeps up") {
+    constexpr std::size_t count = 6;
+    Rig rig({.max_backlog_bytes = 128 * 1024, .max_retained_bytes = 0});
+    auto &reader = rig.listener("reader");
+    const std::string large(50'000, 'x');
+    std::vector<Guest *> lost;
+    for (std::size_t i = 0; i < count; ++i) {
+        auto connect = with_will("lost-" + std::to_string(i));
+        connect.will->payload = large;
+        lost.push_back(&rig.guest(connect));
+    }
+    for (auto *guest : lost)
+        guest->socket.close();
+    rig.until("every will", [&] { return reader.left || reader.messages().size() >= count; });
+    CHECK(reader.messages().size() == count);
+    CHECK(rig.broker.dropped() == 0);
+}
+
+TEST_CASE("a receiver that hangs holds its publisher up once, for the time to catch up") {
+    Rig rig;
+    rig.listener("hung", "bulk").reads = false;
+    auto &healthy = rig.listener("healthy", "bulk");
+    auto &sender = rig.guest("sender");
+    const auto message = plain("bulk", std::string(50'000, 'x'));
+    auto sent = rig.send_until_held(sender, message);
+    CHECK(rig.broker.dropped() == 0);
+    CHECK(healthy.messages().size() == sent - 1);
+    for (int i = 0; i < 24; ++i) {
+        rig.now += 100ms;
+        rig.poll();
+    }
+    CHECK(rig.broker.identifiers() == Names{"hung", "healthy", "sender"});
+    rig.now += 100ms;
+    rig.poll();
+    CHECK(rig.broker.identifiers() == Names{"healthy", "sender"});
+    CHECK(rig.broker.problem() == "hung: it reads too slowly and its backlog is full");
+    for (int i = 0; i < 40; ++i, ++sent) {
+        sender.send(message);
+        REQUIRE(rig.answers(sender));
+    }
+    rig.until("every message", [&] { return healthy.messages().size() >= sent; });
+    CHECK(rig.broker.dropped() == 1);
+}
+
+TEST_CASE("while one receiver hangs, everyone but its publisher goes on") {
+    Rig rig({.max_clients = 5});
+    rig.listener("hung", "bulk").reads = false;
+    auto &healthy = rig.listener("healthy");
+    auto &held_up = rig.guest("held up");
+    rig.send_until_held(held_up, plain("bulk", std::string(50'000, 'x')));
+    const auto before = healthy.messages().size();
+    auto &other = rig.guest("other");
+    for (int i = 0; i < 100; ++i) {
+        other.send(plain("news", std::to_string(i)));
+        REQUIRE(rig.answers(other));
+    }
+    rig.settle(healthy);
+    CHECK(healthy.messages().size() == before + 100);
+    auto &newcomer = rig.listener("newcomer", "news");
+    other.send(plain("news", "last"));
+    rig.until("news for a newcomer", [&] { return !newcomer.messages().empty(); });
+    CHECK(rig.broker.dropped() == 0);
+    CHECK(rig.broker.connected() == 5);
+}
+
+TEST_CASE("receivers that hang at the same time cost a publisher the time to catch up only once") {
+    constexpr std::size_t margin = 8;
+    Rig rig;
+    rig.listener("hung-1", "one").reads = false;
+    rig.listener("hung-2", "two").reads = false;
+    auto &sender = rig.guest("sender");
+    const std::string large(50'000, 'x');
+    const auto room = rig.send_until_held(sender, plain("one", large));
+    auto &other = rig.guest("other");
+    for (std::size_t i = 0; i + margin < room; ++i) {
+        other.send(plain("two", large));
+        REQUIRE(rig.answers(other));
+    }
+    for (std::size_t i = 0; i < 2 * margin; ++i)
+        sender.send(plain("two", large));
+    for (int i = 0; i < 25; ++i) {
+        CHECK(rig.broker.connected() == 4);
+        rig.now += 100ms;
+        rig.poll();
+    }
+    CHECK(rig.answers(sender));
+    CHECK(rig.broker.identifiers() == Names{"sender", "other"});
+}
+
+TEST_CASE("a receiver that comes back in time gets everything, also after the program stood still") {
+    Rig rig;
+    auto &pausing = rig.listener("pausing", "bulk");
+    pausing.reads = false;
+    auto &sender = rig.guest("sender");
+    const auto sent = rig.send_until_held(sender, plain("bulk", std::string(50'000, 'x')));
+    pausing.reads = true;
+    rig.now += 1h;
+    rig.poll();
+    CHECK(rig.broker.connected() == 2);
+    rig.until("every message", [&] { return pausing.left || pausing.messages().size() >= sent; });
+    CHECK(pausing.messages().size() == sent);
+    CHECK(rig.broker.dropped() == 0);
+}
+
+TEST_CASE("each time a receiver falls behind it gets the whole time to catch up") {
+    Rig rig;
+    auto &pausing = rig.listener("pausing", "bulk");
+    auto &sender = rig.guest("sender");
+    std::size_t sent = 0;
+    for (int round = 0; round < 2; ++round) {
+        pausing.reads = false;
+        sent += rig.send_until_held(sender, plain("bulk", std::string(50'000, 'x')));
+        for (int i = 0; i < 20; ++i) {
+            rig.now += 100ms;
+            rig.poll();
+        }
+        pausing.reads = true;
+        rig.until("every message", [&] { return pausing.left || pausing.messages().size() >= sent; });
+        REQUIRE_FALSE(pausing.left);
+    }
+    CHECK(rig.broker.dropped() == 0);
+}
+
+TEST_CASE("a receiver that reads, but less than its publisher sends for too long, is dropped") {
+    Rig rig;
+    auto &slow = rig.listener("slow", "bulk");
+    slow.most_per_step = 16 * 1024;
+    auto &sender = rig.guest("sender");
+    const auto message = encode(plain("bulk", std::string(50'000, 'x')));
+    std::size_t sent = 0;
+    rig.until("the end of the slow client", [&] {
+        sent += sender.offer(std::span(message).subspan(sent % message.size()));
+        rig.now += 100ms;
+        return slow.left;
+    });
+    CHECK(slow.messages().size() > 1);
+    CHECK(rig.broker.identifiers() == Names{"sender"});
+    CHECK(rig.broker.problem() == "slow: it reads too slowly and its backlog is full");
+}
+
+TEST_CASE("a receiver that leaves holds nobody up any longer, also when it is held up itself") {
+    Rig rig;
+    const std::string large(50'000, 'x');
+    rig.listener("hung", "one").reads = false;
+    auto &leaving = rig.listener("leaving", "two");
+    leaving.reads = false;
+    auto &first = rig.guest("first");
+    auto &second = rig.guest("second");
+    rig.send_until_held(first, plain("one", large));
+    rig.send_until_held(second, plain("two", large));
+    leaving.send(plain("one", large));
+    leaving.socket.close();
+    CHECK(rig.answers(second));
+    CHECK(rig.broker.dropped() == 0);
+}
+
+TEST_CASE("without time to catch up a full backlog drops its receiver at once") {
+    Rig rig({.catch_up_time = 0ms});
+    rig.listener("hung", "bulk").reads = false;
+    auto &sender = rig.guest("sender");
+    const auto message = plain("bulk", std::string(50'000, 'x'));
+    for (int i = 0; i < 1000 && rig.broker.connected() == 2; ++i) {
+        sender.send(message);
+        REQUIRE(rig.answers(sender));
+    }
+    CHECK(rig.broker.identifiers() == Names{"sender"});
+    CHECK(rig.broker.problem() == "hung: it reads too slowly and its backlog is full");
+}
+
+TEST_CASE("a publisher that is held up leaves nothing unsaid when it goes or is replaced") {
+    for (const bool replaced : {false, true}) {
+        CAPTURE(replaced);
+        Rig rig;
+        rig.listener("hung", "bulk").reads = false;
+        auto &healthy = rig.listener("healthy");
+        auto &sender = rig.guest(with_will("sender", false, 1));
+        const auto sent = rig.send_until_held(sender, plain("bulk", std::string(50'000, 'x')));
+        sender.send({plain("news", "last"), Disconnect{}});
+        if (replaced)
+            rig.visitor().send(Connect{.client_id = "sender"});
+        sender.socket.finish_writing();
+        for (int i = 0; i < 25; ++i) {
+            rig.now += 100ms;
+            rig.poll();
+        }
+        rig.settle(healthy);
+        const auto heard = healthy.messages();
+        CHECK(heard.size() == sent + 1);
+        CHECK(heard.back() == plain("news", "last"));
+        CHECK(rig.broker.dropped() == 1);
+    }
 }
 
 TEST_CASE("the largest question is answered when the store of kept messages is full") {

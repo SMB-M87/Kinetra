@@ -51,6 +51,7 @@ std::size_t Broker::dropped() const {
 namespace {
 
 using Time = Messenger::Time;
+using Duration = Time::duration;
 using Bytes = std::vector<std::uint8_t>;
 
 constexpr std::size_t read_chunk_bytes = 16 * 1024;
@@ -60,7 +61,9 @@ constexpr std::size_t packet_work = 64;
 constexpr std::size_t match_work = 64;
 constexpr std::size_t confirmation_bytes = 4;
 constexpr int waiting_connections = 64;
+constexpr int fewest_polls_to_catch_up = 10;
 constexpr std::chrono::hours longest_time{24};
+constexpr std::string_view too_slow = "it reads too slowly and its backlog is full";
 
 void require(bool allowed, const char *problem) {
     if (!allowed)
@@ -76,6 +79,8 @@ BrokerOptions checked(BrokerOptions options) {
             "max_backlog_bytes is at least twice max_retained_bytes");
     require(options.reply_timeout.count() > 0 && options.reply_timeout <= longest_time,
             "reply_timeout is above 0 and at most a day");
+    require(options.catch_up_time.count() >= 0 && options.catch_up_time <= longest_time,
+            "catch_up_time is at least 0 and at most a day");
     return options;
 }
 
@@ -120,6 +125,9 @@ struct Broker::State {
         Time since{}, last_received{};
         std::optional<Time> stalled_since{};
         std::optional<Held> held{};
+        Duration behind_for{};
+        bool crowded{};
+        bool waits_for_others{};
         bool nothing_waits{};
         bool all_taken{};
         bool answer_waits{};
@@ -131,13 +139,16 @@ struct Broker::State {
 
     explicit State(BrokerOptions given) : options(checked(given)), listener(listener_on(options.port)) {}
 
+    void advance(Time given);
     void accept();
     void serve_all();
     bool serve(Session &session);
     void read(Session &session);
     bool take_packets(Session &session);
     bool must_wait(const Session &session, const Connect &connect) const;
-    bool must_wait(Session &session) const;
+    bool must_wait(Session &session);
+    bool receivers_must_catch_up(const Publish &publish, std::size_t bytes);
+    bool must_catch_up(Session &receiver, std::size_t bytes);
     void handle(Session &session, Packet packet);
     void greet(Session &session, Connect &connect);
     void refuse(Session &session, ConnectCode code, std::string_view reason);
@@ -150,6 +161,8 @@ struct Broker::State {
     void check_time(Session &session);
     std::string_view overdue_reason(const Session &session) const;
     void write(Session &session);
+    static void forget_backlog(Session &session);
+    void make_room(Session &session, std::size_t bytes);
     void queue(Session &session, std::span<const std::uint8_t> bytes);
 
     void close(Session &session);
@@ -169,6 +182,9 @@ struct Broker::State {
     }
     bool busy(const Session &session) const {
         return session.outgoing.size() > options.max_backlog_bytes / 2;
+    }
+    bool fits(const Session &session, std::size_t bytes) const {
+        return bytes <= options.max_backlog_bytes - session.outgoing.size();
     }
     bool answer_fits(const Session &session, const Packet &packet, std::size_t bytes) const {
         const auto kept = std::holds_alternative<Subscribe>(packet) ? retained_bytes : 0;
@@ -195,6 +211,15 @@ struct Broker::State {
     std::size_t dropped{};
 };
 
+void Broker::State::advance(Time given) {
+    const auto before = now.value_or(given);
+    now = std::max(before, given);
+    const auto passed = std::min(*now - before, Duration(options.catch_up_time) / fewest_polls_to_catch_up);
+    for (auto &session : sessions)
+        if (session->crowded || session->stalled_since)
+            session->behind_for += passed;
+}
+
 void Broker::State::accept() {
     while (count(Phase::greeting) + count(Phase::refused) < max_greeting) {
         auto socket = listener.accept();
@@ -210,8 +235,10 @@ void Broker::State::accept() {
 
 void Broker::State::serve_all() {
     work = 0;
-    for (auto &session : sessions)
+    for (auto &session : sessions) {
         session->nothing_waits = false;
+        session->waits_for_others = false;
+    }
     if (sessions.empty())
         return;
     turn %= sessions.size();
@@ -243,8 +270,7 @@ void Broker::State::read(Session &session) {
     session.nothing_waits = got.outcome != tcp::Outcome::moved;
     if (got.outcome == tcp::Outcome::closed || got.outcome == tcp::Outcome::failed) {
         session.ended = true;
-        session.outgoing.clear();
-        session.stalled_since.reset();
+        forget_backlog(session);
     }
     if (got.bytes == 0)
         return;
@@ -291,12 +317,33 @@ bool Broker::State::take_packets(Session &session) {
     return all_taken;
 }
 
-bool Broker::State::must_wait(Session &session) const {
+bool Broker::State::must_wait(Session &session) {
     const auto *connect = std::get_if<Connect>(&session.held->packet);
     if (connect && session.phase == Phase::greeting)
         return must_wait(session, *connect);
     session.answer_waits = !answer_fits(session, session.held->packet, session.held->bytes);
-    return session.answer_waits;
+    if (session.answer_waits || session.waits_for_others)
+        return true;
+    if (const auto *publish = std::get_if<Publish>(&session.held->packet);
+        publish && session.phase == Phase::connected)
+        session.waits_for_others = receivers_must_catch_up(*publish, session.held->bytes);
+    return session.waits_for_others;
+}
+
+bool Broker::State::receivers_must_catch_up(const Publish &publish, std::size_t bytes) {
+    bool wait = false;
+    for (auto &receiver : sessions)
+        if (receiver->phase == Phase::connected && (receiver->crowded || !fits(*receiver, bytes)) &&
+            std::ranges::any_of(receiver->filters,
+                                [&](const std::string &filter) { return matches(filter, publish.topic); }))
+            wait = must_catch_up(*receiver, bytes) || wait;
+    return wait;
+}
+
+bool Broker::State::must_catch_up(Session &receiver, std::size_t bytes) {
+    make_room(receiver, bytes);
+    receiver.crowded = receiver.crowded || !fits(receiver, bytes);
+    return receiver.crowded && receiver.behind_for < options.catch_up_time;
 }
 
 bool Broker::State::must_wait(const Session &session, const Connect &connect) const {
@@ -462,6 +509,8 @@ std::string_view Broker::State::overdue_reason(const Session &session) const {
 void Broker::State::check_time(Session &session) {
     if (session.phase == Phase::closed)
         return;
+    if (session.crowded && session.behind_for >= options.catch_up_time)
+        return drop(session, too_slow);
     const auto reason = overdue_reason(session);
     if (reason.empty() && !session.nothing_waits)
         return;
@@ -486,9 +535,7 @@ void Broker::State::write(Session &session) {
             break;
         if (part.outcome != tcp::Outcome::moved) {
             session.write_broken = true;
-            session.stalled_since.reset();
-            session.outgoing.clear();
-            return;
+            return forget_backlog(session);
         }
         sent += part.bytes;
     }
@@ -498,24 +545,37 @@ void Broker::State::write(Session &session) {
         session.stalled_since.reset();
     else if (!session.stalled_since)
         session.stalled_since = *now;
+    session.crowded = session.crowded && busy(session);
+    if (!session.crowded && !session.stalled_since)
+        session.behind_for = {};
     if (session.phase == Phase::refused && session.outgoing.empty() && !session.finished_writing) {
         session.socket.finish_writing();
         session.finished_writing = true;
     }
 }
 
-void Broker::State::queue(Session &session, std::span<const std::uint8_t> bytes) {
-    if (session.phase == Phase::closed || session.ended || session.write_broken)
-        return;
-    const auto fits = [&] { return bytes.size() <= options.max_backlog_bytes - session.outgoing.size(); };
-    for (auto left = session.outgoing.size() + 1; !fits() && session.outgoing.size() < left;) {
+void Broker::State::forget_backlog(Session &session) {
+    session.outgoing.clear();
+    session.stalled_since.reset();
+    session.crowded = false;
+    session.behind_for = {};
+}
+
+void Broker::State::make_room(Session &session, std::size_t bytes) {
+    for (auto left = session.outgoing.size() + 1; !fits(session, bytes) && session.outgoing.size() < left;) {
         left = session.outgoing.size();
         write(session);
     }
+}
+
+void Broker::State::queue(Session &session, std::span<const std::uint8_t> bytes) {
+    if (session.phase == Phase::closed || session.ended || session.write_broken)
+        return;
+    make_room(session, bytes.size());
     if (session.write_broken)
         return;
-    if (!fits())
-        return drop(session, "it reads too slowly and its backlog is full");
+    if (!fits(session, bytes.size()))
+        return drop(session, too_slow);
     session.outgoing.insert(session.outgoing.end(), bytes.begin(), bytes.end());
     work += bytes.size();
 }
@@ -573,7 +633,7 @@ Broker::~Broker() = default;
 
 void Broker::poll(Time now) {
     auto &state = *state_;
-    state.now = state.now ? std::max(*state.now, now) : now;
+    state.advance(now);
     state.accept();
     state.serve_all();
     for (auto &session : state.sessions) {
