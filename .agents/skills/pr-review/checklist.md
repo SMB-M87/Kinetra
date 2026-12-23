@@ -99,6 +99,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **Check a grid id before indexing per-cell data with it**: `WeightedGrid::cell` returns `-1` off the grid.
 - **When a pool reuses slots, end the slot's coordination state on refill, keyed by the occupant's generation.**
 - **In seeded logic, draw only through Kinetra's `random.h` or raw generator bits**, never `std::shuffle`, `std::sample` or a standard distribution: they differ between standard libraries.
+- **When a test demands something of every random case, draw the cases with `random.h` or raw generator bits, or run it with libc++ too**: a standard distribution gives other cases there, and a train step's light checks do not show it (case: SMB-M87/Kinetra#819).
 - **Record a characterization constant only from results that round alike on every toolchain** (no C library `sinf`, `cosf`, `expf`), or name the toolchains it holds on.
 - **State the floating-point flags a determinism helper needs, and check the generated code under them.**
 - **Pass every input of a C-library test through a run-time value**: constant arguments test the compiler's folding.
@@ -107,6 +108,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **When a branch tests an eased or computed value for exactly 0, test it after the value has eased there, away from the origin**, not only right after a reset: rounding leaves it beside 0.
 - **When a contact is corrected by dividing by the approach speed, test paths that only just graze**: the correction grows without bound there, and random paths almost never graze.
 - **Test a tie-break on floating-point cost on a floor of the user's size, and with a cell size that is not exact in `float`**: small grids with whole numbers hide the rounding (case: SMB-M87/Kinetra#806).
+- **Test a walk or steering loop over a weighted grid also with two weights far apart (0 and 9, 0 and 30), and count the agents that never arrive**: weights drawn evenly from a range hide the places where it swings (case: SMB-M87/Kinetra#819).
 - **When a function starts to return a result for input it refused before, run that result through the functions that consume it** (case: SMB-M87/Kinetra#806, where `route_target` could not finish a route that `path` had begun to return).
 - **When a query steps along a path, prove the whole step free, not only the place it lands on**: a check at the end alone lets a shallow path jump over a thin part.
 - **Test extracted geometry under translation and another scale of world units.**
