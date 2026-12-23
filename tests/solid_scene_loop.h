@@ -78,8 +78,20 @@ class SceneByLoop {
         return hit;
     }
 
-    bool closed_at(Vec3 point, Vec3 way) const {
-        constexpr int lanes = 16;
+    static constexpr int lanes = 16;
+    using Lanes = std::array<std::optional<SceneHit>, lanes>;
+
+    static bool closed(const Lanes &hits) {
+        for (std::size_t lane = 0; lane < hits.size(); ++lane)
+            if (!hits[lane] && !hits[(lane + 1) % hits.size()])
+                return false;
+        return true;
+    }
+    static std::ptrdiff_t lanes_into(const Lanes &hits, Vec3 normal) {
+        return std::ranges::count_if(
+            hits, [&](const auto &hit) { return hit && dot(hit->surface.normal, normal) > 0.999f; });
+    }
+    Lanes lanes_at(Vec3 point, Vec3 way, float travelled) const {
         const auto largest = [](Vec3 v) { return std::max({std::abs(v.x), std::abs(v.y), std::abs(v.z)}); };
         const Vec3 along = normalized(way);
         const Vec3 side = normalized(cross(along, std::abs(along.x) < 0.7f ? Vec3{1, 0, 0} : Vec3{0, 1, 0}));
@@ -88,18 +100,15 @@ class SceneByLoop {
         for (const auto &placed : placed_)
             if (nearest_surface(placed.solid, point).distance <= 1e-3f)
                 rounding = std::max({rounding, largest(placed.box.min), largest(placed.box.max)});
-        const float aside = 1.6e-5f * rounding, back = 4 * aside;
-        std::array<bool, lanes> open{};
+        const float aside = 1.6e-5f * rounding, back = 4 * aside, before = std::min(travelled, back);
+        Lanes hits;
         for (int lane = 0; lane < lanes; ++lane) {
             const float angle = 2 * std::numbers::pi_v<float> * static_cast<float>(lane) / lanes;
             const Vec3 around = side * kinetra::cos(angle) + other * kinetra::sin(angle);
-            open[static_cast<std::size_t>(lane)] =
-                !cast({point + around * aside - along * back, along}, 2 * back);
+            hits[static_cast<std::size_t>(lane)] =
+                cast({point + around * aside - along * before, along}, before + back);
         }
-        for (std::size_t lane = 0; lane < open.size(); ++lane)
-            if (open[lane] && open[(lane + 1) % open.size()])
-                return false;
-        return true;
+        return hits;
     }
 
   private:

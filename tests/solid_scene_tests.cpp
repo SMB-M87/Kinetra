@@ -1822,8 +1822,16 @@ struct TwinScenes {
     }
     template <class Ask> void check_hit(std::optional<SceneHit> expected, float radius, Vec3 way, Ask ask) {
         const std::optional<SceneHit> hit = ask(scene);
-        if (radius == 0 && hit && (!expected || hit->distance < expected->distance)) {
-            REQUIRE(loop.closed_at(hit->center, way));
+        const bool sooner = hit && (!expected || hit->distance < expected->distance);
+        const bool elsewhere = hit && expected && hit->distance == expected->distance &&
+                               !same_bits(hit->surface.normal, expected->surface.normal);
+        if (radius == 0 && (sooner || elsewhere)) {
+            const auto lanes = loop.lanes_at(hit->center, way, hit->distance);
+            const auto into = loop.lanes_into(lanes, hit->surface.normal);
+            REQUIRE(loop.closed(lanes));
+            REQUIRE(into >= loop.lanes / 4);
+            if (elsewhere)
+                REQUIRE(into > loop.lanes_into(lanes, expected->surface.normal));
             expected = loop.seam_at(hit->center, 1e-3f, ask);
             ++seams;
         }
