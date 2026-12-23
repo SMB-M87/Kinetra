@@ -761,7 +761,7 @@ std::optional<SolidScene::Met> SolidScene::first_seam(const Ray3 &ray, float rea
     if (solids < 2)
         return std::nullopt;
 
-    const float offset = probe_offset * widest, last = hit ? free - 4 * offset : reach;
+    const float offset = probe_offset * widest, last = free - offset - 2 * widest;
     const Vec3 side = any_across(ray.direction), other = cross(ray.direction, side);
     float closed = 0;
     for (int probe = 0, agreed = 0; agreed < probe_count; probe = (probe + 1) % probe_count) {
@@ -777,20 +777,34 @@ std::optional<SolidScene::Met> SolidScene::first_seam(const Ray3 &ray, float rea
         closed = *next;
     }
 
-    const float start = std::max(0.f, closed - 32 * offset), end = std::min(closed + 2 * offset, free);
-    std::optional<Met> seam;
+    const float end = std::min(closed + 2 * offset, free);
     int sides = 0;
-    visit_beside(ray, start, end, [&](const Placed &placed, float along, float) {
+    visit_beside(ray, closed, end, [&](const Placed &, float, float) {
         ++sides;
-        if (!seam || along > seam->distance)
-            seam = Met{&placed, along};
         return false;
     });
     if (sides < 2)
         return std::nullopt;
-    if (!(seam->distance > start))
-        seam->distance = closed;
-    return seam;
+
+    Met seam{nullptr, closed};
+    for (float start = 0; !seam.placed || start > seam.distance;) {
+        Met latest;
+        visit_beside(ray, start, end, [&](const Placed &placed, float along, float) {
+            if (!latest.placed || along > latest.distance)
+                latest = {&placed, along};
+            return false;
+        });
+        if (!latest.placed)
+            break;
+        if (!(latest.distance > start)) {
+            if (!seam.placed)
+                seam.placed = latest.placed;
+            break;
+        }
+        seam = latest;
+        start = (latest.distance + closed) / 2;
+    }
+    return seam.placed ? std::optional{seam} : std::nullopt;
 }
 
 std::optional<SceneHit> SolidScene::first_hit(Vec3 from, Vec3 direction, float reach, float radius) const {
