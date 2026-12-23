@@ -9,6 +9,7 @@
 #include <queue>
 #include <stdexcept>
 #include <tuple>
+#include <utility>
 
 namespace kinetra {
 namespace {
@@ -358,10 +359,10 @@ void ReservationTable::rebuild() {
     index_.rebuild(bounds);
 }
 
-void ReservationTable::candidates(const PlanningShape &shape, Vec2 from, Vec2 to,
+void ReservationTable::candidates(const ConvexShape &shape, float margin, Vec2 from, Vec2 to,
                                   std::vector<std::size_t> &result) const {
-    const float grow = shape.margin + (settings_.clearance + settings_.geometry.touching_distance) / 2;
-    const Aabb area = swept_bounds(shape.shape, from, to, grow);
+    const float grow = margin + (settings_.clearance + settings_.geometry.touching_distance) / 2;
+    const Aabb area = swept_bounds(shape, from, to, grow);
     const double cells = (double(area.max.x - area.min.x) / cell_size_ + 2) *
                          (double(area.max.y - area.min.y) / cell_size_ + 2);
     if (cells <= max_query_cells) {
@@ -378,7 +379,7 @@ bool ReservationTable::conflicts(const PlanningShape &shape, const TrajectorySeg
     validate(shape);
     validate(segment);
     std::vector<std::size_t> near;
-    candidates(shape, segment.from, segment.to, near);
+    candidates(shape.shape, shape.margin, segment.from, segment.to, near);
     const SegmentMotion motion = motion_of(segment);
     for (std::size_t i : near) {
         const PlanningShape &other = shapes_[entries_[i].shape];
@@ -412,15 +413,15 @@ std::vector<ReservationConflict> ReservationTable::conflicts() const {
 
 std::vector<TimeInterval> ReservationTable::blocked_departures(const PlanningShape &shape, Vec2 from, Vec2 to,
                                                                double duration) const {
+    validate(shape);
     std::vector<detail::GrownShape> grown;
-    return blocked_departures(shape, from, to, duration, grown);
+    return blocked_departures(shape.shape, shape.margin, from, to, duration, grown);
 }
 
-std::vector<TimeInterval> ReservationTable::blocked_departures(const PlanningShape &shape, Vec2 from, Vec2 to,
-                                                               double duration,
+std::vector<TimeInterval> ReservationTable::blocked_departures(const ConvexShape &shape, float margin,
+                                                               Vec2 from, Vec2 to, double duration,
                                                                std::vector<detail::GrownShape> &grown) const {
     grown.resize(shapes_.size());
-    validate(shape);
     if (!finite(from) || !finite(to))
         throw std::invalid_argument("ReservationTable::blocked_departures: points must be finite");
     if (!std::isfinite(duration) || duration < 0 || (duration == 0 && from != to))
@@ -428,17 +429,17 @@ std::vector<TimeInterval> ReservationTable::blocked_departures(const PlanningSha
             "ReservationTable::blocked_departures: duration must be finite, nonnegative "
             "and positive for a move");
     std::vector<std::size_t> near;
-    candidates(shape, from, to, near);
+    candidates(shape, margin, from, to, near);
     const Point start = point(from);
     const Point velocity = from == to ? Point{0, 0} : (point(to) - start) * (1 / duration);
     std::vector<TimeInterval> blocked;
     for (std::size_t i : near) {
         const PlanningShape &other = shapes_[entries_[i].shape];
         const double gap =
-            double(settings_.clearance) + shape.margin + other.margin + settings_.geometry.touching_distance;
+            double(settings_.clearance) + margin + other.margin + settings_.geometry.touching_distance;
         auto &sum = grown[entries_[i].shape];
         if (sum.corners.empty())
-            sum = grown_shape(shape.shape, other.shape, gap);
+            sum = grown_shape(shape, other.shape, gap);
         if (auto interval = blocked_interval(sum, start, velocity, duration,
                                              motion_of(reservations_[i].segment), settings_.time_tolerance))
             blocked.push_back(*interval);
@@ -447,15 +448,17 @@ std::vector<TimeInterval> ReservationTable::blocked_departures(const PlanningSha
 }
 
 std::vector<TimeInterval> ReservationTable::safe_intervals(const PlanningShape &shape, Vec2 position) const {
+    validate(shape);
     std::vector<detail::GrownShape> grown;
-    return safe_intervals(shape, position, grown);
+    return safe_intervals(shape.shape, shape.margin, position, grown);
 }
 
-std::vector<TimeInterval> ReservationTable::safe_intervals(const PlanningShape &shape, Vec2 position,
+std::vector<TimeInterval> ReservationTable::safe_intervals(const ConvexShape &shape, float margin,
+                                                           Vec2 position,
                                                            std::vector<detail::GrownShape> &grown) const {
     std::vector<TimeInterval> safe;
     double time = -infinity;
-    for (const TimeInterval &blocked : blocked_departures(shape, position, position, 0, grown)) {
+    for (const TimeInterval &blocked : blocked_departures(shape, margin, position, position, 0, grown)) {
         if (blocked.begin > time)
             safe.push_back({time, blocked.begin});
         time = std::max(time, blocked.end);
@@ -496,6 +499,15 @@ class SafeIntervalSearch {
     double travel(std::size_t a, std::size_t b) const {
         return (point(roadmap_.position(b)) - point(roadmap_.position(a))).length() / double(request_.speed);
     }
+    float margin(std::size_t node) const {
+        return request_.node_margins.empty() ? request_.shape.margin : request_.node_margins[node];
+    }
+    std::vector<GrownShape> &grown(float margin) {
+        for (auto &[known, shapes] : grown_)
+            if (known == margin)
+                return shapes;
+        return grown_.emplace_back(margin, std::vector<GrownShape>{}).second;
+    }
     void reach(std::size_t node, std::size_t interval, double arrival, std::size_t parent, double departure);
     void expand(const Record &record, std::size_t index);
     PlannedRoute route(std::size_t last) const;
@@ -507,13 +519,14 @@ class SafeIntervalSearch {
     std::vector<std::vector<std::optional<std::vector<TimeInterval>>>> blocked_;
     std::vector<std::vector<std::size_t>> best_;
     std::vector<Record> records_;
-    std::vector<GrownShape> grown_;
+    std::vector<std::pair<float, std::vector<GrownShape>>> grown_;
     std::priority_queue<Open, std::vector<Open>, std::greater<>> open_;
 };
 
 const std::vector<TimeInterval> &SafeIntervalSearch::intervals(std::size_t node) {
     if (!intervals_[node]) {
-        intervals_[node] = table_.safe_intervals(request_.shape, roadmap_.position(node), grown_);
+        intervals_[node] = table_.safe_intervals(request_.shape.shape, margin(node), roadmap_.position(node),
+                                                 grown(margin(node)));
         best_[node].assign(intervals_[node]->size(), no_record);
     }
     return *intervals_[node];
@@ -525,8 +538,9 @@ const std::vector<TimeInterval> &SafeIntervalSearch::blocked(std::size_t node, s
         edges.resize(roadmap_.neighbors(node).size());
     if (!edges[slot]) {
         const std::size_t next = roadmap_.neighbors(node)[slot];
-        edges[slot] = table_.blocked_departures(request_.shape, roadmap_.position(node),
-                                                roadmap_.position(next), travel(node, next), grown_);
+        const float smaller = std::min(margin(node), margin(next));
+        edges[slot] = table_.blocked_departures(request_.shape.shape, smaller, roadmap_.position(node),
+                                                roadmap_.position(next), travel(node, next), grown(smaller));
     }
     return *edges[slot];
 }
@@ -621,6 +635,11 @@ std::optional<PlannedRoute> plan_route(const Roadmap &roadmap, const Reservation
     if (!std::isfinite(request.start_time))
         throw std::invalid_argument("plan_route: start time must be finite");
     validate(request.shape);
+    if (!request.node_margins.empty() && request.node_margins.size() != roadmap.node_count())
+        throw std::invalid_argument("plan_route: node margins need one per node");
+    for (const float margin : request.node_margins)
+        if (!std::isfinite(margin) || margin < 0)
+            throw std::invalid_argument("plan_route: node margins must be finite and nonnegative");
     return detail::SafeIntervalSearch(roadmap, table, request).run();
 }
 }

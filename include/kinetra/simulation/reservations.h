@@ -79,12 +79,13 @@ class ReservationTable {
         Aabb bounds;
     };
     void rebuild();
-    std::vector<TimeInterval> safe_intervals(const PlanningShape &shape, Vec2 position,
+    std::vector<TimeInterval> safe_intervals(const ConvexShape &shape, float margin, Vec2 position,
                                              std::vector<detail::GrownShape> &grown) const;
-    std::vector<TimeInterval> blocked_departures(const PlanningShape &shape, Vec2 from, Vec2 to,
+    std::vector<TimeInterval> blocked_departures(const ConvexShape &shape, float margin, Vec2 from, Vec2 to,
                                                  double duration,
                                                  std::vector<detail::GrownShape> &grown) const;
-    void candidates(const PlanningShape &shape, Vec2 from, Vec2 to, std::vector<std::size_t> &result) const;
+    void candidates(const ConvexShape &shape, float margin, Vec2 from, Vec2 to,
+                    std::vector<std::size_t> &result) const;
 
     ReservationSettings settings_;
     std::vector<Reservation> reservations_;
@@ -101,6 +102,7 @@ struct RouteRequest {
     float speed{1};
     PlanningShape shape;
     std::size_t max_expansions{100000};
+    std::span<const float> node_margins{};
 };
 
 struct PlannedRoute {

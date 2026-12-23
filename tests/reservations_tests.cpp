@@ -699,6 +699,76 @@ TEST_CASE("one route keeps the clearance that belongs to each reserved shape") {
     CHECK(route->arrival <= 37.201);
 }
 
+TEST_CASE("a node's own margin lets a mover leave a tight place and keeps the wide margin beyond it") {
+    Roadmap roadmap;
+    for (const Vec2 position : {Vec2{0, 0}, Vec2{0, 50}, Vec2{100, 50}})
+        roadmap.add_node(position);
+    roadmap.add_edge(0, 1);
+    roadmap.add_edge(1, 2);
+    ReservationTable table(settings_with(2));
+    const PlanningShape bare = box_shape({10, 10});
+    const std::array<TrajectorySegment, 1> neighbour{TrajectorySegment{{25, 0}, {25, 0}, 0, infinity}};
+    const std::array<TrajectorySegment, 1> beside_road{TrajectorySegment{{50, 76}, {50, 76}, 0, 20}};
+    table.reserve(1, bare, neighbour);
+    table.reserve(2, bare, beside_road);
+    RouteRequest request;
+    request.goal = 2;
+    request.speed = 10;
+    request.shape = box_shape({10, 10}, 7);
+    CHECK_FALSE(plan_route(roadmap, table, request));
+    const std::array<float, 3> tight_start{0, 7, 7};
+    request.node_margins = tight_start;
+    const auto route = plan_route(roadmap, table, request);
+    REQUIRE(route);
+    CHECK(route->arrival > 25);
+    for (const auto &segment : route->segments) {
+        const bool tight = segment.from == Vec2{0, 0} || segment.to == Vec2{0, 0};
+        CHECK_FALSE(table.conflicts(tight ? bare : request.shape, segment));
+    }
+    const std::array<float, 3> all_tight{0, 0, 0};
+    request.node_margins = all_tight;
+    const auto close = plan_route(roadmap, table, request);
+    REQUIRE(close);
+    CHECK(close->arrival == doctest::Approx(15));
+}
+
+TEST_CASE("equal margins at every node give the route of the shape's own margin") {
+    std::mt19937 random(41);
+    int found = 0;
+    for (int trial = 0; trial < 60; ++trial) {
+        CAPTURE(trial);
+        const auto grid = random_grid(random, 7, 7, 0.1f);
+        const Roadmap roadmap = grid_roadmap(grid, {0.2f, 0.2f});
+        if (roadmap.node_count() < 2)
+            continue;
+        const auto node = [&] { return std::size_t(uniform_index(random, roadmap.node_count())); };
+        ReservationTable table(settings_with(0.05f));
+        for (std::size_t owner = 0; owner < 8; ++owner) {
+            const double start = uniform_between(random, 0, 5);
+            const std::array<TrajectorySegment, 1> move{
+                TrajectorySegment{roadmap.position(node()), roadmap.position(node()), start,
+                                  start + uniform_between(random, 1, 5)}};
+            table.reserve(owner, box_shape({0.2f, 0.2f}), move);
+        }
+        RouteRequest request;
+        request.start = node();
+        request.goal = node();
+        request.shape = box_shape({0.2f, 0.2f}, 0.1f);
+        const auto expected = plan_route(roadmap, table, request);
+        const std::vector<float> margins(roadmap.node_count(), 0.1f);
+        request.shape.margin = 0;
+        request.node_margins = margins;
+        const auto route = plan_route(roadmap, table, request);
+        REQUIRE(bool(route) == bool(expected));
+        if (!route)
+            continue;
+        ++found;
+        CHECK(route->arrival == expected->arrival);
+        CHECK(route->nodes == expected->nodes);
+    }
+    CHECK(found > 20);
+}
+
 TEST_CASE("a conflict shorter than the time tolerance is still found") {
     ReservationTable table(settings_with(0.1f, 0.5));
     const PlanningShape shape = box_shape({0.25f, 0.25f});
@@ -963,6 +1033,12 @@ TEST_CASE("invalid shapes, segments, settings and requests are rejected") {
     request.speed = 0;
     CHECK_THROWS_AS(plan_route(roadmap, table, request), std::invalid_argument);
     request.speed = 1;
+    const std::vector<float> missing(roadmap.node_count() + 1, 0.0f), negative(roadmap.node_count(), -1.0f);
+    for (const auto &margins : {missing, negative}) {
+        request.node_margins = margins;
+        CHECK_THROWS_AS(plan_route(roadmap, table, request), std::invalid_argument);
+    }
+    request.node_margins = {};
     const auto here = plan_route(roadmap, table, request);
     REQUIRE(here);
     CHECK(here->segments.empty());
