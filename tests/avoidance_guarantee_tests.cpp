@@ -7,10 +7,13 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 using namespace kinetra;
@@ -153,6 +156,100 @@ template <typename Check> void at_many_places(Check check) {
 AvoidanceAgent hard_only_wall(std::uint64_t id, Vec2 center, Vec2 half, float angle) {
     AvoidanceAgent body = wall(id, center, half, angle);
     body.hard_only = true;
+    return body;
+}
+
+double least_gap_while_braking(std::vector<AvoidanceAgent> bodies, std::size_t agents, float step,
+                               const AvoidanceSettings &settings) {
+    struct State {
+        double x, y, vx, vy;
+    };
+    const double braking =
+        settings.braking_deceleration > 0 ? settings.braking_deceleration : settings.max_acceleration;
+    const double share = settings.displacement == StepDisplacement::world_step ? 0.75 : 1;
+    std::vector<State> states;
+    for (std::size_t i = 0; i < agents; ++i)
+        states.push_back(
+            {bodies[i].position.x, bodies[i].position.y, bodies[i].velocity.x, bodies[i].velocity.y});
+    double least = least_gap(bodies, agents);
+    for (bool moving = true; moving;) {
+        moving = false;
+        for (std::size_t i = 0; i < agents; ++i) {
+            auto &state = states[i];
+            const double speed = std::hypot(state.vx, state.vy);
+            if (speed == 0)
+                continue;
+            moving = true;
+            const double kept = std::max(0.0, 1 - braking * step / speed);
+            const double part = (1 + (kept - 1) * share) * step;
+            state = {state.x + state.vx * part, state.y + state.vy * part, state.vx * kept, state.vy * kept};
+            bodies[i].position = {float(state.x), float(state.y)};
+        }
+        least = std::min(least, least_gap(bodies, agents));
+    }
+    return least;
+}
+
+struct Pressed {
+    std::vector<AvoidanceAgent> bodies;
+    double least_gap{std::numeric_limits<double>::max()};
+};
+
+template <typename Observe>
+Pressed press(std::vector<AvoidanceAgent> bodies, const std::vector<Vec2> &preferred, float rate,
+              const AvoidanceSettings &settings, Observe observe) {
+    const float step = 1 / rate;
+    Pressed run{std::move(bodies)};
+    for (int tick = 0; tick < int(4 * rate); ++tick) {
+        std::vector<AvoidanceResult> results;
+        for (std::size_t i = 0; i < preferred.size(); ++i) {
+            auto neighbors = run.bodies;
+            neighbors.erase(neighbors.begin() + std::ptrdiff_t(i));
+            results.push_back(avoid_collisions(run.bodies[i], preferred[i], neighbors, step, settings));
+        }
+        const auto before = run.bodies;
+        for (std::size_t i = 0; i < run.bodies.size(); ++i) {
+            auto &body = run.bodies[i];
+            if (i >= preferred.size()) {
+                body.position += body.velocity * step;
+                continue;
+            }
+            body.position =
+                settings.displacement == StepDisplacement::world_step
+                    ? world_step_position(body.position, body.velocity, results[i].acceleration, step)
+                    : body.position + results[i].velocity * step;
+            body.velocity = results[i].velocity;
+        }
+        run.least_gap = std::min(run.least_gap, least_gap(run.bodies, preferred.size()));
+        observe(tick, before, run.bodies, results);
+    }
+    return run;
+}
+Pressed press(std::vector<AvoidanceAgent> bodies, const std::vector<Vec2> &preferred, float rate,
+              const AvoidanceSettings &settings) {
+    return press(std::move(bodies), preferred, rate, settings,
+                 [](int, const auto &, const auto &, const auto &) {});
+}
+
+template <typename Check> void at_turned_places(std::initializer_list<float> distances, Check check) {
+    for (const auto displacement : {StepDisplacement::end_velocity, StepDisplacement::world_step})
+        for (const float rate : {60.f, 200.f})
+            for (const float distance : distances)
+                for (int turn = 0; turn < 5; ++turn) {
+                    auto settings = guaranteed_settings(1);
+                    settings.displacement = displacement;
+                    const float angle = 0.61f * float(turn);
+                    CAPTURE(int(displacement));
+                    CAPTURE(rate);
+                    CAPTURE(distance);
+                    CAPTURE(angle);
+                    check(settings, rotated({distance, 0}, 1.7f * float(turn) + 0.3f), angle, rate);
+                }
+}
+
+AvoidanceAgent turned_box(std::uint64_t id, Vec2 center, float angle) {
+    AvoidanceAgent body = box_agent(id, center, {0.25f, 0.25f});
+    body.angle = angle;
     return body;
 }
 }
@@ -408,6 +505,177 @@ TEST_CASE("Two agents that press the same way both slide along a hard-only wall"
             CHECK(report.along > 3.0 * scale);
             CHECK(report.least_gap_in_clearances >= 1);
         });
+    }
+}
+
+TEST_CASE("Every update along a hard-only wall can still brake clear of it, for every shape and braking") {
+    const auto corners = regular_polygon(5, 0.299f, 0.2f);
+    for (const int shape : {0, 1, 2})
+        for (const float braking : {0.f, 1.5f}) {
+            CAPTURE(shape);
+            CAPTURE(braking);
+            at_turned_places({0, 1000}, [&](AvoidanceSettings settings, Vec2 origin, float angle,
+                                            float rate) {
+                settings.braking_deceleration = braking;
+                AvoidanceAgent agent = circle(1, origin, {}, 0.3f);
+                agent.angle = 1.3f * angle;
+                if (shape == 1)
+                    agent.half_extents = {0.25f, 0.15f};
+                if (shape == 2)
+                    agent.polygon = corners;
+                const auto beside =
+                    hard_only_wall(9, origin + rotated({1, 0}, angle), Vec2{0.25f, 40}, angle);
+                const auto behind =
+                    hard_only_wall(4, origin + rotated({-2, 0}, angle), Vec2{0.25f, 40}, angle);
+                const Vec2 preferred = rotated({1, -1}, angle);
+                std::size_t unsafe = 0, beyond_limits = 0, soft = 0;
+                const auto run =
+                    press({agent, beside, behind}, {preferred}, rate, settings,
+                          [&](int tick, const auto &before, const auto &after, const auto &results) {
+                              const auto &result = results[0];
+                              if (tick % 13 == 0)
+                                  unsafe += least_gap_while_braking(after, 1, 1 / rate, settings) <
+                                                    settings.clearance
+                                                ? 1u
+                                                : 0u;
+                              const bool limited =
+                                  length(result.velocity) <= settings.max_speed * 1.00001f &&
+                                  length(result.acceleration) <= settings.max_acceleration * 1.00001f &&
+                                  result.velocity == before[0].velocity + result.acceleration * (1 / rate);
+                              beyond_limits += limited ? 0u : 1u;
+                              soft += result.feasible && result.violation == 0 ? 0u : 1u;
+                          });
+                CHECK(unsafe == 0);
+                CHECK(beyond_limits == 0);
+                CHECK(soft == 0);
+                CHECK(run.least_gap >= settings.clearance);
+                CHECK(dot(run.bodies[0].position - origin, rotated({0, -1}, angle)) > 3);
+            });
+        }
+}
+
+TEST_CASE("Pressed against a round hard-only pillar off its center line, an agent goes around it") {
+    at_turned_places(
+        {0, 30, 1000}, [](const AvoidanceSettings &settings, Vec2 origin, float angle, float rate) {
+            AvoidanceAgent pillar = circle(9, origin + rotated({2, 0.4f}, angle), {}, 0.8f);
+            pillar.cooperative = false;
+            pillar.hard_only = true;
+            const auto run =
+                press({turned_box(1, origin, angle), pillar}, {rotated({2, 0}, angle)}, rate, settings);
+            CHECK(run.least_gap >= settings.clearance);
+            CHECK(dot(run.bodies[0].position - origin, rotated({1, 0}, angle)) > 5);
+        });
+}
+
+TEST_CASE(
+    "An agent that starts within the clearance of a hard-only wall slides along it and closes no further") {
+    at_turned_places(
+        {0, 30, 1000}, [](const AvoidanceSettings &settings, Vec2 origin, float angle, float rate) {
+            const std::vector<AvoidanceAgent> bodies{
+                turned_box(1, origin, angle),
+                hard_only_wall(9, origin + rotated({0.55f, 0}, angle), Vec2{0.25f, 40}, angle)};
+            const double start = least_gap(bodies, 1);
+            REQUIRE(start < settings.clearance);
+            std::size_t guarded = 0;
+            const auto run = press(bodies, {rotated({1, -1}, angle)}, rate, settings,
+                                   [&](int tick, const auto &, const auto &, const auto &results) {
+                                       guarded += tick == 0 && results[0].unguarded != 1 ? 1u : 0u;
+                                   });
+            CHECK(guarded == 0);
+            CHECK(run.least_gap > start - 0.000001);
+            CHECK(dot(run.bodies[0].position - origin, rotated({0, -1}, angle)) > 3.5f);
+        });
+}
+
+TEST_CASE("Along a hard-only wall that moves the other way an agent keeps its own speed") {
+    at_turned_places({0, 30}, [](const AvoidanceSettings &settings, Vec2 origin, float angle, float rate) {
+        auto belt = hard_only_wall(9, origin + rotated({0.86f, 0}, angle), Vec2{0.25f, 40}, angle);
+        belt.velocity = rotated({0, 1}, angle);
+        const auto run =
+            press({turned_box(1, origin, angle), belt}, {rotated({1, -1}, angle)}, rate, settings);
+        CHECK(run.least_gap >= settings.clearance);
+        CHECK(dot(run.bodies[0].position - origin, rotated({0, -1}, angle)) > 3.5f);
+    });
+}
+
+TEST_CASE("A row of five that presses along a hard-only wall slides on as a whole") {
+    at_turned_places({0, 1000}, [](const AvoidanceSettings &settings, Vec2 origin, float angle, float rate) {
+        std::vector<AvoidanceAgent> bodies;
+        for (int i = 0; i < 5; ++i)
+            bodies.push_back(
+                turned_box(std::uint64_t(i), origin + rotated({0, -0.8f * float(i)}, angle), angle));
+        bodies.push_back(hard_only_wall(9, origin + rotated({0.86f, 0}, angle), Vec2{0.25f, 40}, angle));
+        const auto start = bodies;
+        std::size_t unsafe = 0;
+        const auto run =
+            press(bodies, std::vector<Vec2>(5, rotated({1, -1}, angle)), rate, settings,
+                  [&](int tick, const auto &, const auto &after, const auto &) {
+                      if (tick % 13 == 0)
+                          unsafe += least_gap_while_braking(after, 5, 1 / rate, settings) < settings.clearance
+                                        ? 1u
+                                        : 0u;
+                  });
+        CHECK(unsafe == 0);
+        CHECK(run.least_gap >= settings.clearance);
+        for (std::size_t i = 0; i < 5; ++i)
+            CHECK(dot(run.bodies[i].position - start[i].position, rotated({0, -1}, angle)) > 3.5f);
+    });
+}
+
+TEST_CASE("Driven into a narrowing wedge an agent comes to rest and names both walls, also the one beside "
+          "its wish") {
+    at_turned_places({1, 30, 400}, [](const AvoidanceSettings &settings, Vec2 origin, float angle,
+                                      float rate) {
+        const Vec2 slanted{-0.8f, -0.6f}, wish{1, -1};
+        REQUIRE(dot(slanted, wish) < 0);
+        const std::vector<AvoidanceAgent> bodies{
+            turned_box(1, origin, 0.3f * angle),
+            hard_only_wall(9, origin + rotated({0.9f, 0}, angle), Vec2{0.25f, 40}, angle),
+            hard_only_wall(4, origin + rotated(slanted * 1.2f, angle), Vec2{0.25f, 40},
+                           angle + std::atan2(slanted.y, slanted.x))};
+        const Vec2 preferred = rotated(wish, angle);
+        std::size_t unnamed = 0, by_order = 0;
+        Vec2 rest;
+        const auto run =
+            press(bodies, {preferred}, rate, settings,
+                  [&](int tick, const auto &before, const auto &, const auto &results) {
+                      if (tick < int(3 * rate))
+                          rest = before[0].position;
+                      else
+                          unnamed += results[0].bound_by == std::vector<std::uint64_t>{4, 9} ? 0u : 1u;
+                      const auto swapped = avoid_collisions(
+                          before[0], preferred, std::vector{before[2], before[1]}, 1 / rate, settings);
+                      const bool same =
+                          swapped.velocity == results[0].velocity && swapped.bound_by == results[0].bound_by;
+                      by_order += same ? 0u : 1u;
+                  });
+        CHECK(unnamed == 0);
+        CHECK(by_order == 0);
+        CHECK(run.least_gap >= settings.clearance);
+        CHECK(length(run.bodies[0].position - rest) < 0.001f);
+    });
+}
+
+TEST_CASE("Sliding along a hard-only wall scales by a power of two bit for bit") {
+    for (const auto displacement : {StepDisplacement::end_velocity, StepDisplacement::world_step}) {
+        CAPTURE(int(displacement));
+        std::vector<std::vector<Vec2>> velocities;
+        for (const float scale : {1.f, 1 / 1024.f, 1024.f}) {
+            auto settings = guaranteed_settings(scale);
+            settings.displacement = displacement;
+            const Vec2 origin = Vec2{7.4f, 62} * scale;
+            velocities.emplace_back();
+            const auto run = press(
+                {circle(1, origin, {}, 0.3f * scale),
+                 hard_only_wall(9, origin + rotated({0.9f, 0}, 0.4f) * scale, Vec2{0.25f, 40} * scale, 0.4f)},
+                {rotated({1, -1}, 0.4f) * scale}, 60, settings,
+                [&](int, const auto &, const auto &after, const auto &) {
+                    velocities.back().push_back(after[0].velocity * (1 / scale));
+                });
+            CHECK(dot(run.bodies[0].position - origin, rotated({0, -1}, 0.4f)) > 3.5f * scale);
+        }
+        CHECK(velocities[1] == velocities[0]);
+        CHECK(velocities[2] == velocities[0]);
     }
 }
 
