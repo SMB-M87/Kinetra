@@ -123,6 +123,12 @@ std::optional<Key> key(SDL_Keycode code) {
         return Key::u;
     case SDLK_F9:
         return Key::f9;
+    case SDLK_z:
+        return Key::z;
+    case SDLK_y:
+        return Key::y;
+    case SDLK_DELETE:
+        return Key::del;
     case SDLK_h:
         return Key::h;
     case SDLK_RETURN:
