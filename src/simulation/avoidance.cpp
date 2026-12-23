@@ -766,13 +766,13 @@ AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
         double rounding{};
     };
     const auto settle = [&](std::span<const detail::HardConstraint> limits, std::vector<Plane> all,
-                            const Problem &problem) {
-        const Vec2 solution = solved(all, limits.size(), stop, problem);
+                            const Problem &goal) {
+        const Vec2 solution = solved(all, limits.size(), stop, goal);
         const AvoidanceResult aim = finished(agent, solution, soft.planes, dt, settings);
         if (within(limits, agent, aim, model))
             return Settled{aim, aim, true, std::move(all)};
         auto closer = all;
-        if (const auto sliding = tightened(agent, aim, stop, limits, closer, problem, dt, settings, model))
+        if (const auto sliding = tightened(agent, aim, stop, limits, closer, goal, dt, settings, model))
             return Settled{aim, sliding->result, false, std::move(closer), sliding->rounding};
         return Settled{aim, scaled_back(agent, solution, stop, limits, soft.planes, dt, settings, model),
                        false, std::move(all)};
