@@ -343,6 +343,39 @@ void append_corner_cuts(std::span<const Vec2> corners, CutAt cut_at, const Clear
     keep(last);
 }
 
+Vec2 nearest_on_leg(Vec2 point, Vec2 from, Vec2 to) {
+    const Vec2 leg = to - from;
+    return from + leg * std::min(dot(point - from, leg) / dot(leg, leg), 1.f);
+}
+
+template <typename Drops> Vec2 pursue(Vec2 position, std::vector<Vec2> &route, float lookahead, Drops drops) {
+    if (!std::isfinite(lookahead) || !(lookahead > 0))
+        throw std::invalid_argument("Pure pursuit requires a finite positive look-ahead");
+    require_finite(position);
+    if (route.empty())
+        return position;
+    std::size_t passed = 0;
+    while (passed + 1 < route.size()) {
+        const Vec2 waypoint = route[passed];
+        if (!(distance(position, waypoint) <= lookahead) ||
+            !(dot(position - waypoint, route[passed + 1] - waypoint) > 0) ||
+            !drops(route[passed], route[passed + 1]))
+            break;
+        ++passed;
+    }
+    route.erase(route.begin(), route.begin() + std::ptrdiff_t(passed));
+    float remaining = lookahead;
+    Vec2 from = position;
+    for (const Vec2 waypoint : route) {
+        const float leg = distance(from, waypoint);
+        if (leg >= remaining)
+            return from + (waypoint - from) * (remaining / leg);
+        remaining -= leg;
+        from = waypoint;
+    }
+    return route.back();
+}
+
 }
 
 void validate(const PathSmoothingSettings &settings) {
@@ -381,30 +414,20 @@ float turn_radius(float speed, float lateral_acceleration) {
 }
 
 Vec2 pursuit_target(Vec2 position, std::vector<Vec2> &route, float lookahead) {
-    if (!std::isfinite(lookahead) || !(lookahead > 0))
-        throw std::invalid_argument("Pure pursuit requires a finite positive look-ahead");
-    require_finite(position);
-    if (route.empty())
-        return position;
-    std::size_t passed = 0;
-    while (passed + 1 < route.size()) {
-        const Vec2 waypoint = route[passed];
-        if (!(distance(position, waypoint) <= lookahead) ||
-            !(dot(position - waypoint, route[passed + 1] - waypoint) > 0))
-            break;
-        ++passed;
-    }
-    route.erase(route.begin(), route.begin() + std::ptrdiff_t(passed));
-    float remaining = lookahead;
-    Vec2 from = position;
-    for (const Vec2 waypoint : route) {
-        const float leg = distance(from, waypoint);
-        if (leg >= remaining)
-            return from + (waypoint - from) * (remaining / leg);
-        remaining -= leg;
-        from = waypoint;
-    }
-    return route.back();
+    return pursue(position, route, lookahead, [](Vec2, Vec2) { return true; });
+}
+
+Vec2 pursuit_target(Vec2 position, std::vector<Vec2> &route, float lookahead, const ClearTest &clear) {
+    if (!clear)
+        throw std::invalid_argument("Pure pursuit requires a clear test");
+    return pursue(position, route, lookahead, [&](Vec2 &waypoint, Vec2 next) {
+        if (clear(position, next))
+            return true;
+        const Vec2 nearest = nearest_on_leg(position, waypoint, next);
+        if (finite(nearest) && clear(position, nearest))
+            waypoint = nearest;
+        return false;
+    });
 }
 
 std::vector<Vec2> shortcut(Vec2 start, std::span<const Vec2> route, const ClearTest &clear) {
