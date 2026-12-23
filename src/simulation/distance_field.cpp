@@ -64,6 +64,7 @@ void DistanceField::march(const WeightedGrid &grid, std::span<const Vec2> goals,
     time_.assign(cells, unreached);
     slowness_.resize(cells);
     marks_.assign(cells, 0);
+    down_.assign(cells, {});
     std::vector<bool> open(cells);
     for (int id = 0; id < int(cells); ++id) {
         slowness_[slot(id)] = 1 + double(grid.weight(id));
@@ -152,6 +153,9 @@ void DistanceField::march(const WeightedGrid &grid, std::span<const Vec2> goals,
             }
         }
     }
+    for (int id = 0; id < int(cells); ++id)
+        if (time_[slot(id)] != unreached)
+            down_[slot(id)] = descent(id);
 }
 
 bool DistanceField::marked(int cell, std::uint8_t mark) const {
@@ -222,7 +226,7 @@ Vec2 DistanceField::direction(Vec2 position) const {
         return {};
     if (const Vec2 *goal = goal_of(own))
         return normalized(*goal - position);
-    const Vec2 down = descent(own);
+    const Vec2 down = down_[slot(own)];
     const Vec2 blend = blended(own, position);
     return normalized(blend != Vec2{} && keep_out(own, blend) == blend ? blend : keep_out(own, down));
 }
@@ -250,7 +254,7 @@ Vec2 DistanceField::blended(int own, Vec2 position) const {
             const int id = own + (beside_x ? (right ? 1 : -1) : 0) + (beside_y ? (up ? width_ : -width_) : 0);
             const float weight = (i == 0 ? 1 - tx : tx) * (j == 0 ? 1 - ty : ty);
             const Vec2 *goal = goal_of(id);
-            const Vec2 d = goal ? normalized(*goal - position) * float(slowness_[slot(id)]) : descent(id);
+            const Vec2 d = goal ? normalized(*goal - position) * float(slowness_[slot(id)]) : down_[slot(id)];
             sum += d * weight;
         }
     return sum;
@@ -259,7 +263,7 @@ Vec2 DistanceField::blended(int own, Vec2 position) const {
 Vec2 DistanceField::stepped(int own, Vec2 position, float stride) const {
     if (const Vec2 *goal = goal_of(own))
         return position + normalized(*goal - position) * stride;
-    const Vec2 down = descent(own);
+    const Vec2 down = down_[slot(own)];
     const Vec2 blend = blended(own, position);
     if (dot(blend, down) > 0 && keep_out(own, blend) == blend) {
         const Vec2 next = position + normalized(blend) * stride;

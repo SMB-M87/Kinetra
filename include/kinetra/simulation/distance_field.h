@@ -45,5 +45,6 @@ class DistanceField {
     std::vector<double> time_;
     std::vector<double> slowness_;
     std::vector<std::uint8_t> marks_;
+    std::vector<Vec2> down_;
 };
 }
