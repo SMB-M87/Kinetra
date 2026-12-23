@@ -728,6 +728,41 @@ TEST_CASE("everything a client sent before it left arrives, also when that takes
     CHECK(watcher.messages().size() == count + 1);
 }
 
+#if defined(__linux__)
+TEST_CASE("a goodbye that was sent still counts when the broker can no longer write to that client") {
+    Rig rig;
+    auto &watcher = rig.listener("watcher");
+    auto &leaver = rig.guest(with_will("leaver"));
+    rig.subscribe(leaver, {{"noise", Qos::at_most_once}});
+    leaver.reads = false;
+    auto &speaker = rig.guest("speaker");
+    speaker.send(plain("noise", "."));
+    rig.settle(speaker);
+    watcher.packets.clear();
+
+    constexpr std::size_t count = 10'000;
+    Bytes bytes;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto packet = encode(plain("a", ""));
+        bytes.insert(bytes.end(), packet.begin(), packet.end());
+    }
+    const auto goodbye = encode(Disconnect{});
+    bytes.insert(bytes.end(), goodbye.begin(), goodbye.end());
+    leaver.write(bytes);
+    leaver.socket.close();
+    int polls = 0;
+    for (; rig.broker.connected() == 3; ++polls) {
+        speaker.send(plain("noise", "."));
+        rig.poll();
+    }
+    CHECK(polls > 2);
+    rig.settle(watcher);
+    const auto heard = watcher.messages();
+    CHECK(std::ranges::count(heard, std::string("a"), &Publish::topic) == count);
+    CHECK(std::ranges::count(heard, std::string("will/leaver"), &Publish::topic) == 0);
+}
+#endif
+
 TEST_CASE("damaged and random bytes drop at most their sender") {
     std::mt19937 random(222);
     Rig rig;

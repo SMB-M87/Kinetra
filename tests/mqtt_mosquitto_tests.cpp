@@ -331,7 +331,9 @@ TEST_CASE("Mosquitto answers our client's pings, and its goodbye leaves no will"
     }
     CHECK(mover.client.connections() == 1);
     CHECK(mover.client.connected());
-    CHECK(mover.client.disconnect());
+    mover.client.disconnect();
+    wait_for("the end of the client", poll, [&] { return mover.client.state() == ClientState::closed; });
+    CHECK(mover.client.left_cleanly());
     wait_for("a later message", poll, [&] {
         watcher.client.publish({"later", "", false});
         return watcher.has({"later", "", false});

@@ -113,6 +113,7 @@ struct Broker::State {
         std::optional<Time> stalled_since{};
         bool nothing_waits{};
         bool ended{};
+        bool write_broken{};
         bool finished_writing{};
     };
 
@@ -202,7 +203,8 @@ bool Broker::State::serve(Session &session) {
     const auto before = work;
     read(session);
     const bool all_taken = take_packets(session);
-    if (session.ended && all_taken && session.phase != Phase::closed)
+    const bool nothing_comes = session.ended || (session.write_broken && session.nothing_waits);
+    if (nothing_comes && all_taken && session.phase != Phase::closed)
         lose(session, "the connection was lost");
     deliver_wills();
     return work > before;
@@ -394,7 +396,7 @@ void Broker::State::check_time(Session &session) {
 }
 
 void Broker::State::write(Session &session) {
-    if (session.phase == Phase::closed || session.ended)
+    if (session.phase == Phase::closed || session.ended || session.write_broken)
         return;
     std::size_t sent = 0;
     while (sent < session.outgoing.size() && sent < max_write_bytes) {
@@ -403,8 +405,12 @@ void Broker::State::write(Session &session) {
             {reinterpret_cast<const char *>(rest.data()), std::min(rest.size(), max_write_bytes - sent)});
         if (part.outcome == tcp::Outcome::would_block)
             break;
-        if (part.outcome != tcp::Outcome::moved)
-            return lose(session, "the connection was lost");
+        if (part.outcome != tcp::Outcome::moved) {
+            session.write_broken = true;
+            session.stalled_since.reset();
+            session.outgoing.clear();
+            return;
+        }
         sent += part.bytes;
     }
     session.outgoing.erase(session.outgoing.begin(),
@@ -420,12 +426,12 @@ void Broker::State::write(Session &session) {
 }
 
 void Broker::State::queue(Session &session, std::span<const std::uint8_t> bytes) {
-    if (session.phase == Phase::closed || session.ended)
+    if (session.phase == Phase::closed || session.ended || session.write_broken)
         return;
     const auto fits = [&] { return bytes.size() <= options.max_backlog_bytes - session.outgoing.size(); };
     if (!fits())
         write(session);
-    if (session.phase == Phase::closed)
+    if (session.write_broken)
         return;
     if (!fits())
         return drop(session, "it reads too slowly and its backlog is full");
