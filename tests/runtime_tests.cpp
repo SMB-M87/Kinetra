@@ -2309,6 +2309,27 @@ TEST_CASE("the menu's cards and rows end a long name in dots inside the card") {
     }
 }
 
+TEST_CASE("the menu draws an application's panel over its cards and under its error") {
+    LaunchMenu menu({{"ONE", "", {}, 0}, {"TWO", "", {}, 0}});
+    Runtime runtime("Launcher panel", 1280, 720);
+    runtime.reader().read_back(true);
+    const auto green = [&] { return inked(runtime, {{}, runtime.camera.viewport}, {0, 1, 0}, 0); };
+    const auto everywhere = [](Runtime &shown) {
+        shown.renderer().box(shown.camera.position, shown.camera.viewport / shown.camera.pixels_per_unit, 0,
+                             {0, 1, 0});
+    };
+    menu.draw(runtime);
+    menu.draw(runtime);
+    CHECK(green() == 0);
+    menu.draw(runtime, {}, {}, everywhere);
+    menu.draw(runtime, {}, {}, everywhere);
+    CHECK(green() == runtime.reader().frame().width * runtime.reader().frame().height);
+    menu.draw(runtime, "It did not load", {}, everywhere);
+    menu.draw(runtime, "It did not load", {}, everywhere);
+    CHECK_MESSAGE(green() < runtime.reader().frame().width * runtime.reader().frame().height,
+                  "the panel covers the error");
+}
+
 TEST_CASE("the drawn top bar shows EXIT, and LAUNCHER on the configuration page") {
     LaunchMenu menu({{"SIZED", "TWO SIZES", {"SMALL", "LARGE"}, 0}});
     Runtime runtime("Launcher top bar", 640, 480);
