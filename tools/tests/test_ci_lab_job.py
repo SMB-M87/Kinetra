@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import re
+import signal
 import tempfile
 import unittest
 from pathlib import Path
 
 from test_ci_concurrency import CI, HAVE_YAML, Expression, render
-from test_workflow_hardening import run_step
+from test_workflow_hardening import outputs, run_step
 
 if HAVE_YAML:
     import yaml
@@ -20,14 +21,27 @@ STATUS = re.compile(r"\b(success|failure|cancelled|always)\(\)")
 TOOL = """#!/usr/bin/env bash
 call="$(basename "$0") $*"
 echo "$(basename "$PWD")\t$call" >> "$CALLS"
+if [ -n "$STOP" ] && [ "${call%% *}" = ctest ]; then
+  eval "$STOP"
+fi
 [ -n "$BREAKS" ] && [[ "$call" == "$BREAKS"* ]] && exit 8
 exit 0
 """
+STOPS = {
+    "the tests end by themselves after the stop": "kill -INT $STEP",
+    "the tests fail after the stop": "kill -INT $STEP; exit 8",
+    "the tests ignore the first signal": "kill -INT $STEP; kill -TERM $STEP",
+    "the tests get the signal too": "kill -INT $STEP; kill -INT $$",
+    "only the tests die of a signal": "kill -KILL $$",
+}
 
 
 class Run:
-    def __init__(self, job: dict, folder: Path, breaks: str, base: str | None, lab_pull: str, broken_step: str) -> None:
+    def __init__(
+        self, job: dict, folder: Path, breaks: str, base: str | None, lab_pull: str, broken_step: str, stop: str
+    ) -> None:
         self.folder = folder
+        self.stop = stop
         self.red = False
         self.said = ""
         self.summary_file = folder / "summary.md"
@@ -44,6 +58,7 @@ class Run:
             "PATH": f"{tools}:/usr/bin:/bin",
             "CALLS": str(self.calls_file),
             "BREAKS": breaks,
+            "STOP": stop,
             "GITHUB_STEP_SUMMARY": str(self.summary_file),
         }
         pull = {"number": 7, "base": {"ref": "main", "sha": base}} if base else None
@@ -63,17 +78,18 @@ class Run:
         placed = False
         for step in job["steps"]:
             key = step.get("id", "")
+            written = {}
             if not self.starts(step):
                 outcome = "skipped"
             elif key == broken_step and key:
                 outcome = "failure"
             elif placed and "run" in step:
-                outcome = self.execute(step)
+                outcome, written = self.execute(step)
             else:
                 outcome = "success"
             placed = placed or key == "place"
             if key:
-                self.values["steps"][key] = {"outcome": outcome, "outputs": given.get(key, {})}
+                self.values["steps"][key] = {"outcome": outcome, "outputs": given.get(key, written)}
             if outcome == "failure" and not step.get("continue-on-error"):
                 self.red = True
 
@@ -86,11 +102,16 @@ class Run:
         functions = {"success": not self.red, "failure": self.red, "cancelled": False, "always": True}
         return bool(Expression(condition, {**self.values, "functions": functions}).value())
 
-    def execute(self, step: dict) -> str:
+    def execute(self, step: dict) -> tuple[str, dict]:
         env = {name: render(str(value), self.values) for name, value in step.get("env", {}).items()}
-        result = run_step(step["run"], self.folder / step.get("working-directory", "."), {**self.env, **env})
+        output = self.folder / "output.txt"
+        output.write_text("", encoding="utf-8")
+        env["GITHUB_OUTPUT"] = str(output)
+        script = "export STEP=$$\n" + step["run"]
+        result = run_step(script, self.folder / step.get("working-directory", "."), {**self.env, **env})
         self.said += result.stdout
-        return "success" if result.returncode == 0 else "failure"
+        stopped = self.stop and "ctest" in step["run"]
+        return "success" if result.returncode == 0 and not stopped else "failure", outputs(output)
 
     @property
     def calls(self) -> list[list[str]]:
@@ -110,14 +131,21 @@ class Run:
 class LabJob(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+        cls.addClassCleanup(signal.signal, signal.SIGINT, previous)
         cls.job = yaml.safe_load(CI.read_text(encoding="utf-8"))["jobs"]["lab"]
 
     def run_job(
-        self, breaks: str = "", base: str | None = BASE_SHA, lab_pull: str = "", broken_step: str = ""
+        self,
+        breaks: str = "",
+        base: str | None = BASE_SHA,
+        lab_pull: str = "",
+        broken_step: str = "",
+        stop: str = "",
     ) -> Run:
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        return Run(self.job, Path(folder.name), breaks, base, lab_pull, broken_step)
+        return Run(self.job, Path(folder.name), breaks, base, lab_pull, broken_step, stop)
 
     def test_a_green_job_builds_lab_and_then_runs_its_quick_tests(self) -> None:
         run = self.run_job()
@@ -143,6 +171,85 @@ class LabJob(unittest.TestCase):
                     for text in (run.errors[0], run.summary):
                         self.assertIn("fails its quick tests", text)
                         self.assertNotIn("does not build", text)
+
+    def test_tests_stopped_by_the_time_limit_are_reported_as_unfinished(self) -> None:
+        for stop, script in STOPS.items():
+            for base in (BASE_SHA, None):
+                for lab_pull, lab in (("", "Lab main"), ("1367", "SMB-M87/Kinetra-Lab#1367")):
+                    with self.subTest(stop=stop, base=base, lab_pull=lab_pull):
+                        run = self.run_job(base=base, lab_pull=lab_pull, stop=script)
+                        self.assertTrue(run.red)
+                        self.assertEqual(len(run.errors), 1)
+                        for text in (run.errors[0], run.summary):
+                            self.assertIn("its quick tests did not finish", text)
+                            self.assertIn("time limit", text)
+                            self.assertIn("re-run this job", text)
+                            self.assertIn("query=branch%3Amain", text)
+                            self.assertIn(f"{lab} at {LAB_SHA[:7]}", text)
+                            self.assertIn(KINETRA_SHA[:7], text)
+                            self.assertEqual(BASE_SHA[:7] in text, base is not None)
+                            self.assertEqual("or that Lab pull request slows" in text, bool(lab_pull))
+                            for wrong in ("fails its quick tests", "does not build", "the Lab fix", "dev-quick"):
+                                self.assertNotIn(wrong, text)
+
+    def quick_tests_step(self, ctest_status: int) -> tuple[int, dict]:
+        step = next(step for step in self.job["steps"] if "ctest" in step.get("run", ""))
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            ctest = folder / "ctest"
+            ctest.write_text(f"#!/usr/bin/env bash\nexit {ctest_status}\n", encoding="utf-8")
+            ctest.chmod(0o755)
+            output = folder / "output.txt"
+            output.touch()
+            env = {"PATH": f"{folder}:/usr/bin:/bin", "GITHUB_OUTPUT": str(output)}
+            return run_step(step["run"], folder, env).returncode, outputs(output)
+
+    def test_the_quick_tests_step_ends_with_the_status_of_ctest(self) -> None:
+        for status in (0, 1, 8, 127, 128, 137):
+            with self.subTest(status=status):
+                self.assertEqual(self.quick_tests_step(status)[0], status)
+
+    def test_only_a_status_below_that_of_a_signal_counts_as_finished(self) -> None:
+        for status, finished in ((0, True), (1, True), (8, True), (127, True), (128, False), (130, False), (143, False)):
+            with self.subTest(status=status):
+                self.assertEqual(self.quick_tests_step(status)[1].get("finished") == "true", finished)
+
+    def test_any_error_ctest_returns_by_itself_is_reported_as_failing_tests(self) -> None:
+        for status in (1, 8, 127):
+            for base in (BASE_SHA, None):
+                for lab_pull in ("", "1367"):
+                    with self.subTest(status=status, base=base, lab_pull=lab_pull):
+                        run = self.run_job(base=base, lab_pull=lab_pull, stop=f"exit {status}")
+                        self.assertEqual(len(run.errors), 1)
+                        for text in (run.errors[0], run.summary):
+                            self.assertIn("fails its quick tests", text)
+                            self.assertNotIn("did not finish", text)
+                            self.assertNotIn("time limit", text)
+
+    def test_unfinished_tests_are_searched_for_a_failure_before_a_rerun_and_a_comparison(self) -> None:
+        run = self.run_job(stop=STOPS["the tests ignore the first signal"])
+        for text in (run.errors[0], run.summary):
+            places = [text.index(part) for part in ("first look in its log", "re-run this job", "compare the step's")]
+            self.assertEqual(places, sorted(places))
+
+    def test_unfinished_tests_are_searched_for_every_mark_ctest_gives_a_failure(self) -> None:
+        run = self.run_job(stop=STOPS["the tests ignore the first signal"])
+        for text in (run.errors[0], run.summary):
+            for mark in ("Failed", "Timeout", "Exception"):
+                with self.subTest(mark=mark):
+                    self.assertTrue("***" in text or mark in text, f"a test marked ***{mark} is overlooked")
+
+    def test_unfinished_tests_are_searched_for_one_that_hangs(self) -> None:
+        parts = ("started but have no result", "re-run this job", "stops again with the same test unfinished", "hangs")
+        for base in (BASE_SHA, None):
+            for lab_pull in ("", "1367"):
+                with self.subTest(base=base, lab_pull=lab_pull):
+                    run = self.run_job(base=base, lab_pull=lab_pull, stop=STOPS["the tests ignore the first signal"])
+                    for text in (run.errors[0], run.summary):
+                        for part in (*parts, "wiki/Work-workflow#the-lab-check"):
+                            self.assertIn(part, text)
+                        places = [text.index(part) for part in parts]
+                        self.assertEqual(places, sorted(places))
 
     def test_a_broken_build_runs_no_tests_and_is_reported_as_one(self) -> None:
         for breaks in ("cmake --preset", "cmake --build"):
