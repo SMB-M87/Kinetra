@@ -1,6 +1,7 @@
 #pragma once
 #include <cmath>
 #include <kinetra/simulation/physics.h>
+#include <limits>
 #include <span>
 #include <stdexcept>
 
@@ -18,6 +19,8 @@ struct GridCell {
 };
 inline GridCell grid_cell(Vec2 position, float cell_size, Vec2 origin = {});
 inline Vec2 grid_cell_center(GridCell cell, float cell_size, Vec2 origin = {});
+inline constexpr int max_grid_length_cells = 1 << 23;
+inline float grid_length(int cells, float cell_size);
 constexpr bool contains(const CollisionGrid &grid, GridCell cell) {
     return cell.row >= 0 && cell.column >= 0 && cell.row < grid.rows && cell.column < grid.columns;
 }
@@ -44,6 +47,18 @@ inline Vec2 grid_cell_center(GridCell cell, float cell_size, Vec2 origin) {
     detail::validate_raster(cell_size, origin);
     return {origin.x + (float(cell.column) + 0.5f) * cell_size,
             origin.y + (float(cell.row) + 0.5f) * cell_size};
+}
+inline float grid_length(int cells, float cell_size) {
+    detail::validate_raster(cell_size, {});
+    if (cells < 0 || cells > max_grid_length_cells)
+        throw std::invalid_argument("A grid length requires 0 to 2^23 cells");
+    const float product = float(cells) * cell_size;
+    const float length = product / cell_size < float(cells)
+                             ? std::nextafter(product, std::numeric_limits<float>::infinity())
+                             : product;
+    if (!std::isfinite(length))
+        throw std::invalid_argument("Grid length lies beyond the range of float");
+    return length;
 }
 void collide_grid(Body &body, const CollisionGrid &grid, const ContactSettings &settings = {});
 std::optional<float> segment_grid(Vec2 start, Vec2 end, const CollisionGrid &grid);
