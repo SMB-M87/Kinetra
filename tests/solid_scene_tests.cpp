@@ -763,6 +763,54 @@ TEST_CASE("a ray straight down meets a field on every corner, line and border of
         }
 }
 
+TEST_CASE("a ball meets a field's outer walls at every step of every side") {
+    const Field field = hills();
+    const auto low = field.bounds().min, high = field.bounds().max;
+    const Vec3 middle{(low.x + high.x) / 2, (low.y + high.y) / 2, 0};
+    constexpr float radius = 0.05f, away = 2;
+    std::mt19937 random{847};
+    const Pose turned{random_point(random, {-3, -3, -3}, {3, 3, 3}), random_rotation(random)};
+    for (const Pose &pose : {Pose{}, turned}) {
+        const SolidScene scene = scene_of({Solid{field, pose}});
+        const auto meet = [&](Vec3 from, Vec3 way) {
+            const auto world = [&](Vec3 local) { return pose.position + rotated(local, pose.rotation); };
+            return scene.sweep(world(from), world(from + way * 2), radius);
+        };
+        for (const Vec3 normal : {Vec3{-1, 0, 0}, Vec3{1, 0, 0}, Vec3{0, -1, 0}, Vec3{0, 1, 0}}) {
+            const bool on_x = normal.x != 0;
+            const Vec3 along = on_x ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
+            const float half = on_x ? (high.y - low.y) / 2 : (high.x - low.x) / 2;
+            const Vec3 wall = middle + normal * (on_x ? (high.x - low.x) / 2 : (high.y - low.y) / 2);
+            const std::size_t steps = (on_x ? field.grid().y : field.grid().x).size() - 1;
+            for (std::size_t step = 0; step < steps; ++step)
+                for (const float slant : {-1.f, 0.f, 1.f}) {
+                    CAPTURE(normal.x);
+                    CAPTURE(normal.y);
+                    CAPTURE(step);
+                    CAPTURE(slant);
+                    const float share = (static_cast<float>(step) + 0.5f) / static_cast<float>(steps);
+                    const Vec3 way = along * (slant * away) - normal * away;
+                    const Vec3 touching = wall + along * (half * (2 * share - 1)) + normal * radius;
+                    const auto hit = meet(touching - way, way);
+                    REQUIRE(hit);
+                    CHECK(hit->distance == doctest::Approx(length(way)).epsilon(1e-4));
+                    CHECK(dot(hit->surface.normal, rotated(normal, pose.rotation)) ==
+                          doctest::Approx(1).epsilon(1e-3));
+                }
+            for (const float end : {-1.f, 1.f}) {
+                CAPTURE(normal.x);
+                CAPTURE(normal.y);
+                CAPTURE(end);
+                const Vec3 past = wall + along * (end * (half + 0.6f * radius)) + normal * (0.8f * radius);
+                const auto hit = meet(past + normal * away, normal * -away);
+                REQUIRE(hit);
+                CHECK(hit->distance == doctest::Approx(away).epsilon(1e-4));
+                CHECK_FALSE(meet(past + along * (end * radius) + normal * away, normal * -away));
+            }
+        }
+    }
+}
+
 TEST_CASE("a scene that lost and gained solids answers as one built with only those left") {
     std::mt19937 random{21};
     SolidScene changed;
