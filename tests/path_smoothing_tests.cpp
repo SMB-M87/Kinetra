@@ -1,5 +1,8 @@
+#include <kinetra/simulation/collision_grid.h>
 #include <kinetra/simulation/navigation.h>
+#include <kinetra/simulation/occupancy_raster.h>
 #include <kinetra/simulation/path_smoothing.h>
+#include <kinetra/simulation/physics.h>
 #include <kinetra/simulation/random.h>
 #include <kinetra/simulation/route_follower.h>
 #include <kinetra/simulation/weighted_grid.h>
@@ -592,6 +595,138 @@ TEST_CASE("pure pursuit steers a look-ahead along the route and passes the waypo
     CHECK_THROWS_AS(pursuit_target({nan, 0}, route, 1), std::invalid_argument);
     CHECK_THROWS_AS(pursuit(-1), std::invalid_argument);
     CHECK_THROWS_AS(pursuit(std::numeric_limits<float>::infinity()), std::invalid_argument);
+}
+
+TEST_CASE("pure pursuit with a clear test keeps a waypoint until the way to the next one is clear") {
+    const auto wall = [](Vec2 a, Vec2 b) { return !crosses_box(a, b, {0, 1}, {2, 2}); };
+    const std::vector<Vec2> around{{-1, 0}, {1, 6}};
+    const Vec2 beside{0.5f, 0.5f};
+    std::vector<Vec2> route = around;
+    CHECK(pursuit_target(beside, route, 2).y > beside.y);
+    CHECK_MESSAGE(route.size() == 1, "Without a clear test the waypoint around the wall is lost");
+    route = around;
+    CHECK(pursuit_target(beside, route, 1, wall).x < beside.x);
+    CHECK(route == around);
+    CHECK(pursuit_target({-0.9f, 0.5f}, route, 2, wall).y > 0.5f);
+    CHECK(route == std::vector<Vec2>{{1, 6}});
+
+    route = {{0, 0}, {1, 0}, {2, 0}, {2, 5}};
+    const auto until_two = [](Vec2, Vec2 b) { return b.y == 0; };
+    CHECK(pursuit_target({2.5f, 0.5f}, route, 4, until_two).y > 0);
+    CHECK(route == std::vector<Vec2>{{2, 0}, {2, 5}});
+
+    int asked = 0;
+    const auto counted = [&](Vec2, Vec2) {
+        ++asked;
+        return true;
+    };
+    route = {{5, 0}, {5, 5}};
+    pursuit_target({0, 0}, route, 2, counted);
+    pursuit_target({4, 0}, route, 2, counted);
+    CHECK_MESSAGE(asked == 0, "Only a waypoint that is passed asks for a clear way");
+    pursuit_target({5, 1}, route, 2, counted);
+    CHECK(asked == 1);
+    pursuit_target({5, 4}, route, 2, counted);
+    CHECK_MESSAGE(asked == 1, "The last waypoint is never dropped");
+    route.clear();
+    CHECK(pursuit_target({3, 4}, route, 2, wall) == Vec2{3, 4});
+
+    route = around;
+    CHECK_THROWS_AS(pursuit_target(beside, route, 0, wall), std::invalid_argument);
+    CHECK_THROWS_AS(pursuit_target(beside, route, 1, ClearTest{}), std::invalid_argument);
+    CHECK_THROWS_AS(pursuit(0, wall), std::invalid_argument);
+    CHECK_THROWS_AS(pursuit(1, ClearTest{}), std::invalid_argument);
+}
+
+TEST_CASE("pure pursuit where every way is clear is pure pursuit without a clear test, bit for bit") {
+    std::mt19937 random(7);
+    int dropped = 0;
+    for (int trial = 0; trial < 500; ++trial) {
+        std::vector<Vec2> route;
+        for (int i = 0; i < 6; ++i) {
+            const float x = uniform_between(random, -2, 2);
+            const float y = uniform_between(random, -2, 2);
+            route.push_back({x, y});
+        }
+        const float x = uniform_between(random, -2, 2);
+        const float y = uniform_between(random, -2, 2);
+        std::vector<Vec2> plain = route, tested = route;
+        const Vec2 expected = pursuit_target({x, y}, plain, 1.5f);
+        CHECK(same_bits(pursuit_target({x, y}, tested, 1.5f, [](Vec2, Vec2) { return true; }), expected));
+        CHECK(tested == plain);
+        dropped += int(route.size() - plain.size());
+    }
+    CHECK(dropped > 100);
+}
+
+TEST_CASE("a body beside a leg that grazes a wall goes on along the leg") {
+    WeightedGrid grid({1400, 1400}, {100, 100});
+    grid.block(2 * grid.width() + 12);
+    const auto clear = [&](Vec2 a, Vec2 b) { return grid.clear(a, b, {20, 20}); };
+    const Vec2 waypoint{1250, 950}, next{1350, 50};
+    std::vector<Vec2> route{waypoint, next};
+    Vec2 position{1255.5f, 900.3f};
+    REQUIRE(clear(waypoint, next));
+    REQUIRE_FALSE(clear(position, next));
+    pursuit_target(position, route, 100, clear);
+    REQUIRE(route.size() == 2);
+    CHECK(distance(route.front(), position) < 0.1f);
+    CHECK(distance_to_segment(route.front(), waypoint, next) < 1e-3f);
+    for (int tick = 0; tick < 230; ++tick)
+        position = position + limited(pursuit_target(position, route, 100, clear) - position, 4);
+    CHECK(route == std::vector<Vec2>{next});
+    CHECK(distance(position, next) < 4);
+}
+
+TEST_CASE("a body that pursues a smoothed route with a clear test never stays behind a wall") {
+    constexpr int size = 14;
+    constexpr float cell = 100, radius = 20, lookahead = 100;
+    std::mt19937 random(11);
+    int trips = 0, lost = 0;
+    for (int world = 0; world < 4000; ++world) {
+        OccupancyRaster walls(size, size, cell);
+        for (int row = 0; row < size; ++row)
+            for (int column = 0; column < size; ++column)
+                walls.set_cell(row, column, uniform_index(random, 100) < 30 ? 1 : 0);
+        const auto &grid = walls.navigation();
+        const auto plan = [&](Vec2 from, Vec2 to) { return grid.path(from, to); };
+        const auto clear = [&](Vec2 a, Vec2 b) { return grid.clear(a, b, {radius, radius}); };
+        for (const PathSmoothing method : {PathSmoothing::shortcut, PathSmoothing::fillet}) {
+            PathSmoothingSettings settings = settings_for(method, {{0, 0}, {cell, cell}}, 0.5f * cell);
+            settings.fillet_radius = 0.5f * cell;
+            const int from = uniform_index(random, size * size);
+            const int to = uniform_index(random, size * size);
+            const float across = uniform_between(random, -0.3f, 0.3f) * cell;
+            const float along = uniform_between(random, -0.3f, 0.3f) * cell;
+            if (grid.blocked(from) || grid.blocked(to))
+                continue;
+            const Vec2 start = grid.center(from) + Vec2{across, along}, goal = grid.center(to);
+            const auto arrives = [&](auto policy) {
+                RouteFollower follower({std::numeric_limits<float>::infinity(), 10, ReplanGoal::kept,
+                                        FailedReplan::keeps_route});
+                Body body;
+                body.radius = radius;
+                body.position = start;
+                follower.follow(start, goal, smoothed(plan, clear, settings));
+                for (int tick = 0; follower.following() && tick < 2000; ++tick) {
+                    const Vec2 target = follower.advance(body.position, 1, policy);
+                    body.position = body.position + limited(target - body.position, 4);
+                    collide_grid(body, walls.view());
+                    follower.arrive(body.position);
+                }
+                return !follower.following();
+            };
+            if (grid.path(start, goal).empty())
+                continue;
+            ++trips;
+            CAPTURE(world);
+            CAPTURE(int(method));
+            CHECK(arrives(pursuit(lookahead, clear)));
+            lost += !arrives(pursuit(lookahead));
+        }
+    }
+    CHECK(trips > 3000);
+    CHECK_MESSAGE(lost > 0, "No trip needs the clear test: the worlds are too easy");
 }
 
 TEST_CASE("a follower with pursuit drives a filleted route around a wall to its goal") {
