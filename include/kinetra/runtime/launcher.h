@@ -119,7 +119,8 @@ class LaunchMenu {
     std::string_view description() const;
     MenuLayout layout(Vec2 viewport) const;
     void draw(Runtime &runtime, std::string_view error = {},
-              const std::function<void(Runtime &, ui::Rect)> &picture = {}) const;
+              const std::function<void(Runtime &, ui::Rect)> &picture = {},
+              const std::function<void(Runtime &)> &panel = {}) const;
 
   private:
     std::vector<LaunchChoice> choices_;

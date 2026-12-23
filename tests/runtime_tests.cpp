@@ -23,6 +23,7 @@
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/simulation/log.h>
 #include <kinetra/view/frame_rate.h>
+#include <kinetra/view/pixel_canvas.h>
 #include <kinetra/view/synthetic_input.h>
 
 #include <doctest/doctest.h>
@@ -2279,6 +2280,201 @@ TEST_CASE("the menu draws an application's name in its accent") {
     };
     CHECK_MESSAGE(inked(runtime, name(0), {1, 0, 1}) > 0, "the accented name is not in its accent");
     CHECK_MESSAGE(inked(runtime, name(1), {1, 0, 1}) == 0, "a name without an accent drew in one");
+}
+
+TEST_CASE("the menu's cards, rows and grown card end a long name in dots inside the card") {
+    const std::string name(30, 'M');
+    LaunchChoice longest{name, "", {name, name}, 0};
+    longest.accent = Color{1, 0, 1};
+    const Color heading = ui::default_theme().style(ui::TextRole::heading).color;
+    for (const auto &[width, height] : {std::array{1280, 720}, std::array{390, 844}}) {
+        CAPTURE(width);
+        Runtime runtime("Long names", width, height);
+        runtime.reader().read_back(true);
+        LaunchMenu menu({longest, longest});
+        for (const Color color : {Color{1, 0, 1}, heading}) {
+            menu.draw(runtime);
+            menu.draw(runtime);
+            for (const std::size_t slot : {std::size_t{0}, std::size_t{1}}) {
+                CAPTURE(slot);
+                const ui::Rect card = menu.layout(runtime.camera.viewport).card(slot);
+                const ui::Rect row = drawn_card(menu, runtime, slot).name;
+                CHECK(inked(runtime, {row.corner, row.corner + row.size}, color) > 0);
+                CHECK_MESSAGE(inked(runtime, {{row.right() + 1, row.top()}, {card.right() - 4, row.bottom()}},
+                                    color) == 0,
+                              "the name runs out of its card");
+            }
+            menu.show_configurations({0, 0});
+        }
+        LaunchMenu grown({longest, longest});
+        CHECK_FALSE(grown.update(SyntheticInput().tap(Key::right).next_frame(), runtime.camera.viewport));
+        grown.draw(runtime);
+        grown.draw(runtime);
+        const auto overlay = grown.overlay(runtime.camera.viewport);
+        REQUIRE(overlay);
+        const ui::Rect title = overlay->title;
+        CHECK(inked(runtime, {title.corner, title.corner + title.size}, {1, 0, 1}) > 0);
+        CHECK_MESSAGE(inked(runtime, {{title.right() + 1, title.top()}, {float(width), title.bottom()}},
+                            {1, 0, 1}) == 0,
+                      "the name runs out of the grown card");
+    }
+}
+
+TEST_CASE("the menu draws an application's panel over its cards and under its error") {
+    LaunchMenu menu({{"ONE", "", {}, 0}, {"TWO", "", {}, 0}});
+    Runtime runtime("Launcher panel", 1280, 720);
+    runtime.reader().read_back(true);
+    const auto green = [&] { return inked(runtime, {{}, runtime.camera.viewport}, {0, 1, 0}, 0); };
+    const auto everywhere = [](Runtime &shown) {
+        shown.renderer().box(shown.camera.position, shown.camera.viewport / shown.camera.pixels_per_unit, 0,
+                             {0, 1, 0});
+    };
+    menu.draw(runtime);
+    menu.draw(runtime);
+    CHECK(green() == 0);
+    menu.draw(runtime, {}, {}, everywhere);
+    menu.draw(runtime, {}, {}, everywhere);
+    CHECK(green() == runtime.reader().frame().width * runtime.reader().frame().height);
+    menu.draw(runtime, "It did not load", {}, everywhere);
+    menu.draw(runtime, "It did not load", {}, everywhere);
+    CHECK_MESSAGE(green() < runtime.reader().frame().width * runtime.reader().frame().height,
+                  "the panel covers the error");
+}
+
+TEST_CASE("a long name stays in its card and in the grown card when the text falls back to the bitmap font") {
+    const Color purple{1, 0, 1};
+    LaunchChoice longest{std::string(60, 'I'), "", {}, 0};
+    longest.accent = purple;
+    for (const auto &[width, height] : {std::array{1280, 720}, std::array{390, 844}}) {
+        CAPTURE(width);
+        Runtime runtime("Long names in the bitmap font", width, height);
+        runtime.reader().read_back(true);
+        runtime.renderer().force_text_fallback(true);
+        LaunchMenu menu({longest, longest});
+        menu.draw(runtime);
+        menu.draw(runtime);
+        const ui::Rect card = menu.layout(runtime.camera.viewport).card(0);
+        const ui::Rect name = drawn_card(menu, runtime, 0).name;
+        CHECK(inked(runtime, {name.corner, name.corner + name.size}, purple) > 0);
+        CHECK_MESSAGE(
+            inked(runtime, {{name.right() + 1, name.top()}, {card.right() - 4, name.bottom()}}, purple) == 0,
+            "the name runs out of its card");
+        CHECK_FALSE(menu.update(SyntheticInput().tap(Key::right).next_frame(), runtime.camera.viewport));
+        menu.draw(runtime);
+        menu.draw(runtime);
+        const auto overlay = menu.overlay(runtime.camera.viewport);
+        REQUIRE(overlay);
+        const ui::Rect title = overlay->title;
+        CHECK(inked(runtime, {title.corner, title.corner + title.size}, purple) > 0);
+        CHECK_MESSAGE(
+            inked(runtime, {{title.right() + 1, title.top()}, {float(width), title.bottom()}}, purple) == 0,
+            "the name runs out of the grown card");
+    }
+}
+
+TEST_CASE(
+    "a card's summary and the grown card's hint stay inside when the text falls back to the bitmap font") {
+    const ui::Theme theme = ui::default_theme();
+    const std::string narrow(200, 'I');
+    const ui::Rect card{{20, 20}, {220, 240}};
+    ui::CardOverlayLayout grown;
+    grown.panel = {{300, 20}, {220, 240}};
+    grown.start = {{310, 220}, {60, 28}};
+    grown.hint = {{380, 220}, {130, 28}};
+    Runtime runtime("Summary in the bitmap font", 640, 300);
+    runtime.reader().read_back(true);
+    const Input none = SyntheticInput().next_frame();
+    ui::FrameState state;
+    ui::Rect summary;
+    for (const bool fallback : {false, true}) {
+        CAPTURE(fallback);
+        runtime.renderer().force_text_fallback(fallback);
+        for (int frame_count = 0; frame_count < 2; ++frame_count) {
+            runtime.begin({0, 0, 0, 1});
+            ui::Frame frame(none, theme, 1, state, &runtime);
+            summary = ui::picture_card_layout(frame, card).summary;
+            ui::picture_card(frame, card, nullptr, "CARD", narrow, {0, 0, 0, 0}, false, "test.card");
+            ui::card_overlay(frame, grown, nullptr, "GROWN", "", {0, 0, 0, 0}, narrow, "test.grown");
+            runtime.end();
+        }
+        for (const ui::Rect part : {summary, grown.hint}) {
+            CAPTURE(part.left());
+            CHECK(inked(runtime, {part.corner, part.corner + part.size}, theme.colors.dim) > 0);
+            CHECK(inked(runtime, {{part.right() + 1, part.top()}, {part.right() + 40, part.bottom()}},
+                        theme.colors.dim) == 0);
+        }
+    }
+}
+
+TEST_CASE("a picture drawn on a pixel canvas shows upright and unmirrored on its card") {
+    PixelCanvas canvas(32, 18, {0, 0, 1});
+    canvas.rectangle({{0, 0}, {16, 9}}, {1, 0, 0});
+    canvas.rectangle({{16, 9}, {16, 9}}, {0, 1, 0});
+    const auto picture = std::make_shared<const RgbaImage>(canvas.width(), canvas.height(), canvas.pixels());
+    const LaunchMenu menu({{"DRAWN", "", {}, 0, picture}});
+    Runtime runtime("Drawn picture", 1280, 720);
+    runtime.reader().read_back(true);
+    menu.draw(runtime);
+    menu.draw(runtime);
+    const ui::Rect slot = drawn_card(menu, runtime, 0).picture;
+    const auto at = [&](float across, float down) {
+        return slot.corner + Vec2{slot.size.x * across, slot.size.y * down};
+    };
+    CHECK(presented(runtime, at(0.25f, 0.25f), {1, 0, 0}));
+    CHECK(presented(runtime, at(0.75f, 0.25f), {0, 0, 1}));
+    CHECK(presented(runtime, at(0.25f, 0.75f), {0, 0, 1}));
+    CHECK(presented(runtime, at(0.75f, 0.75f), {0, 1, 0}));
+}
+
+TEST_CASE("the menu's panel is drawn once a frame, over the grown card and the page arrows") {
+    std::vector<LaunchChoice> choices(6, LaunchChoice{"ONE", "", {}, 0});
+    LaunchMenu menu(choices);
+    Runtime runtime("Launcher panel on top", 1280, 720);
+    runtime.reader().read_back(true);
+    const Vec2 viewport = runtime.camera.viewport;
+    CHECK_FALSE(menu.update(SyntheticInput().tap(Key::right).next_frame(), viewport));
+    menu.advance(1, {});
+    const auto overlay = menu.overlay(viewport);
+    REQUIRE(overlay);
+    const auto layout = menu.layout(viewport);
+    REQUIRE(layout.pages == 2);
+    int calls = 0;
+    const auto panel = [&](Runtime &shown) {
+        ++calls;
+        CHECK(&shown == &runtime);
+        shown.renderer().box(shown.camera.position, shown.camera.viewport / shown.camera.pixels_per_unit, 0,
+                             {0, 1, 0});
+    };
+    menu.draw(runtime, {}, {}, panel);
+    CHECK(calls == 1);
+    menu.draw(runtime, {}, {}, panel);
+    CHECK(calls == 2);
+    for (const ui::Rect &under : {overlay->panel, layout.previous_page, layout.next_page}) {
+        const int all = inked(runtime, {under.corner, under.corner + under.size}, {0, 1, 0}, 256);
+        CHECK(all > 0);
+        CHECK(inked(runtime, {under.corner, under.corner + under.size}, {0, 1, 0}, 0) == all);
+    }
+}
+
+TEST_CASE("an error from the menu's panel reaches the caller, and the next frame is drawn whole") {
+    const LaunchMenu menu({{"ONE", "", {}, 0}, {"TWO", "", {}, 0}});
+    Runtime runtime("Launcher panel that throws", 640, 480);
+    runtime.reader().read_back(true);
+    const auto picture = [&] {
+        menu.draw(runtime);
+        menu.draw(runtime);
+        const auto &frame = runtime.reader().frame();
+        std::vector<std::array<std::uint8_t, 4>> pixels;
+        for (int y = 0; y < frame.height; ++y)
+            for (int x = 0; x < frame.width; ++x)
+                pixels.push_back(frame.pixel(x, y));
+        return pixels;
+    };
+    const auto before = picture();
+    CHECK_THROWS_AS(menu.draw(runtime, {}, {}, [](Runtime &) { throw std::runtime_error("no floor"); }),
+                    std::runtime_error);
+    CHECK(picture() == before);
+    CHECK(glGetError() == GL_NO_ERROR);
 }
 
 TEST_CASE("the drawn top bar shows EXIT, and LAUNCHER on the configuration page") {

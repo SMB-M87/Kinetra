@@ -356,20 +356,21 @@ class FieldSweep {
         top(corners[0], corners[1], corners[2]);
         top(corners[0], corners[2], corners[3]);
     }
+    template <class Visit>
+    void visit_steps(std::span<const float> lines, float first, float last, Visit visit) const {
+        const float margin = radius_ + 2 * tolerance_;
+        const float low = std::min(first, last) - margin, high = std::max(first, last) + margin;
+        const auto begin = std::upper_bound(lines.begin() + 1, lines.end() - 1, low) - lines.begin() - 1;
+        for (auto step = static_cast<std::size_t>(begin); step + 1 < lines.size() && lines[step] <= high;
+             ++step)
+            visit(step);
+    }
     void tops() {
         const std::span<const float> x{field_.grid().x}, y{field_.grid().y};
-        for (std::size_t row = 0; row + 1 < y.size(); ++row) {
-            const auto part = near({{x.front(), y[row], -unbounded}, {x.back(), y[row + 1], unbounded}});
-            if (!part)
-                continue;
-            const float first = part->at(part->start).x, last = part->at(part->end).x;
-            const float margin = radius_ + 2 * tolerance_;
-            const float low = std::min(first, last) - margin, high = std::max(first, last) + margin;
-            const auto begin = std::upper_bound(x.begin() + 1, x.end() - 1, low) - x.begin() - 1;
-            for (auto column = static_cast<std::size_t>(begin); column + 1 < x.size() && x[column] <= high;
-                 ++column)
-                cell(column, row);
-        }
+        for (std::size_t row = 0; row + 1 < y.size(); ++row)
+            if (const auto part = near({{x.front(), y[row], -unbounded}, {x.back(), y[row + 1], unbounded}}))
+                visit_steps(x, part->at(part->start).x, part->at(part->end).x,
+                            [&](std::size_t column) { cell(column, row); });
     }
     void wall(Vec3 start, Vec3 end, Vec3 normal) {
         const float bottom = field_.grid().bottom;
@@ -377,16 +378,35 @@ class FieldSweep {
         consider({{below_start, below_end, end}, normal});
         consider({{below_start, end, start}, normal});
     }
+    void walls_across_y(std::size_t row, float facing) {
+        const std::span<const float> x{field_.grid().x};
+        const float y = field_.grid().y[row];
+        const auto part = path_.direction.y * facing < 0
+                              ? near({{x.front(), y, -unbounded}, {x.back(), y, unbounded}})
+                              : std::nullopt;
+        if (part)
+            visit_steps(x, part->at(part->start).x, part->at(part->end).x, [&](std::size_t c) {
+                const Vec3 low = field_.corner(c, row), high = field_.corner(c + 1, row);
+                facing < 0 ? wall(low, high, {0, facing, 0}) : wall(high, low, {0, facing, 0});
+            });
+    }
+    void walls_across_x(std::size_t column, float facing) {
+        const std::span<const float> y{field_.grid().y};
+        const float x = field_.grid().x[column];
+        const auto part = path_.direction.x * facing < 0
+                              ? near({{x, y.front(), -unbounded}, {x, y.back(), unbounded}})
+                              : std::nullopt;
+        if (part)
+            visit_steps(y, part->at(part->start).y, part->at(part->end).y, [&](std::size_t r) {
+                const Vec3 low = field_.corner(column, r), high = field_.corner(column, r + 1);
+                facing < 0 ? wall(high, low, {facing, 0, 0}) : wall(low, high, {facing, 0, 0});
+            });
+    }
     void walls() {
-        const std::size_t columns = field_.grid().x.size() - 1, rows = field_.grid().y.size() - 1;
-        for (std::size_t c = 0; c < columns; ++c) {
-            wall(field_.corner(c, 0), field_.corner(c + 1, 0), {0, -1, 0});
-            wall(field_.corner(c + 1, rows), field_.corner(c, rows), {0, 1, 0});
-        }
-        for (std::size_t r = 0; r < rows; ++r) {
-            wall(field_.corner(0, r + 1), field_.corner(0, r), {-1, 0, 0});
-            wall(field_.corner(columns, r), field_.corner(columns, r + 1), {1, 0, 0});
-        }
+        walls_across_y(0, -1);
+        walls_across_y(field_.grid().y.size() - 1, 1);
+        walls_across_x(0, -1);
+        walls_across_x(field_.grid().x.size() - 1, 1);
         const Aabb flat = field_.bounds();
         const float z = field_.grid().bottom;
         const Vec3 a{flat.min.x, flat.min.y, z}, b{flat.min.x, flat.max.y, z}, c{flat.max.x, flat.max.y, z},

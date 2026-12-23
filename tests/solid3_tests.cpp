@@ -11,6 +11,7 @@
 #include <numbers>
 #include <random>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 using namespace kinetra;
@@ -488,6 +489,77 @@ TEST_CASE("a pose moves and turns a solid with its answers") {
                 CHECK(length(there.on_surface(to_world(pose, {x, y, z})) -
                              to_world(pose, here.on_surface({x, y, z}))) <= 0.05f);
         }
+    }
+}
+
+TEST_CASE("a solid's distance falls no faster than the point comes closer") {
+    std::vector<SolidShape> shapes;
+    shapes.emplace_back(box_block({0.7f, 0.4f, 0.3f}));
+    shapes.emplace_back(Block{wedge_corners});
+    shapes.emplace_back(Basin{pool});
+    shapes.emplace_back(hills());
+    shapes.emplace_back(Curve{{.radius = 1, .height = 1, .width = 1, .arc = pi / 2}});
+    shapes.emplace_back(Tube{{.radius = 0.02f, .length = 2}});
+    shapes.emplace_back(Tube{{.radius = 0.1f, .length = 1, .bend = 0.8f}});
+    std::mt19937 random{864};
+    for (std::size_t shape = 0; shape < shapes.size(); ++shape)
+        for (const float far : {0.f, 300.f}) {
+            CAPTURE(shape);
+            CAPTURE(far);
+            const Pose pose{{far, -far, far / 2}, rotation_about({1, 1, 0.3f}, 1.1f)};
+            const Solid solid{shapes[shape], pose};
+            const float rounding = 1e-6f * (far + 5);
+            for (int i = 0; i < 2000; ++i) {
+                const float x = uniform_between(random, -3.f, 3.f);
+                const float y = uniform_between(random, -3.f, 3.f);
+                const float z = uniform_between(random, -2.f, 2.f);
+                const Vec3 from = to_world(pose, {x, y, z});
+                const auto seen = nearest_surface(solid, from);
+                if (seen.distance <= 0)
+                    continue;
+                const float part = uniform_between(random, 0, 1.2f);
+                const float aside = i % 2 == 0 ? 0 : uniform_between(random, -0.5f, 0.5f);
+                const Vec3 to = from - seen.normal * (seen.distance * part) + Vec3{aside, -aside, aside};
+                REQUIRE(nearest_surface(solid, to).distance >= seen.distance - length(to - from) - rounding);
+            }
+        }
+}
+
+TEST_CASE("a solid's distance falls no faster than the point moves from a start inside it either") {
+    std::vector<std::pair<SolidShape, Vec3>> shapes;
+    shapes.emplace_back(box_block({0.7f, 0.4f, 0.3f}), Vec3{0, 0, 0});
+    shapes.emplace_back(box_block({60, 40, 0.5f}), Vec3{20, -10, 0});
+    shapes.emplace_back(Block{wedge_corners}, Vec3{1.4f, 0.5f, 0.1f});
+    shapes.emplace_back(Basin{pool}, Vec3{0, 0, -pool.radius});
+    shapes.emplace_back(Curve{{.radius = 1, .height = 1, .width = 1, .arc = pi / 2}}, Vec3{0.9f, 0, 0.3f});
+    shapes.emplace_back(Curve{{.radius = 20, .height = 8, .width = 9, .arc = arc_to_height(20, 8)}},
+                        Vec3{14, 2, 2});
+    shapes.emplace_back(Tube{{.radius = 0.3f, .length = 1, .bend = 0.8f}}, Vec3{0, 0, 0});
+    shapes.emplace_back(hills(), Vec3{1, 1, 0});
+    std::mt19937 random{869};
+    for (std::size_t shape = 0; shape < shapes.size(); ++shape) {
+        CAPTURE(shape);
+        const auto &[form, middle] = shapes[shape];
+        const Pose pose{{4, -3, 2}, rotation_about({1, 1, 0.3f}, 1.1f)};
+        const Solid solid{form, pose};
+        int inside = 0;
+        for (int i = 0; i < 6000; ++i) {
+            const auto around = [&](float room) {
+                const float x = uniform_between(random, -room, room);
+                const float y = uniform_between(random, -room, room);
+                const float z = uniform_between(random, -room, room);
+                return Vec3{x, y, z};
+            };
+            const Vec3 from = to_world(pose, middle + around(0.8f));
+            const auto seen = nearest_surface(solid, from);
+            if (seen.distance >= 0)
+                continue;
+            ++inside;
+            const Vec3 to = i % 2 == 0 ? from + around(i % 3 == 0 ? 0.6f : 0.02f)
+                                       : from - seen.normal * uniform_between(random, 0, 0.6f);
+            REQUIRE(nearest_surface(solid, to).distance >= seen.distance - length(to - from) - 5e-5f);
+        }
+        CHECK(inside > 150);
     }
 }
 

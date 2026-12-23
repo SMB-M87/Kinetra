@@ -25,6 +25,8 @@ PictureCardLayout picture_card_layout(const Frame &frame, Rect rect);
 std::vector<std::string> clipped_lines(const Theme &theme, TextRole role, std::string_view text, float width,
                                        std::size_t max_lines);
 
+std::string clipped_name(const Theme &theme, TextRole role, std::string_view name, float width);
+
 struct PictureCardEvent {
     bool lit{false};
     bool pressed{false};
