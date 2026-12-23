@@ -55,10 +55,18 @@ struct Shadows {
     int fixed_pixels{2048}, moving_pixels{1024};
 };
 
+struct Resolution {
+    static constexpr float smallest_scale{0.5f};
+
+    float scale{1};
+    int samples{4};
+};
+
 struct LitScene {
     Daylight light{};
     std::vector<LitPiece> fixed, moving;
     Shadows shadows{};
+    Resolution resolution{};
     std::shared_ptr<const RgbaImage> murals{};
     bool fine_grain{true};
 };
