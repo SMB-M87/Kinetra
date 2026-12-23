@@ -65,6 +65,8 @@ flowchart LR
 
 A ray, or a ball of radius 0, goes the same way, except against a `Block`: its sides are flat, so the scene computes directly where the ray enters.
 
+Ramps and floors are often built from solids that touch. A ray has no width, so exactly along the seam between two of them it only grazes both, and neither would stop it alone. The scene therefore also looks at the rays closely around it. If one of those has room, there is an opening and the ray goes on. If all are blocked, the ray is stopped where it goes into the seam, as if the solids were one. The hit then names the solid and the surface that the rays around it enter. A ray along a free side, or over the seams of a floor, goes on.
+
 A hit means that going on would press the ball in. A ball that comes to rest exactly against a wall at the end of its path therefore hits nothing, while `nearest` and `surfaces_within` do include a surface exactly at their reach.
 
 ## Starting in touch, sunk in or inside
@@ -95,7 +97,7 @@ Two solids can be equally far away. Which comes first must not depend on the ord
 
 A tree 150 meters away should not cost a wheel anything. So the scene cuts the ground into 64 strips along x and 64 along y, and remembers which boxes around solids reach into each strip. A question looks up the strips it touches, and only solids that share a strip with it in both directions are looked at. Strips are narrow where many solids stand, so far-away trees do not make them coarse in the middle of the park.
 
-This changes the time, never an answer: the strips leave out only solids that cannot matter, and the rest are asked in the scene's fixed order. What a question costs depends mostly on what stands near it. Height does not count, so solids stacked above each other are all candidates. With fewer than nine solids, the scene simply looks at each.
+This changes the time, never an answer: the strips leave out only solids that cannot matter, and the rest are asked in the scene's fixed order. What a question costs depends mostly on what stands near it. Height does not count, so solids stacked above each other are all candidates. A ray that comes down exactly on a seam costs a hundred times as much as another, or more, because of the rays around it. With fewer than nine solids, the scene simply looks at each.
 
 ## Invariants and contracts
 
@@ -106,6 +108,9 @@ This changes the time, never an answer: the strips leave out only solids that ca
 
 ## Known limits
 
-- Contact is found within four millionths of the largest coordinate, in the world or in the solid's own frame: 0.12 millimeters at 30 meters. A ray can meet a `Field` up to three times that far above it. Keep a scene near the origin.
+- Contact is found within a *tolerance*: four millionths of the largest coordinate, in the world or in the solid's own frame. That is 0.12 millimeters at 30 meters. A ray can meet a `Field` up to three times that far above it. Keep a scene near the origin.
 - A path that clips a corner by less than that rounding may, very rarely, get the normal of the side it leaves through.
-- A ball with a radius of about 0.03 millimeters or less, but not 0, can pass through the corner of a turned `Block` when it moves almost along an edge. So close to a corner, rounding tilts the direction to the surface, and the ball seems to be moving away. Use a radius of at least 0.1 millimeters, or a ray.
+- A hole between touching solids that is narrower than about two tolerances counts as closed for a ray: 0.24 millimeters at 30 meters.
+- A ray that starts exactly in a corner or a crease can be stopped at its start, at distance 0, although it leaves. In a corner of three faces this is rare: about 1 in 5,000 directions near the origin, and none from 0.01 millimeters off the corner. In the crease of a groove narrower than about 15 degrees it is common for a ray that runs along the crease and rises only a little. Start such a ray [about a millimeter off the surface](#a-wheel-a-ray-and-a-camera).
+- A ray aimed exactly at the point where three solids meet passes between them in 1 to 3 of 100 cases.
+- A ball with a radius of about 0.03 millimeters or less, but not 0, can pass through the corner of a turned `Block` when it moves almost along an edge, and far from the origin also through the seam between two solids. So close to a corner, rounding tilts the direction to the surface, and the ball seems to be moving away; at a seam, only a ray gets the extra look around it. Use a radius of at least 0.1 millimeters, or a ray.
