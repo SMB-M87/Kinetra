@@ -90,7 +90,7 @@ jobs:
         if: steps.decide.outputs.skip_build == 'true' || startsWith(github.event.pull_request.base.ref, 'integration/')
         run: |
           branch=$(python3 -B tools/wiki_publish.py branch)
-          git fetch -q --depth 1 origin "$branch:refs/remotes/origin/$branch"
+          git fetch -q --depth 1 origin "+$branch:refs/remotes/origin/$branch"
           python3 tools/check_docs.py
 
   linux:
@@ -168,7 +168,7 @@ jobs:
       - name: Documentation links
         run: |
           branch=$(python3 -B tools/wiki_publish.py branch)
-          git fetch -q --depth 1 origin "$branch:refs/remotes/origin/$branch"
+          git fetch -q --depth 1 origin "+$branch:refs/remotes/origin/$branch"
           python3 tools/check_docs.py
 
       - name: Tests take their input from a SyntheticInput
