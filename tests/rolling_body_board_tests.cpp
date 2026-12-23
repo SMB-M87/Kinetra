@@ -339,7 +339,7 @@ TEST_CASE("a board never passes a thin rail under it, however fast it falls and 
 
 TEST_CASE("a body set down a little into a wall or a rail is moved no further than it takes") {
     const RollingSettings settings;
-    const float core = settings.board_height + 0.4f * wheel_radius;
+    const float core = settings.board_height + 0.3f * wheel_radius;
     const std::vector<std::vector<Solid>> scenes{
         {floor_block(), Solid{box_block({0.02f, 10, wall_top / 2}), Pose{{0, 0, wall_top / 2}, {}}}},
         {floor_block(), Solid{box_block({0.02f, 0.3f, wall_top / 2}), Pose{{0, 0, wall_top / 2}, {}}}},
