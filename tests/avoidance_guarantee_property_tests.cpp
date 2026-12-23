@@ -86,7 +86,7 @@ RunReport run_crowd(std::uint32_t seed, std::size_t count, int steps, float dt, 
     return report;
 }
 
-void check_step_size(float dt, std::uint32_t seed,
+void check_step_size(float dt, std::uint32_t seed, double least_travel_share,
                      StepDisplacement displacement = StepDisplacement::end_velocity) {
     constexpr std::size_t agents = 20;
     constexpr int steps = 3125;
@@ -101,39 +101,39 @@ void check_step_size(float dt, std::uint32_t seed,
         CHECK(report.unguarded == 0);
         CHECK(report.unordered == 0);
         CHECK(report.least_gap_in_clearances >= 1);
-        CHECK(report.travel_share > 0.05);
+        CHECK(report.travel_share > least_travel_share / 2);
         travelled += report.travel_share * double(report.updates);
         updates += report.updates;
     }
     CHECK(updates == 250000);
-    CHECK(travelled / double(updates) > 0.1);
+    CHECK(travelled / double(updates) > least_travel_share);
 }
 }
 
 TEST_CASE("No pair comes within the clearance at a step of 1/20: 250,000 updates at four scales") {
-    check_step_size(1 / 20.f, 245);
+    check_step_size(1 / 20.f, 245, 0.11);
 }
 TEST_CASE("No pair comes within the clearance at a step of 1/60: 250,000 updates at four scales") {
-    check_step_size(1 / 60.f, 345);
+    check_step_size(1 / 60.f, 345, 0.3);
 }
 TEST_CASE("No pair comes within the clearance at a step of 1/240: 250,000 updates at four scales") {
-    check_step_size(1 / 240.f, 445);
+    check_step_size(1 / 240.f, 445, 0.5);
 }
 TEST_CASE("No pair comes within the clearance at a step of 1/1000: 250,000 updates at four scales") {
-    check_step_size(1 / 1000.f, 545);
+    check_step_size(1 / 1000.f, 545, 0.6);
 }
 
 TEST_CASE("Moved as World::step moves them, no pair comes within the clearance at a step of 1/20") {
-    check_step_size(1 / 20.f, 1645, StepDisplacement::world_step);
+    check_step_size(1 / 20.f, 1645, 0.11, StepDisplacement::world_step);
 }
 TEST_CASE("Moved as World::step moves them, no pair comes within the clearance at a step of 1/60") {
-    check_step_size(1 / 60.f, 745, StepDisplacement::world_step);
+    check_step_size(1 / 60.f, 745, 0.3, StepDisplacement::world_step);
 }
 TEST_CASE("Moved as World::step moves them, no pair comes within the clearance at a step of 1/240") {
-    check_step_size(1 / 240.f, 845, StepDisplacement::world_step);
+    check_step_size(1 / 240.f, 845, 0.5, StepDisplacement::world_step);
 }
 TEST_CASE("Moved as World::step moves them, no pair comes within the clearance at a step of 1/1000") {
-    check_step_size(1 / 1000.f, 945, StepDisplacement::world_step);
+    check_step_size(1 / 1000.f, 945, 0.6, StepDisplacement::world_step);
 }
 
 TEST_CASE("In a crowd of hard constraints alone, 99 of 100 updates come out the same without the unnamed") {
