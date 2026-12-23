@@ -6,6 +6,7 @@
 #include <kinetra/view/actions.h>
 
 #include <algorithm>
+#include <utility>
 
 namespace kinetra::ui {
 namespace {
@@ -32,6 +33,12 @@ Color name_color(const Theme &theme, Color accent) {
     return accent.a > 0 ? accent : theme.style(TextRole::heading).color;
 }
 
+Theme measuring_theme(Runtime &runtime, Theme theme) {
+    if (!runtime.renderer().text_available())
+        theme.font = FontStyle::pixel;
+    return theme;
+}
+
 void draw_lines(Frame &frame, Rect rect, TextRole role, const std::vector<std::string> &lines, Color color) {
     Runtime &runtime = *frame.runtime();
     const float height = text_height(frame.theme(), role) * frame.scale();
@@ -56,6 +63,24 @@ void draw_picture(Frame &frame, Rect slot, const std::shared_ptr<const RgbaImage
     const Vec2 corner = slot.corner + (slot.size - size) / 2;
     runtime.renderer().image(picture, runtime.camera.screen_to_world(corner),
                              size / runtime.camera.pixels_per_unit);
+}
+
+std::string ended_in_dots(const Theme &theme, TextRole role, std::string line, float width) {
+    constexpr std::string_view ellipsis = "...";
+    const auto trim = [&line] {
+        while (!line.empty() && line.back() == ' ')
+            line.pop_back();
+    };
+    trim();
+    while (!line.empty() && text_width(theme, role, line + std::string(ellipsis)) > width) {
+        while (!line.empty() && (static_cast<unsigned char>(line.back()) & 0xc0u) == 0x80u)
+            line.pop_back();
+        if (!line.empty())
+            line.pop_back();
+        trim();
+    }
+    line += ellipsis;
+    return line;
 }
 
 FrameStyle card_frame(const Theme &theme, bool lit, bool opaque) {
@@ -98,22 +123,13 @@ std::vector<std::string> clipped_lines(const Theme &theme, TextRole role, std::s
     lines.resize(max_lines);
     if (max_lines == 0)
         return lines;
-    std::string &last = lines.back();
-    constexpr std::string_view ellipsis = "...";
-    const auto trim = [&last] {
-        while (!last.empty() && last.back() == ' ')
-            last.pop_back();
-    };
-    trim();
-    while (!last.empty() && text_width(theme, role, last + std::string(ellipsis)) > width) {
-        while (!last.empty() && (static_cast<unsigned char>(last.back()) & 0xc0u) == 0x80u)
-            last.pop_back();
-        if (!last.empty())
-            last.pop_back();
-        trim();
-    }
-    last += ellipsis;
+    lines.back() = ended_in_dots(theme, role, std::move(lines.back()), width);
     return lines;
+}
+
+std::string clipped_name(const Theme &theme, TextRole role, std::string_view name, float width) {
+    std::string line(name);
+    return text_width(theme, role, name) <= width ? line : ended_in_dots(theme, role, std::move(line), width);
 }
 
 PictureCardEvent picture_card(Frame &frame, Rect rect, const std::shared_ptr<const RgbaImage> &picture,
@@ -129,17 +145,19 @@ PictureCardEvent picture_card(Frame &frame, Rect rect, const std::shared_ptr<con
     if (!runtime)
         return event;
     const Theme &theme = frame.theme();
+    const Theme measuring = measuring_theme(*runtime, theme);
     const PictureCardLayout layout = picture_card_layout(frame, rect);
     draw_frame(*runtime, rect, card_frame(theme, event.lit, false), frame.scale());
     draw_picture(frame, layout.picture, picture);
     if (layout.name.bottom() <= rect.bottom() + 0.5f)
-        draw_text(*runtime, theme, TextRole::heading, name,
+        draw_text(*runtime, theme, TextRole::heading,
+                  clipped_name(measuring, TextRole::heading, name, panel_width(frame, layout.name.size.x)),
                   line_origin(frame, layout.name, TextRole::heading), frame.scale(),
                   name_color(theme, accent));
     const Rect summary_rect{layout.summary.corner,
                             {layout.summary.size.x, std::max(0.f, rect.bottom() - layout.summary.top())}};
     draw_lines(frame, summary_rect, TextRole::small,
-               clipped_lines(theme, TextRole::small, summary, panel_width(frame, layout.summary.size.x),
+               clipped_lines(measuring, TextRole::small, summary, panel_width(frame, layout.summary.size.x),
                              summary_lines),
                theme.colors.dim);
     return event;
@@ -195,17 +213,20 @@ bool card_overlay(Frame &frame, const CardOverlayLayout &layout,
     frame.explain(layout.panel, card);
     if (Runtime *runtime = frame.runtime()) {
         const Theme &theme = frame.theme();
+        const Theme measuring = measuring_theme(*runtime, theme);
         draw_frame(*runtime, layout.panel, card_frame(theme, true, true), frame.scale());
         draw_picture(frame, layout.picture, picture);
-        draw_text(*runtime, theme, TextRole::title, name, line_origin(frame, layout.title, TextRole::title),
-                  frame.scale(), name_color(theme, accent));
+        draw_text(*runtime, theme, TextRole::title,
+                  clipped_name(measuring, TextRole::title, name, panel_width(frame, layout.title.size.x)),
+                  line_origin(frame, layout.title, TextRole::title), frame.scale(),
+                  name_color(theme, accent));
         const Rect text_rect{layout.text.corner,
                              {layout.text.size.x, std::max(0.f, layout.start.top() - layout.text.top())}};
         draw_lines(frame, text_rect, TextRole::body,
                    wrap_text(theme, TextRole::body, text, panel_width(frame, layout.text.size.x)),
                    theme.style(TextRole::body).color);
         const auto hint_lines =
-            clipped_lines(theme, TextRole::small, hint, panel_width(frame, layout.hint.size.x), 1);
+            clipped_lines(measuring, TextRole::small, hint, panel_width(frame, layout.hint.size.x), 1);
         if (!hint_lines.empty() && layout.hint.size.x > 0)
             draw_text(*runtime, theme, TextRole::small, hint_lines.front(),
                       line_origin(frame, layout.hint, TextRole::small), frame.scale(), theme.colors.dim);

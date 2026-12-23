@@ -4,11 +4,13 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <queue>
 #include <random>
 #include <span>
@@ -896,4 +898,457 @@ TEST_CASE("Every step of a walk leads down and every walk arrives, with weights 
             }
         }
     CHECK(walks > 10000);
+}
+
+namespace {
+class PlainDescent {
+  public:
+    PlainDescent(const WeightedGrid &grid, const DistanceField &field, std::span<const Vec2> goals, Vec2 half)
+        : grid_(grid), field_(field), half_(half), goals_(std::size_t(grid.width() * grid.height())) {
+        for (const Vec2 goal : goals) {
+            const int own = grid.cell(goal);
+            if (own < 0 || !open(own) || !grid.clear(goal, grid.center(own), half))
+                continue;
+            auto &kept = goals_[std::size_t(own)];
+            const auto away = [&](Vec2 p) {
+                const Vec2 offset = grid.center(own) - p;
+                return std::hypot(double(offset.x), double(offset.y));
+            };
+            if (!kept || away(goal) < away(*kept))
+                kept = goal;
+        }
+    }
+
+    Vec2 direction(Vec2 position) const {
+        const int own = grid_.cell(position);
+        if (!field_.reachable(own))
+            return {};
+        if (const auto goal = goals_[std::size_t(own)])
+            return normalized(*goal - position);
+        const Vec2 blend = blended(own, position);
+        const bool fits = blend != Vec2{} && kept_in(own, blend) == blend;
+        return normalized(fits ? blend : kept_in(own, slope(own)));
+    }
+
+    std::vector<Vec2> walk(Vec2 position, float length, float step) const {
+        std::vector<Vec2> route;
+        const double steps = std::ceil(length / step);
+        for (double taken = 0; taken < steps && field_.reachable(grid_.cell(position)); ++taken) {
+            const float stride = std::min(step, float(double(length) - taken * double(step)));
+            const Vec2 next = stepped(position, stride);
+            if (next == position)
+                break;
+            route.push_back(next);
+            position = next;
+        }
+        return route;
+    }
+
+  private:
+    bool open(int id) const { return grid_.clear(grid_.center(id), grid_.center(id), half_); }
+
+    bool joined(int id, int dx, int dy) const {
+        const int x = id % grid_.width() + dx;
+        const int y = id / grid_.width() + dy;
+        if (x < 0 || y < 0 || x >= grid_.width() || y >= grid_.height())
+            return false;
+        const int other = y * grid_.width() + x;
+        const Vec2 low = grid_.center(std::min(id, other));
+        return open(id) && open(other) && grid_.clear(low, grid_.center(std::max(id, other)), half_);
+    }
+
+    bool past_x(int id, int dx, int dy) const { return joined(id, dx, 0) && joined(id + dx, 0, dy); }
+    bool past_y(int id, int dx, int dy) const {
+        return joined(id, 0, dy) && joined(id + dy * grid_.width(), dx, 0);
+    }
+    bool square(int id, int dx, int dy) const { return past_x(id, dx, dy) && past_y(id, dx, dy); }
+
+    static Vec2 longest(Vec2 d) { return std::abs(d.x) >= std::abs(d.y) ? Vec2{d.x, 0} : Vec2{0, d.y}; }
+
+    Vec2 slope(int id) const {
+        const double t = field_.time(id);
+        const auto along = [&](int dx, int dy, double size) {
+            double best = t;
+            double sign = 0;
+            for (const int side : {-1, 1})
+                if (joined(id, side * dx, side * dy) &&
+                    field_.time(id + side * (dx + dy * grid_.width())) < best) {
+                    best = field_.time(id + side * (dx + dy * grid_.width()));
+                    sign = side;
+                }
+            return float(sign * (t - best) / size);
+        };
+        const Vec2 d{along(1, 0, grid_.cell_size().x), along(0, 1, grid_.cell_size().y)};
+        if (d.x == 0 || d.y == 0)
+            return d;
+        const int dx = d.x > 0 ? 1 : -1;
+        const int dy = d.y > 0 ? 1 : -1;
+        return square(id, dx, dy) && field_.time(id + dx + dy * grid_.width()) < t ? d : longest(d);
+    }
+
+    Vec2 kept_in(int own, Vec2 d) const {
+        const int dx = d.x > 0 ? 1 : -1;
+        const int dy = d.y > 0 ? 1 : -1;
+        if (d.x != 0 && !joined(own, dx, 0))
+            d.x = 0;
+        if (d.y != 0 && !joined(own, 0, dy))
+            d.y = 0;
+        return d.x == 0 || d.y == 0 || square(own, dx, dy) ? d : longest(d);
+    }
+
+    Vec2 blended(int own, Vec2 position) const {
+        const float u = position.x / grid_.cell_size().x - 0.5f;
+        const float v = position.y / grid_.cell_size().y - 0.5f;
+        const float left = std::floor(u);
+        const float bottom = std::floor(v);
+        Vec2 sum{};
+        for (int j = 0; j < 2; ++j)
+            for (int i = 0; i < 2; ++i) {
+                const int dx = int(left) + i - own % grid_.width();
+                const int dy = int(bottom) + j - own / grid_.width();
+                const bool counts = dx == 0 && dy == 0   ? true
+                                    : dx == 0 || dy == 0 ? joined(own, dx, dy)
+                                                         : square(own, dx, dy);
+                if (!counts)
+                    continue;
+                const int id = own + dx + dy * grid_.width();
+                const float weight =
+                    (i == 0 ? 1 - (u - left) : u - left) * (j == 0 ? 1 - (v - bottom) : v - bottom);
+                const auto goal = goals_[std::size_t(id)];
+                sum +=
+                    (goal ? normalized(*goal - position) * float(1 + double(grid_.weight(id))) : slope(id)) *
+                    weight;
+            }
+        return sum;
+    }
+
+    bool in_sight(int own, Vec2 from, int dx, int dy, Vec2 to) const {
+        if (dx == 0 || dy == 0)
+            return (dx == 0 && dy == 0) || joined(own, dx, dy);
+        const bool by_x = past_x(own, dx, dy);
+        if (by_x == past_y(own, dx, dy))
+            return by_x;
+        const double corner_x = double(own % grid_.width() + std::max(dx, 0)) * double(grid_.cell_size().x);
+        const double corner_y = double(own / grid_.width() + std::max(dy, 0)) * double(grid_.cell_size().y);
+        const double across = std::abs(double(to.x) - double(from.x));
+        const double along = std::abs(double(to.y) - double(from.y));
+        const double lead =
+            std::abs(corner_y - double(from.y)) * across - std::abs(corner_x - double(from.x)) * along;
+        const double rounding =
+            double(std::numeric_limits<float>::epsilon()) * (corner_x + corner_y) * (across + along);
+        return by_x ? lead > rounding : -lead > rounding;
+    }
+
+    Vec2 stepped(Vec2 position, float stride) const {
+        const int own = grid_.cell(position);
+        std::optional<Vec2> nearest;
+        float shortest = stride;
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) {
+                const int x = own % grid_.width() + dx;
+                const int y = own / grid_.width() + dy;
+                if (x < 0 || y < 0 || x >= grid_.width() || y >= grid_.height())
+                    continue;
+                const auto goal = goals_[std::size_t(y * grid_.width() + x)];
+                if (goal && distance(position, *goal) <= shortest && in_sight(own, position, dx, dy, *goal)) {
+                    nearest = goal;
+                    shortest = distance(position, *goal);
+                }
+            }
+        if (nearest)
+            return *nearest;
+        if (const auto goal = goals_[std::size_t(own)])
+            return position + normalized(*goal - position) * stride;
+        const Vec2 down = slope(own);
+        const Vec2 blend = blended(own, position);
+        if (dot(blend, down) > 0 && kept_in(own, blend) == blend) {
+            const Vec2 next = position + normalized(blend) * stride;
+            const int entered = grid_.cell(next);
+            if (entered == own || field_.time(entered) < field_.time(own))
+                return next;
+        }
+        return position + normalized(down) * stride;
+    }
+
+    const WeightedGrid &grid_;
+    const DistanceField &field_;
+    Vec2 half_;
+    std::vector<std::optional<Vec2>> goals_;
+};
+}
+
+TEST_CASE(
+    "Walks and directions equal those that work out every slope and every goal on the spot, bit for bit") {
+    int steps = 0;
+    int arrived = 0;
+    int unreachable = 0;
+    for (unsigned seed = 1; seed <= 48; ++seed) {
+        const Vec2 size = std::array{Vec2{1, 1}, Vec2{0.1f, 0.1f}, Vec2{0.7f, 0.3f}}[seed % 3];
+        const Vec2 half = size * std::array{0.0f, 0.3f, 0.5f, 0.8f}[seed % 4];
+        const int width = seed % 13 == 0 ? 1 : seed % 7 == 0 ? 2 : 17;
+        const int height = seed % 11 == 0 ? 1 : 13;
+        const WeightedGrid grid =
+            random_grid(width, height, size, std::array{0.0, 0.1, 0.25}[seed / 3 % 3],
+                        std::array{0.0f, 2.0f, 5000.0f, 0.5f}[seed / 5 % 4], seed + 1800);
+        std::vector<Vec2> goals = free_goals(grid, 1 + int(seed % 5), seed + 1900);
+        const Vec2 far{std::nextafter(float(width) * size.x, 0.0f),
+                       std::nextafter(float(height) * size.y, 0.0f)};
+        if (seed % 2 == 0)
+            goals.insert(goals.end(), {{far.x, 0}, {0, far.y}, {far.x, far.y / 2}, far * 2.0f});
+        const DistanceField field(grid, std::span<const Vec2>(goals), half);
+        const PlainDescent plain(grid, field, goals, half);
+        std::vector<Vec2> starts = goals;
+        for (int id = 0; id < width * height; ++id)
+            for (const Vec2 offset : {Vec2{0, 0}, Vec2{-0.5f, 0.25f}, Vec2{0.4375f, -0.375f}})
+                starts.push_back(grid.center(id) + Vec2{offset.x * size.x, offset.y * size.y});
+        for (const Vec2 start : starts) {
+            INFO("seed " << seed << ", start " << start.x << ", " << start.y);
+            const float step = std::min(size.x, size.y) * (seed % 3 == 0 ? 0.2f : 0.5f);
+            const auto route = walked(field, start, 9.7f * step, step);
+            CHECK(same_bits(route, plain.walk(start, 9.7f * step, step)));
+            CHECK(same_bits({field.direction(start)}, {plain.direction(start)}));
+            steps += int(route.size());
+            if (!route.empty())
+                arrived += std::find(goals.begin(), goals.end(), route.back()) != goals.end();
+            unreachable += !field.reachable(grid.cell(start));
+        }
+    }
+    CHECK(steps > 50000);
+    CHECK(arrived > 3000);
+    CHECK(unreachable > 1000);
+}
+
+namespace {
+struct Symmetry {
+    bool turned{};
+    bool flipped_x{};
+    bool flipped_y{};
+    Vec2 size{};
+
+    Vec2 vector(Vec2 d) const {
+        if (flipped_x)
+            d.x = -d.x;
+        if (flipped_y)
+            d.y = -d.y;
+        return turned ? Vec2{d.y, d.x} : d;
+    }
+    Vec2 point(Vec2 p) const {
+        if (flipped_x)
+            p.x = size.x - p.x;
+        if (flipped_y)
+            p.y = size.y - p.y;
+        return turned ? Vec2{p.y, p.x} : p;
+    }
+    WeightedGrid grid(const WeightedGrid &from) const {
+        WeightedGrid to(turned ? Vec2{size.y, size.x} : size, {1, 1});
+        std::vector<float> weights(std::size_t(from.width() * from.height()));
+        for (int id = 0; id < from.width() * from.height(); ++id) {
+            const int image = to.cell(point(from.center(id)));
+            to.block(image, from.blocked(id));
+            weights[std::size_t(image)] = from.weight(id);
+        }
+        to.weights(weights);
+        return to;
+    }
+};
+}
+
+TEST_CASE("A mirrored or turned grid gives the mirrored or turned times, directions and walks") {
+    int walks = 0;
+    for (unsigned seed = 1; seed <= 12; ++seed) {
+        const WeightedGrid grid = random_grid(11, 8, {1, 1}, 0.2, 3, seed + 2100);
+        const Vec2 half = seed % 2 == 0 ? Vec2{0.25f, 0.25f} : Vec2{};
+        std::vector<Vec2> goals;
+        for (int id = int(seed); goals.size() < 2; id += 37)
+            if (!grid.blocked(id % 88))
+                goals.push_back(grid.center(id % 88) + Vec2{0.125f, -0.1875f});
+        const DistanceField field(grid, std::span<const Vec2>(goals), half);
+        for (int kind = 1; kind < 8; ++kind) {
+            const Symmetry symmetry{(kind & 4) != 0, (kind & 1) != 0, (kind & 2) != 0, {11, 8}};
+            const WeightedGrid image = symmetry.grid(grid);
+            std::vector<Vec2> image_goals;
+            for (const Vec2 goal : goals)
+                image_goals.push_back(symmetry.point(goal));
+            const DistanceField other(image, std::span<const Vec2>(image_goals), half);
+            for (int id = 0; id < 88; ++id) {
+                const Vec2 start = grid.center(id) + Vec2{0.3125f, 0.1875f};
+                const Vec2 image_start = symmetry.point(start);
+                INFO("seed " << seed << ", symmetry " << kind << ", start " << start.x << ", " << start.y);
+                CHECK(field.time(id) == other.time(image.cell(image_start)));
+                CHECK(distance(symmetry.vector(field.direction(start)), other.direction(image_start)) <
+                      1e-4f);
+                const auto route = walked(field, start, 3, 0.375f);
+                const auto image_route = walked(other, image_start, 3, 0.375f);
+                REQUIRE(route.size() == image_route.size());
+                float apart = 0;
+                for (std::size_t i = 0; i < route.size(); ++i)
+                    apart = std::max(apart, distance(symmetry.point(route[i]), image_route[i]));
+                CHECK(apart < 1e-3f);
+                walks += !route.empty();
+            }
+        }
+    }
+    CHECK(walks > 4000);
+}
+
+TEST_CASE("On a grid one cell wide every cell costs its height and a walk runs straight to the goal") {
+    const WeightedGrid grid({1, 8}, {1, 1});
+    const DistanceField field(grid, Vec2{0.5f, 0.5f});
+    for (int id = 0; id < 8; ++id)
+        CHECK(field.time(id) == id);
+    CHECK(field.direction({0.5f, 7.5f}) == Vec2{0, -1});
+    const auto route = walked(field, {0.5f, 7.5f}, 8, 0.5f);
+    REQUIRE(route.size() == 14);
+    for (std::size_t i = 0; i < route.size(); ++i)
+        CHECK(route[i] == Vec2{0.5f, 7.0f - 0.5f * float(i)});
+}
+
+TEST_CASE("A column gives the times, directions and walks of the row it is a quarter turn of") {
+    const auto turned = [](Vec2 v) { return Vec2{v.y, v.x}; };
+    int steps = 0;
+    int unreachable = 0;
+    for (unsigned seed = 1; seed <= 24; ++seed) {
+        const int cells = seed == 1 ? 1 : 30;
+        const Vec2 size = std::array{Vec2{1, 1}, Vec2{0.5f, 2}, Vec2{0.75f, 0.25f}}[seed % 3];
+        const Vec2 half = size * std::array{0.0f, 0.25f, 0.5f}[seed / 3 % 3];
+        const double blocked = seed % 2 == 0 ? 0.1 : 0.0;
+        const WeightedGrid row = random_grid(cells, 1, size, blocked, 3, seed + 2300);
+        const WeightedGrid column = random_grid(1, cells, turned(size), blocked, 3, seed + 2300);
+        const std::vector<Vec2> goals = free_goals(row, 1 + int(seed % 3), seed + 2400);
+        std::vector<Vec2> turned_goals;
+        for (const Vec2 goal : goals)
+            turned_goals.push_back(turned(goal));
+        const DistanceField along(row, std::span<const Vec2>(goals), half);
+        const DistanceField upward(column, std::span<const Vec2>(turned_goals), turned(half));
+        const float step = std::min(size.x, size.y) / 2;
+        for (int id = 0; id < cells; ++id) {
+            CHECK(along.time(id) == upward.time(id));
+            unreachable += !along.reachable(id);
+            for (const Vec2 offset : {Vec2{0, 0}, Vec2{-0.375f, 0.25f}, Vec2{0.4375f, -0.375f}}) {
+                const Vec2 start = row.center(id) + Vec2{offset.x * size.x, offset.y * size.y};
+                INFO("seed " << seed << ", start " << start.x << ", " << start.y);
+                CHECK(distance(turned(along.direction(start)), upward.direction(turned(start))) < 1e-4f);
+                const auto route = walked(along, start, 20 * step, step);
+                const auto turned_route = walked(upward, turned(start), 20 * step, step);
+                REQUIRE(route.size() == turned_route.size());
+                float apart = 0;
+                for (std::size_t i = 0; i < route.size(); ++i)
+                    apart = std::max(apart, distance(turned(route[i]), turned_route[i]));
+                CHECK(apart < 1e-3f);
+                steps += int(route.size());
+            }
+        }
+    }
+    CHECK(steps > 10000);
+    CHECK(unreachable > 50);
+}
+
+TEST_CASE("In a weighted column a cell's time is the sum of the crossings between it and the goal") {
+    WeightedGrid grid({0.5f, 12}, {0.5f, 2});
+    grid.weights(std::array{3.0f, 0.0f, 1.0f, 0.5f, 7.0f, 0.25f});
+    const DistanceField field(grid, grid.center(2));
+    const std::array expected{10.0, 2.0, 0.0, 3.0, 19.0, 21.5};
+    for (int id = 0; id < 6; ++id)
+        CHECK(field.time(id) == expected[std::size_t(id)]);
+}
+
+TEST_CASE("A blocked cell closes a column: beyond it nothing is reachable and a walk is empty") {
+    WeightedGrid grid({1, 7}, {1, 1});
+    grid.block(4);
+    const DistanceField field(grid, Vec2{0.5f, 1.5f});
+    for (int id = 0; id < 4; ++id)
+        CHECK(field.time(id) == std::abs(id - 1));
+    for (int id = 4; id < 7; ++id) {
+        CHECK_FALSE(field.reachable(id));
+        CHECK(field.direction(grid.center(id)) == Vec2{});
+        CHECK(walked(field, grid.center(id), 8, 0.5f).empty());
+    }
+    CHECK(field.direction({0.875f, 3.875f}) == Vec2{0, -1});
+    const auto route = walked(field, {0.875f, 3.875f}, 8, 0.5f);
+    REQUIRE_FALSE(route.empty());
+    CHECK(route.back() == Vec2{0.5f, 1.5f});
+}
+
+TEST_CASE("A column behaves as the same column between the walls of a wider grid, bit for bit") {
+    int steps = 0;
+    for (unsigned seed = 1; seed <= 16; ++seed) {
+        const Vec2 size = std::array{Vec2{1, 1}, Vec2{0.7f, 0.3f}, Vec2{0.25f, 2}}[seed % 3];
+        const int height = 20;
+        const WeightedGrid column = random_grid(1, height, size, seed % 2 == 0 ? 0.1 : 0.0, 5, seed + 2500);
+        WeightedGrid walled({3 * size.x, float(height) * size.y}, size);
+        std::vector<float> weights(std::size_t(3 * height));
+        for (int y = 0; y < height; ++y) {
+            weights[std::size_t(3 * y)] = column.weight(y);
+            walled.block(3 * y, column.blocked(y));
+            walled.block(3 * y + 1);
+        }
+        walled.weights(weights);
+        const std::vector<Vec2> goals = free_goals(column, 1 + int(seed % 3), seed + 2600);
+        const DistanceField narrow(column, std::span<const Vec2>(goals));
+        const DistanceField wide(walled, std::span<const Vec2>(goals));
+        const float step = std::min(size.x, size.y) / 2;
+        const float length = 2 * float(height) * size.y;
+        for (int y = 0; y < height; ++y) {
+            INFO("seed " << seed << ", row " << y);
+            CHECK(narrow.time(y) == wide.time(3 * y));
+            for (const Vec2 part : {Vec2{0.5f, 0.5f}, Vec2{0.0625f, 0.875f}, Vec2{0.9375f, 0.25f}}) {
+                const Vec2 start{part.x * size.x, (float(y) + part.y) * size.y};
+                CHECK(narrow.direction(start) == wide.direction(start));
+                const auto route = walked(narrow, start, length, step);
+                CHECK(same_bits(route, walked(wide, start, length, step)));
+                if (narrow.reachable(y) && distance(start, route.empty() ? start : route.back()) > 0)
+                    CHECK(std::ranges::find(goals, route.back()) != goals.end());
+                steps += int(route.size());
+            }
+        }
+    }
+    CHECK(steps > 5000);
+}
+
+TEST_CASE(
+    "A walk within a step of a goal in any cell beside it is that goal alone, also at the grid's edges") {
+    const WeightedGrid grid({4, 3}, {1, 1});
+    int pairs = 0;
+    for (int id = 0; id < 12; ++id)
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) {
+                const Vec2 border = grid.center(id) + Vec2{0.5f * float(dx), 0.5f * float(dy)};
+                const Vec2 apart{0.125f * float(dx), 0.125f * float(dy)};
+                const Vec2 goal = border - apart;
+                const Vec2 start = dx == 0 && dy == 0 ? goal + Vec2{0.25f, 0} : border + apart;
+                if (grid.cell(start) < 0)
+                    continue;
+                INFO("goal " << goal.x << ", " << goal.y << ", start " << start.x << ", " << start.y);
+                const DistanceField field(grid, goal);
+                CHECK(walked(field, start, 5, 0.5f) == std::vector<Vec2>{goal});
+                ++pairs;
+            }
+    CHECK(pairs == 70);
+}
+
+TEST_CASE("A field and its copies keep their answers when the grid changes and other fields are built") {
+    WeightedGrid grid = random_grid(12, 9, {1, 1}, 0.15, 4, 2200);
+    const std::vector<Vec2> goals = free_goals(grid, 3, 2201);
+    std::optional<DistanceField> field(std::in_place, grid, std::span<const Vec2>(goals));
+    const auto answers = [&](const DistanceField &from) {
+        std::vector<Vec2> all;
+        for (int id = 0; id < 108; ++id) {
+            const Vec2 start = Vec2{float(id % 12), float(id / 12)} + Vec2{0.3f, 0.6f};
+            all.push_back(from.direction(start));
+            const auto route = walked(from, start, 6, 0.4f);
+            all.insert(all.end(), route.begin(), route.end());
+        }
+        return all;
+    };
+    const auto before = answers(*field);
+    CHECK(before.size() > 500);
+    const DistanceField copy = *field;
+    for (int id = 0; id < 108; ++id)
+        grid.block(id, id % 3 == 0);
+    grid.weights(std::vector<float>(108, 7));
+    const DistanceField other(grid, Vec2{1.5f, 0.5f});
+    CHECK_FALSE(same_bits(answers(other), before));
+    CHECK(same_bits(answers(*field), before));
+    field.reset();
+    CHECK(same_bits(answers(copy), before));
 }
