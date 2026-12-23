@@ -1449,13 +1449,13 @@ struct EdgeStage : MapStage {
         float side, front;
     };
     static constexpr float height_of_board = 0.3f;
-    static constexpr int places = 600;
+    static constexpr int samples = 600;
     const Vec3 middle{0, -height_of_board, 0}, beside{0.6f, -height_of_board, 0},
         ahead{0, -2 * height_of_board, 0};
     const EyeView close = [] {
-        EyeView view = eye_at({0, -height_of_board - 0.02f, 2}, {0.25f, -height_of_board - 0.12f, 0});
-        view.field_of_view = 0.3f;
-        return view;
+        EyeView near = eye_at({0, -height_of_board - 0.02f, 2}, {0.25f, -height_of_board - 0.12f, 0});
+        near.field_of_view = 0.3f;
+        return near;
     }();
     std::vector<int> open_beside, open_ahead;
 
@@ -1466,8 +1466,8 @@ struct EdgeStage : MapStage {
     }
     std::vector<int> line(Vec3 end) const {
         std::vector<int> brightness;
-        for (int i = 0; i < places; ++i)
-            brightness.push_back(at(close, middle + (end - middle) * (static_cast<float>(i) / places)));
+        for (int i = 0; i < samples; ++i)
+            brightness.push_back(at(close, middle + (end - middle) * (static_cast<float>(i) / samples)));
         return brightness;
     }
     float edge(Vec3 end, const std::vector<int> &open) const {
@@ -1477,7 +1477,7 @@ struct EdgeStage : MapStage {
         int shadowed = 0;
         for (std::size_t i = 0; i < now.size(); ++i)
             shadowed += open[i] - now[i];
-        return length(end - middle) * static_cast<float>(shadowed) / static_cast<float>(full * places);
+        return length(end - middle) * static_cast<float>(shadowed) / static_cast<float>(full * samples);
     }
     Edges edges(const LitScene &scene) {
         picture(scene, close);
