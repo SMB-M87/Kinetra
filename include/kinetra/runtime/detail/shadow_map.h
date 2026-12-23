@@ -49,11 +49,11 @@ class CastersFromSun {
     float gap(const CastersFromSun &others) const;
     ShadowView view(int pixels) const;
     ShadowView steady_view(int pixels) const;
-    ShadowView part_view(int pixels) const;
+    ShadowView part_view(int pixels, int across) const;
 
   private:
     void cover(Vec3 low, Vec3 high);
-    ShadowView view(int texels, int pixels, float side) const;
+    ShadowView view(int pixels, float texel) const;
 
     Vec3 across_, above_, toward_sun_;
     Vec3 low_, high_;
@@ -85,13 +85,14 @@ class MovingCasters {
 
     static void join(Group &group, Group &other);
     void make_groups(int pixels);
-    void join_neighbours(float least_gap, int pixels);
+    void join_neighbours(float least_gap, int pixels, int across);
     void join_finest_pair();
+    bool finer_in_parts(int pixels) const;
 
     CastersFromSun none_, all_;
     const CasterGroups &before_;
     std::vector<Group> groups_;
-    bool uncounted_{}, divided_{};
+    bool uncounted_{}, too_many_{}, divided_{};
 };
 
 class ShadowMap {

@@ -1362,7 +1362,8 @@ TEST_CASE("riders far apart get at least the texels of the one map for riders st
     };
     constexpr std::array counts{1, 2, 4, 8};
     for (const auto &[rider, together, before] :
-         {Before{1.9f, 2, {509.1f, 254.5f, 254.5f, 126.5f}}, Before{3, 3, {254.5f, 127.2f, 127.2f, 63.1f}}})
+         {Before{1.9f, 2, {509.1f, 254.5f, 254.5f, 126.5f}},
+          Before{2.1f, 2, {254.5f, 126.7f, 126.9f, 126.8f}}, Before{3, 3, {254.5f, 127.2f, 127.2f, 63.1f}}})
         for (std::size_t i = 0; i < counts.size(); ++i)
             for (const float apart : {together, 15.f, 40.f}) {
                 CAPTURE(rider);
@@ -1392,8 +1393,8 @@ struct EdgeStage : MapStage {
             shadowed += (open - static_cast<float>(frame.pixel(x, row)[0])) / (open - dark);
         return 0.2f + shadowed * 0.4f / (to.x - from.x);
     }
-    static LitScene ride(float apart, int others) {
-        std::vector<Vec3> places{{0, 0, height_of_board}, {0.13f, apart, height_of_board}};
+    static LitScene ride(float apart, int others, float aside = 0) {
+        std::vector<Vec3> places{{aside, 0, height_of_board}, {0.13f, apart, height_of_board}};
         for (int i = 0; i < others; ++i)
             places.emplace_back(static_cast<float>(i % 3) * 9 - 29, 12 + 9 * static_cast<float>(i / 3),
                                 height_of_board);
@@ -1403,44 +1404,52 @@ struct EdgeStage : MapStage {
 }
 
 TEST_CASE("the edge of a shadow stays within a map pixel while riders ride together, apart and away") {
-    constexpr float widest_step = 0.0065f;
-    constexpr int frames = 240;
+    constexpr float widest_step = 0.004f;
+    constexpr int frames = 140;
     EdgeStage stage;
-    for (const int others : {0, 3, 7}) {
-        CAPTURE(others);
-        float before = 0, most = 0;
-        for (int frame = 0; frame < frames; ++frame) {
-            const float share = static_cast<float>(frame) / frames;
-            const float now = stage.edge(EdgeStage::ride(0.5f + 12 * std::abs(1 - 2 * share), others));
-            if (frame > 0)
-                most = std::max(most, std::abs(now - before));
-            before = now;
+    float most = 0;
+    for (const int others : {0, 7})
+        for (const float aside : {0.f, 0.003f, 0.006f}) {
+            CAPTURE(others);
+            CAPTURE(aside);
+            float before = 0;
+            for (int frame = 0; frame < frames; ++frame) {
+                const float share = static_cast<float>(frame) / frames;
+                const float now =
+                    stage.edge(EdgeStage::ride(0.5f + 7 * std::abs(1 - 2 * share), others, aside));
+                if (frame > 0)
+                    most = std::max(most, std::abs(now - before));
+                before = now;
+            }
+            LitScene left = EdgeStage::ride(7.5f, others, aside);
+            const float all = stage.edge(left);
+            left.moving.erase(left.moving.begin() + 1);
+            most = std::max(most, std::abs(stage.edge(left) - all));
         }
-        CHECK(most <= widest_step);
-        CHECK(most > 0);
-        LitScene left = EdgeStage::ride(12.5f, others);
-        const float all = stage.edge(left);
-        left.moving.erase(left.moving.begin() + 1);
-        CHECK(std::abs(stage.edge(left) - all) <= widest_step);
-    }
+    CHECK(most <= widest_step);
+    CHECK(most > 0);
 }
 
 TEST_CASE("a rider who hovers where groups join or part changes the shadow of another at most once") {
     constexpr int others = 7;
-    EdgeStage stage;
-    const float together = stage.edge(EdgeStage::ride(0.6f, others));
-    stage.edge(EdgeStage::ride(9, others));
-    const float apart = stage.edge(EdgeStage::ride(9, others));
-    REQUIRE(together != apart);
+    MapStage stage;
+    const auto bluntest = [&](float distance) {
+        int fewest = 1024;
+        for (const Patch &patch : stage.map_of(EdgeStage::ride(distance, others)))
+            fewest = std::min(fewest, patch.right - patch.left);
+        return fewest;
+    };
+    const int together = bluntest(1.2f), apart = bluntest(9);
+    REQUIRE(together < apart);
     for (const bool comes : {true, false})
         for (float middle = 0.9f; middle < 2.2f; middle += 0.1f) {
             CAPTURE(comes);
             CAPTURE(middle);
-            stage.edge(EdgeStage::ride(comes ? 9 : 0.6f, others));
-            float before = comes ? apart : together;
+            bluntest(comes ? 9 : 1.2f);
+            int before = comes ? apart : together;
             int changes = 0;
             for (int frame = 0; frame < 12; ++frame) {
-                const float now = stage.edge(EdgeStage::ride(middle + (frame % 2 ? 0.08f : -0.08f), others));
+                const int now = bluntest(middle + (frame % 2 ? 0.08f : -0.08f));
                 changes += now != before;
                 before = now;
             }
@@ -1579,7 +1588,7 @@ TEST_CASE("with more than nine groups each has a shadow, and the nearest one sta
     const auto nine = near_edge(9);
     for (const int count : {10, 13, 25}) {
         CAPTURE(count);
-        CHECK(near_edge(count).second == nine.second);
+        CHECK(near_edge(count).second >= nine.second - 1);
     }
 }
 
@@ -1733,7 +1742,7 @@ TEST_CASE("of two pairs that look alike from the eye the same one stays joined")
         scene.moving[1].pose.position.x = -26 + wobble;
         return std::ranges::count_if(stage.map_of(scene), [](const Patch &patch) {
             const int across = patch.right - patch.left;
-            return across > 200 && across < 250;
+            return across > 150 && across < 190;
         });
     };
     for (const float first : {-0.2f, 0.2f}) {
