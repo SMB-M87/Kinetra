@@ -1,5 +1,6 @@
 #include <glad/glad.h>
 #include <kinetra/runtime/detail/shader_program.h>
+#include <kinetra/runtime/detail/shadow_map.h>
 #include <kinetra/runtime/engine.h>
 #include <kinetra/runtime/lit_scene.h>
 #include <kinetra/simulation/log.h>
@@ -16,6 +17,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <random>
 #include <utility>
 #include <vector>
 
@@ -1810,9 +1812,9 @@ TEST_CASE("of two pairs that look alike from the eye the same one stays joined")
     LitScene scene = boards_at({{-20, 11, 1}, {-26, 11, 1}}, board, {0, 0, 1});
     for (const float x : {20.f, 26.f})
         scene.moving.push_back({shorter, {grey}, {{x, 11, 1}, {}}});
-    for (const float x : {-80.f, -40.f, 0.f, 40.f, 80.f})
-        scene.moving.push_back({board, {grey}, {{x, 60, 1}, {}}});
-    scene.moving.push_back({board, {grey}, {{0, -40, 1}, {}}});
+    for (const Vec3 place :
+         {Vec3{0, -5, 1}, {0, 30, 1}, {-30, -20, 1}, {30, -20, 1}, {0, -45, 1}, {-35, 40, 1}})
+        scene.moving.push_back({board, {grey}, {place, {}}});
     const auto sharp_and_shorter = [&](float wobble) {
         scene.moving[1].pose.position.x = -26 + wobble;
         return std::ranges::count_if(stage.map_of(scene), [](const Patch &patch) {
@@ -2157,4 +2159,251 @@ TEST_CASE(
         CHECK(dark > 50);
         CHECK(wrong == 0);
     }
+}
+
+namespace {
+class RandomField {
+  public:
+    RandomField(unsigned int seed, int count, float wide, float up) : random_(seed), places{{0, 0, up}} {
+        while (static_cast<int>(places.size()) < count)
+            places.emplace_back(between(-wide / 2, wide / 2), between(-wide / 2, wide / 2), up);
+    }
+
+    float between(float low, float high) {
+        return low + (high - low) * static_cast<float>(random_() >> 8) / static_cast<float>(1 << 24);
+    }
+    bool clear_around_first(Vec2 room) const {
+        return std::ranges::none_of(places.begin() + 1, places.end(), [&](Vec3 place) {
+            return std::abs(place.x) < room.x && std::abs(place.y) < room.y;
+        });
+    }
+
+  private:
+    std::mt19937 random_;
+
+  public:
+    std::vector<Vec3> places;
+};
+}
+
+TEST_CASE("in random fields of up to 1000 pieces the low board near the eye keeps its shadow, and never "
+          "loses its part") {
+    constexpr int seeds = 40;
+    constexpr float wide = 120, up = 0.15f;
+    constexpr Vec2 next_to_it{1.3f, 1.3f};
+    const Vec3 under{0, -up - 0.01f, 0};
+    const EyeView view = eye_at({0, -2, 0.5f}, under), from_afar = eye_at({0, -7, 4}, under);
+    Stage stage;
+    for (const int count : {10, 20, 40, 64, 90, 120, 200, 1000}) {
+        CAPTURE(count);
+        int fields = 0, sharp = 0;
+        for (unsigned int seed = 1; seed <= seeds; ++seed) {
+            CAPTURE(seed);
+            const RandomField field(seed, count, wide, up);
+            if (!field.clear_around_first(next_to_it))
+                continue;
+            ++fields;
+            const LitScene low = boards_at(field.places, low_board(), {0, 1, 1});
+            const int near = percent_of_full_shadow(stage, low, view, under),
+                      far = percent_of_full_shadow(stage, low, from_afar, under);
+            sharp += std::min(near, far) >= 90;
+            LitScene high = boards_at(field.places, block({-1, -1, 0}, {1, 1, 0.2f}), {0, 1, 1});
+            high.moving.resize(1);
+            for (std::size_t i = 1; i < field.places.size(); ++i)
+                high.moving.push_back(low.moving[i]);
+            high.moving.front().pose.position.z = 1;
+            CHECK(percent_of_full_shadow(stage, high, eye_at({0, -3, 0.5f}, {0, -1, 0}), {0, -1, 0}) >= 90);
+        }
+        if (count <= 120)
+            CHECK(sharp == fields);
+        else if (count <= 200)
+            CHECK(10 * sharp >= 9 * fields);
+    }
+}
+
+TEST_CASE("the shadow of a board at rest does not jump while up to 119 others ride through a park") {
+    constexpr float wide = 120, widest_step = 0.004f, per_frame = 0.1f;
+    constexpr Vec2 next_to_it{1.2f, 0.6f};
+    constexpr int frames = 240;
+    float most = 0;
+    for (const int count : {64, 120})
+        for (const unsigned int seed : {1u, 2u, 3u}) {
+            CAPTURE(count);
+            CAPTURE(seed);
+            EdgeStage stage;
+            RandomField field(seed, count, wide, EdgeStage::height_of_board);
+            std::vector<Vec3> ways{{}};
+            while (ways.size() < field.places.size()) {
+                const float way = field.between(-half_turn, half_turn);
+                ways.push_back({per_frame * std::cos(way), per_frame * std::sin(way), 0});
+            }
+            float before = 0;
+            for (int frame = 0; frame < frames; ++frame) {
+                CAPTURE(frame);
+                for (std::size_t i = 0; i < ways.size(); ++i)
+                    field.places[i] = field.places[i] + ways[i];
+                const float now = field.clear_around_first(next_to_it)
+                                      ? stage.edge(boards_at(field.places, low_board(), {0, 1, 1}))
+                                      : 0;
+                if (now > 0 && before > 0)
+                    most = std::max(most, std::abs(now - before));
+                before = now;
+            }
+        }
+    CHECK(most <= widest_step);
+    CHECK(most > 0);
+}
+
+TEST_CASE("the soft rim of a coarse shadow is not cut where a finer part lies beside it") {
+    constexpr float half_length = 0.8f, up = 1, apart = 2.6f, first = 0.04f, last = 0.3f, step = 0.01f;
+    Stage stage;
+    const auto slab = block({-half_length, -0.25f, 0}, {half_length, 0.25f, 0.02f});
+    float widest_step = 0;
+    int soft = 0;
+    for (const unsigned int seed : {61u, 79u, 81u, 348u}) {
+        CAPTURE(seed);
+        const RandomField field(seed, 40, 40, up);
+        const LitScene scene = boards_at(field.places, slab, {0, 0, 1}), open = without_shadows(scene);
+        LitScene sunless = scene;
+        sunless.light.sun_strength = 0;
+        for (const Vec3 place : field.places) {
+            if (std::ranges::count_if(field.places, [&](Vec3 other) {
+                    return std::abs(other.x - place.x) < apart && std::abs(other.y - place.y) < apart;
+                }) > 1)
+                continue;
+            for (const float side : {-1.f, 1.f}) {
+                CAPTURE(place.x);
+                CAPTURE(place.y);
+                const Vec3 end{place.x + side * half_length, place.y, 0};
+                EyeView view = eye_at({0, -3, 6}, end + Vec3{side * (first + last) / 2, 0, 0});
+                view.field_of_view = 0.6f / length(end - view.place);
+                const auto light = [&](const LitScene &shown) {
+                    stage.picture(shown, view);
+                    std::vector<float> along;
+                    for (float beyond = first; beyond < last; beyond += step)
+                        along.push_back(static_cast<float>(stage.at(view, end + Vec3{side * beyond, 0, 0})));
+                    return along;
+                };
+                const std::vector<float> bright = light(open), seen = light(scene), dark = light(sunless);
+                const auto lit = [&](std::size_t i) { return (seen[i] - dark[i]) / (bright[i] - dark[i]); };
+                soft += lit(1) < 0.9f;
+                for (std::size_t i = 1; i < seen.size(); ++i)
+                    widest_step = std::max(widest_step, std::abs(lit(i) - lit(i - 1)));
+            }
+        }
+    }
+    CHECK(soft > 10);
+    CHECK(widest_step < 0.2f);
+}
+
+TEST_CASE("the part of a piece near the eye never leaps in size while others ride past at a distance") {
+    constexpr int pixels = 1024, frames = 240;
+    constexpr float per_frame = 0.1f, radius = 0.415f, one_step = 2.1f;
+    constexpr Vec2 meets{2 * radius + 0.75f, (2 * radius + 0.75f) * 1.5f};
+    int steps = 0;
+    for (const auto &[count, seeds] : {std::pair{9, 10u}, {20, 10u}, {64, 20u}, {120, 100u}})
+        for (const Vec3 eye : {Vec3{0, -0.32f, 2}, {0, -3, 3}, {0, -0.32f, 8}})
+            for (unsigned int seed = 1; seed <= seeds; ++seed) {
+                CAPTURE(count);
+                CAPTURE(eye.z);
+                CAPTURE(seed);
+                RandomField field(seed, count, 120, 0.3f);
+                std::vector<Vec3> ways{{}};
+                while (ways.size() < field.places.size()) {
+                    const float way = field.between(-half_turn, half_turn);
+                    ways.push_back({per_frame * std::cos(way), per_frame * std::sin(way), 0});
+                }
+                detail::CasterGroups before;
+                float last = 0;
+                int leaps = 0;
+                for (int frame = 0; frame < frames; ++frame) {
+                    detail::MovingCasters moving({0, 1, 1}, before);
+                    for (std::size_t i = 0; i < ways.size(); ++i) {
+                        field.places[i] = field.places[i] + ways[i];
+                        moving.add(field.places[i], radius, length(field.places[i] - eye));
+                    }
+                    const detail::ShadowParts parts = moving.parts(pixels);
+                    before = moving.groups();
+                    const float x = dot(field.places[0], parts.across), y = dot(field.places[0], parts.above);
+                    float texel = 0;
+                    for (std::size_t i = 0; i < parts.count; ++i)
+                        if (const Vec4 square = parts.part[i].around;
+                            x >= square.x && y >= square.y && x <= square.z && y <= square.w)
+                            texel = parts.part[i].view.texel;
+                    if (last > 0 && field.clear_around_first(meets)) {
+                        steps += texel != last;
+                        leaps += std::max(texel, last) > one_step * std::min(texel, last);
+                    }
+                    last = texel;
+                }
+                CHECK(leaps == 0);
+            }
+    CHECK(steps > 0);
+}
+
+TEST_CASE("each piece lies whole in its part, and no part drawn above it cuts the soft rim of its shadow") {
+    constexpr int pixels = 1024, frames = 20;
+    constexpr float per_frame = 0.1f, rim_in_texels = 3.7f;
+    int fields_in_parts = 0;
+    for (const int count : {10, 20, 40, 64, 120, 200})
+        for (const float wide : {40.f, 120.f})
+            for (unsigned int seed = 1; seed <= 10; ++seed) {
+                CAPTURE(count);
+                CAPTURE(wide);
+                CAPTURE(seed);
+                RandomField field(seed, count, wide, 1);
+                const Vec3 toward_sun{field.between(-1, 1), field.between(-1, 1), 1}, eye{0, -2, 2};
+                std::vector<float> radii;
+                std::vector<Vec3> ways;
+                for (int i = 0; i < count; ++i) {
+                    const float way = field.between(-half_turn, half_turn);
+                    ways.push_back({per_frame * std::cos(way), per_frame * std::sin(way), 0});
+                    radii.push_back(field.between(0.45f, 1));
+                }
+                detail::CasterGroups before;
+                for (int frame = 0; frame < frames; ++frame) {
+                    detail::CastersFromSun all(toward_sun);
+                    detail::MovingCasters moving(toward_sun, before);
+                    std::size_t nearest = 0;
+                    const auto from_eye = [&](std::size_t i) {
+                        return length(field.places[i] - eye) - radii[i];
+                    };
+                    for (std::size_t i = 0; i < radii.size(); ++i) {
+                        field.places[i] = field.places[i] + ways[i];
+                        all.add(field.places[i], radii[i]);
+                        moving.add(field.places[i], radii[i], length(field.places[i] - eye));
+                        nearest = from_eye(i) < from_eye(nearest) ? i : nearest;
+                    }
+                    const detail::ShadowParts parts = moving.parts(pixels);
+                    before = moving.groups();
+                    if (parts.count == 1)
+                        continue;
+                    ++fields_in_parts;
+                    int outside = 0, cut = 0;
+                    for (std::size_t i = 0; i < radii.size(); ++i) {
+                        const Vec2 seen{dot(field.places[i], parts.across),
+                                        dot(field.places[i], parts.above)};
+                        const auto room_in = [&](Vec4 square) {
+                            return std::min({seen.x - square.x, seen.y - square.y, square.z - seen.x,
+                                             square.w - seen.y}) -
+                                   radii[i];
+                        };
+                        std::size_t part = parts.count;
+                        while (part > 0 && room_in(parts.part[part - 1].around) < 0)
+                            --part;
+                        if (part == 0) {
+                            ++outside;
+                            continue;
+                        }
+                        const float texel = parts.part[part - 1].view.texel;
+                        for (std::size_t above = part; above < parts.count; ++above)
+                            cut += room_in(parts.part[above].around) + 2 * radii[i] > -rim_in_texels * texel;
+                        if (i == nearest)
+                            CHECK(texel <= all.steady_view(pixels).texel);
+                    }
+                    CHECK(outside == 0);
+                    CHECK(cut == 0);
+                }
+            }
+    CHECK(fields_in_parts > 1000);
 }

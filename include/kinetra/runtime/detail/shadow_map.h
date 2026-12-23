@@ -46,7 +46,8 @@ class CastersFromSun {
     Vec3 above() const { return above_; }
     Square square() const { return {{low_.x, low_.y}, {high_.x, high_.y}}; }
     float side() const;
-    float gap(const CastersFromSun &others) const;
+    float gap(const Square &other) const;
+    float gap(const CastersFromSun &others) const { return gap(others.square()); }
     ShadowView view(int pixels) const;
     ShadowView steady_view(int pixels) const;
     ShadowView part_view(int pixels, int across) const;
@@ -79,19 +80,41 @@ class MovingCasters {
     struct Group {
         CastersFromSun casters;
         float nearest;
-        unsigned int before;
-        bool joined{};
+        unsigned int before{};
+        float room{};
+        std::vector<CastersFromSun::Square> pieces{};
+        bool last{}, joined{};
+    };
+    struct Joint {
+        Group group;
+        std::vector<std::size_t> members;
+        float reluctance;
     };
 
-    static void join(Group &group, Group &other);
+    static bool joined_before(const Group &a, const Group &b) { return (a.before & b.before) != 0; }
+    static float together(const Group &a, const Group &b);
+    static float rim(const Group &above, const Group &below);
+    static float reluctance(const CastersFromSun &casters, float nearest, bool last);
+    static float favor(const Group &a, const Group &b);
+    static bool hides(const Joint &above, const Group &below);
+    bool hides(const Group &above, const Joint &below) const;
+    void make_room(Group &group) const;
+    void make_room(int pixels, int across);
+    void join(Group &group, const Group &other) const;
+    void absorb(Joint &joint, float favor, float most) const;
+    Joint joint(std::size_t a, std::size_t b, float most) const;
+    void replace(const Joint &joint);
     void make_groups(int pixels);
-    void join_neighbours(float least_gap, int pixels, int across);
+    void join_neighbours();
+    void keep_near_eye_apart();
+    void join_farthest(std::size_t most);
     void join_finest_pair();
     bool fine_in_parts(int pixels) const;
 
     CastersFromSun none_, all_;
     const CasterGroups &before_;
     std::vector<Group> groups_;
+    int room_in_{}, divided_by_{1};
     bool uncounted_{}, too_many_{}, divided_{};
 };
 
