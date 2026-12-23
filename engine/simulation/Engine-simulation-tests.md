@@ -56,7 +56,7 @@ Four habits return in many suites, so they are not repeated below:
 
 - **Planning.** [kinetra_navigation](https://github.com/SMB-M87/Kinetra/blob/main/tests/navigation_tests.cpp) covers circles between obstacles, [kinetra_weighted_navigation](https://github.com/SMB-M87/Kinetra/blob/main/tests/weighted_navigation_tests.cpp) boxes on a grid with busy cells, and also `priority_steer`.
 - **Around boxes.** [kinetra_box_route](https://github.com/SMB-M87/Kinetra/blob/main/tests/box_route_tests.cpp) checks the detours past other boxes.
-- **With time.** [kinetra_reservations](https://github.com/SMB-M87/Kinetra/blob/main/tests/reservations_tests.cpp) plans whole fleets on random maps and then checks, by another method, that no two ever come too close.
+- **With time.** [kinetra_reservations](https://github.com/SMB-M87/Kinetra/blob/main/tests/reservations_tests.cpp) plans whole fleets on random maps and then checks, by another method, that no two ever come too close. [Its second file](https://github.com/SMB-M87/Kinetra/blob/main/tests/reservation_table_tests.cpp) compares each route with that of a plain, slow search, and a table that went through many changes with a new one.
 - **Toward one goal.** [kinetra_distance_field](https://github.com/SMB-M87/Kinetra/blob/main/tests/distance_field_tests.cpp) follows the flow from every cell and must arrive.
 - **Following.** [kinetra_route_follower](https://github.com/SMB-M87/Kinetra/blob/main/tests/route_follower_tests.cpp) covers starting, planning again and arriving, [kinetra_path_smoothing](https://github.com/SMB-M87/Kinetra/blob/main/tests/path_smoothing_tests.cpp) that a smoothed route never cuts through a wall.
 
