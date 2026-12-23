@@ -791,12 +791,18 @@ void SafeIntervalSearch::open_edges(std::size_t node) {
 
 void SafeIntervalSearch::offer(std::size_t index) {
     const Record &record = records_[index];
-    if (places_[record.node].first_edge == no_record) {
-        places_[record.node].first_arrival = record.arrival;
+    Place &place = places_[record.node];
+    const auto neighbors = roadmap_.neighbors(record.node);
+    if (place.first_edge == no_record) {
+        place.first_arrival = record.arrival;
         open_edges(record.node);
+    } else if (record.arrival < place.first_arrival) {
+        place.first_arrival = record.arrival;
+        for (Edge &known : std::span(edges_).subspan(place.first_edge, neighbors.size()))
+            known.departures = no_record;
     }
-    std::size_t edge = places_[record.node].first_edge;
-    for (const std::size_t next : roadmap_.neighbors(record.node)) {
+    std::size_t edge = place.first_edge;
+    for (const std::size_t next : neighbors) {
         const std::size_t offered = open_.size();
         moves_.push_back({index, edge++});
         if (places_[next].first == no_record)

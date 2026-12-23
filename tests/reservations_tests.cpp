@@ -1077,6 +1077,77 @@ TEST_CASE("no route when the start is not safe, the goal is sealed or the expans
     CHECK(plan_route(roadmap, table, request));
 }
 
+TEST_CASE("a goal so far away that its distance swallows the arrival times hides no reservation") {
+    const PlanningShape mover = disc(0.2f);
+    ReservationTable table(settings_with(0));
+    const std::array<TrajectorySegment, 2> between{TrajectorySegment{{3, 0}, {3, 0}, 0, 4},
+                                                   TrajectorySegment{{3, 0}, {3, 0}, 6, 40}};
+    table.reserve(0, mover, between);
+    for (const float distance : {10.0f, 1e13f, 1e16f, 1e17f, 1e18f, 1e30f}) {
+        CAPTURE(distance);
+        Roadmap roadmap;
+        for (const Vec2 place :
+             {Vec2{0, 0}, Vec2{0, 2}, Vec2{2, 0}, Vec2{4, 0}, Vec2{1, 0}, Vec2{distance, 0}})
+            roadmap.add_node(place);
+        for (const auto &[a, b] : {std::pair{0, 1}, {1, 2}, {2, 3}, {0, 4}, {4, 2}, {3, 5}})
+            roadmap.add_edge(std::size_t(a), std::size_t(b));
+        RouteRequest request;
+        request.goal = 5;
+        request.shape = mover;
+        const auto route = plan_route(roadmap, table, request);
+        REQUIRE(route);
+        for (const TrajectorySegment &segment : route->segments)
+            CHECK_FALSE(table.conflicts(mover, segment));
+        if (distance <= 1e17f)
+            CHECK(route->nodes == std::vector<std::size_t>{0, 4, 2, 3, 5});
+    }
+}
+
+TEST_CASE("random routes to a goal at any distance pass through no reservation") {
+    std::mt19937 random(53);
+    const Range coordinate{0, 6}, pause{0.5f, 4};
+    const PlanningShape mover = disc(0.2f);
+    int found = 0, through = 0;
+    for (int trial = 0; trial < 4000; ++trial) {
+        const float distance = std::pow(10.0f, float(1 + trial % 30));
+        Roadmap roadmap;
+        constexpr std::size_t near = 8;
+        for (std::size_t node = 0; node < near; ++node) {
+            const float x = coordinate(random);
+            roadmap.add_node({x, coordinate(random)});
+        }
+        roadmap.add_node({distance, 0});
+        for (std::size_t node = 0; node < near; ++node) {
+            roadmap.add_edge(node, (node + 1) % near);
+            const auto other = std::size_t(uniform_index(random, int(near)));
+            if (other != node)
+                roadmap.add_edge(node, other);
+        }
+        roadmap.add_edge(std::size_t(uniform_index(random, int(near))), near);
+        ReservationTable table(settings_with(0));
+        for (std::size_t owner = 0; owner < 10; ++owner) {
+            const float from_x = coordinate(random), from_y = coordinate(random);
+            const float to_x = coordinate(random), to_y = coordinate(random);
+            const double start = 3 * pause(random);
+            const std::array<TrajectorySegment, 1> claim{
+                TrajectorySegment{{from_x, from_y}, {to_x, to_y}, start, start + pause(random)}};
+            table.reserve(owner, mover, claim);
+        }
+        RouteRequest request;
+        request.goal = near;
+        request.shape = mover;
+        const auto route = plan_route(roadmap, table, request);
+        if (!route)
+            continue;
+        ++found;
+        through += std::ranges::any_of(route->segments, [&](const TrajectorySegment &segment) {
+            return table.conflicts(mover, segment);
+        });
+    }
+    CHECK(found > 2000);
+    CHECK(through == 0);
+}
+
 TEST_CASE("prioritized fleets keep every pair of planned trajectories apart by the clearance") {
     std::mt19937 random(3);
     const Range size{0.15f, 0.3f}, margin{0, 0.05f};
