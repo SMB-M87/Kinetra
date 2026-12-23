@@ -252,7 +252,7 @@ CornerCut fillet_cut(Vec2 before, Vec2 corner, Vec2 after, float limit_in, float
         return {{}, true};
     const Vec2 a = corner - u * reach;
     const Vec2 b = corner + w * reach;
-    const float turn = std::atan2(std::abs(sine), cosine);
+    const float turn = kinetra::atan2(std::abs(sine), cosine);
     const float sign = sine > 0 ? 1.f : -1.f;
     const Vec2 inside = perpendicular(u) * sign;
     const Vec2 center = a + inside * radius;
@@ -262,8 +262,8 @@ CornerCut fillet_cut(Vec2 before, Vec2 corner, Vec2 after, float limit_in, float
     cut.points.push_back(a);
     for (int i = 1; i < count; ++i) {
         const float angle = sign * turn * (float(i) / float(count));
-        const float c = std::cos(angle);
-        const float s = std::sin(angle);
+        const float c = kinetra::cos(angle);
+        const float s = kinetra::sin(angle);
         cut.points.push_back(center + Vec2{arm.x * c - arm.y * s, arm.x * s + arm.y * c});
     }
     cut.points.push_back(b);
