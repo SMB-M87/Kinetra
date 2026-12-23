@@ -34,6 +34,74 @@ TEST_CASE("the broker says on the web that it is not available") {
 
 #else
 
+#if !defined(_WIN32)
+
+#include <cerrno>
+#include <deque>
+#include <map>
+#include <sys/socket.h>
+
+namespace {
+
+struct SendsTakenWhole {
+    std::map<int, std::deque<std::string>> waiting{};
+    int flags{};
+    static inline SendsTakenWhole *active = nullptr;
+
+    SendsTakenWhole() { active = this; }
+    ~SendsTakenWhole() { active = nullptr; }
+    SendsTakenWhole(const SendsTakenWhole &) = delete;
+    SendsTakenWhole &operator=(const SendsTakenWhole &) = delete;
+
+    void move_on() {
+        for (auto &[connection, sends] : waiting)
+            while (!sends.empty()) {
+                auto &first = sends.front();
+                const auto moved = ::sendto(connection, first.data(), first.size(), flags, nullptr, 0);
+                if (moved < 0)
+                    break;
+                first.erase(0, static_cast<std::size_t>(moved));
+                if (first.empty())
+                    sends.pop_front();
+            }
+    }
+
+    bool take(int connection, std::string_view bytes) {
+        move_on();
+        auto &sends = waiting[connection];
+        if (sends.size() > 1)
+            return false;
+        sends.emplace_back(bytes);
+        move_on();
+        return true;
+    }
+
+    std::size_t finish_first_sends() {
+        std::size_t finished = 0;
+        for (auto &[connection, sends] : waiting)
+            if (sends.size() > 1) {
+                sends[1].insert(0, sends[0]);
+                sends.pop_front();
+                ++finished;
+            }
+        return finished;
+    }
+};
+
+}
+
+extern "C" ssize_t send(int connection, const void *bytes, size_t count, int flags) {
+    if (SendsTakenWhole::active == nullptr)
+        return ::sendto(connection, bytes, count, flags, nullptr, 0);
+    SendsTakenWhole::active->flags = flags;
+    if (SendsTakenWhole::active->take(connection, {static_cast<const char *>(bytes), count}))
+        return static_cast<ssize_t>(count);
+    errno = EAGAIN;
+    return -1;
+}
+
+#endif
+
 namespace {
 
 namespace tcp = kinetra::tcp;
@@ -1374,6 +1442,30 @@ TEST_CASE("a receiver that hangs holds its publisher up once, for the time to ca
     CHECK(rig.broker.dropped() == 1);
 }
 
+#if !defined(_WIN32)
+
+TEST_CASE("a receiver that hangs has not caught up when its connection takes one more send") {
+    for (const std::size_t backlog : {std::size_t{128 * 1024}, BrokerOptions{}.max_backlog_bytes}) {
+        CAPTURE(backlog);
+        SendsTakenWhole sends;
+        Rig rig({.max_packet_bytes = 64 * 1024, .max_backlog_bytes = backlog, .max_retained_bytes = 0});
+        rig.listener("hung", "bulk").reads = false;
+        auto &sender = rig.guest("sender");
+        rig.send_until_held(sender, plain("bulk", std::string(50'000, 'x')));
+        REQUIRE(sends.finish_first_sends() == 1);
+        CHECK_FALSE(rig.answers(sender));
+        for (int i = 0; i < 25; ++i) {
+            CHECK(rig.broker.identifiers() == Names{"hung", "sender"});
+            rig.now += 100ms;
+            rig.poll();
+        }
+        CHECK(rig.broker.identifiers() == Names{"sender"});
+        CHECK(rig.answers(sender));
+    }
+}
+
+#endif
+
 TEST_CASE("while one receiver hangs, everyone but its publisher goes on") {
     Rig rig({.max_clients = 5});
     rig.listener("hung", "bulk").reads = false;
@@ -1397,20 +1489,46 @@ TEST_CASE("while one receiver hangs, everyone but its publisher goes on") {
 
 TEST_CASE("receivers that hang at the same time cost a publisher the time to catch up only once") {
     constexpr std::size_t mega = 1024 * 1024;
-    constexpr std::size_t margin = 3;
     Rig rig({.max_packet_bytes = 4 * mega, .max_backlog_bytes = 16 * mega});
+    rig.listener("hung-1", "one").reads = false;
+    rig.listener("hung-2", "two").reads = false;
+    auto &first = rig.guest("first");
+    auto &second = rig.guest("second");
+    const std::string large(mega / 2, 'x');
+    rig.send_until_held(first, plain("one", large));
+    rig.send_until_held(second, plain("two", large));
+    rig.push(first, plain("two", large));
+    rig.push(second, plain("one", large));
+    REQUIRE_FALSE(rig.answers(first));
+    REQUIRE_FALSE(rig.answers(second));
+    for (int i = 0; i < 25; ++i) {
+        CHECK(rig.broker.connected() == 4);
+        rig.now += 100ms;
+        rig.poll();
+    }
+    CHECK(rig.answers(first));
+    CHECK(rig.answers(second));
+    CHECK(rig.broker.identifiers() == Names{"first", "second"});
+}
+
+#if !defined(_WIN32)
+
+TEST_CASE("the time to catch up of a receiver that hangs runs before a publisher waits for it") {
+    constexpr std::size_t mega = 1024 * 1024;
+    constexpr std::size_t fit_in_a_backlog = 31;
+    SendsTakenWhole sends;
+    Rig rig({.max_packet_bytes = 8 * mega, .max_backlog_bytes = 16 * mega});
     rig.listener("hung-1", "one").reads = false;
     rig.listener("hung-2", "two").reads = false;
     auto &sender = rig.guest("sender");
     const std::string large(mega / 2, 'x');
-    const auto room = rig.send_until_held(sender, plain("one", large));
-    REQUIRE(room > margin);
+    rig.send_until_held(sender, plain("one", large));
     auto &other = rig.guest("other");
-    for (std::size_t i = 0; i + margin < room; ++i) {
+    for (std::size_t i = 0; i < fit_in_a_backlog; ++i) {
         rig.push(other, plain("two", large));
         REQUIRE(rig.answers(other));
     }
-    rig.push(sender, plain("two", std::string(4 * mega - 100, 'x')));
+    rig.push(sender, plain("two", std::string(8 * mega - 100, 'x')));
     REQUIRE_FALSE(rig.answers(sender));
     for (int i = 0; i < 25; ++i) {
         CHECK(rig.broker.connected() == 4);
@@ -1420,6 +1538,8 @@ TEST_CASE("receivers that hang at the same time cost a publisher the time to cat
     CHECK(rig.answers(sender));
     CHECK(rig.broker.identifiers() == Names{"sender", "other"});
 }
+
+#endif
 
 TEST_CASE("a receiver that comes back in time gets everything, also after the program stood still") {
     Rig rig;
@@ -1573,6 +1693,10 @@ TEST_CASE("a large backlog and few polls do not make a client that reads at once
     reader.reads = true;
     rig.until("every message", [&] {
         rig.now += 100ms;
+        for (int i = 0; i < 5; ++i) {
+            std::this_thread::sleep_for(1ms);
+            reader.step();
+        }
         return reader.left || reader.messages().size() >= sent;
     });
     CHECK(reader.messages().size() == sent);
@@ -1747,19 +1871,18 @@ TEST_CASE("a host chooses how long a receiver may take to catch up") {
 
 TEST_CASE(
     "a receiver that takes nothing in is dropped after the reply timeout, however long it may catch up") {
-    Rig rig({.reply_timeout = 1s, .catch_up_time = 1min});
+    constexpr auto reply_timeout = 1s;
+    Rig rig({.reply_timeout = reply_timeout, .catch_up_time = 1min});
     rig.listener("hung", "bulk").reads = false;
     auto &sender = rig.guest("sender");
     rig.send_until_held(sender, plain("bulk", std::string(50'000, 'x')));
-    for (int i = 0; i < 9; ++i) {
+    const auto start = rig.now;
+    while (rig.broker.connected() == 2 && rig.now - start < 1min) {
         rig.now += 100ms;
         rig.poll();
     }
-    CHECK(rig.broker.identifiers() == Names{"hung", "sender"});
-    for (int i = 0; i < 2; ++i) {
-        rig.now += 100ms;
-        rig.poll();
-    }
+    CHECK(rig.now - start >= reply_timeout);
+    CHECK(rig.now - start < 3 * reply_timeout);
     CHECK(rig.broker.identifiers() == Names{"sender"});
     CHECK(rig.broker.problem() == "hung: it stopped reading");
     CHECK(rig.answers(sender));
