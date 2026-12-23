@@ -119,11 +119,6 @@ void keep_signals_away([[maybe_unused]] Native handle) {
 #endif
 }
 
-void send_small_packets_at_once(Native handle) {
-    const int on = 1;
-    ::setsockopt(handle, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char *>(&on), sizeof on);
-}
-
 sockaddr_in endpoint(std::uint32_t address, std::uint16_t port) {
     sockaddr_in end{};
     end.sin_family = AF_INET;
@@ -220,7 +215,7 @@ Socket Socket::connect(std::uint32_t address, std::uint16_t port) {
         return socket;
     }
     keep_signals_away(handle);
-    send_small_packets_at_once(handle);
+    socket.send_small_packets_at_once();
     return socket;
 }
 
@@ -230,6 +225,11 @@ Attempt Socket::attempt() const {
 
 void Socket::finish_writing() const {
     ::shutdown(native(handle_), write_end);
+}
+
+void Socket::send_small_packets_at_once() const {
+    const int on = 1;
+    ::setsockopt(native(handle_), IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char *>(&on), sizeof on);
 }
 
 std::uint16_t Socket::port() const {
