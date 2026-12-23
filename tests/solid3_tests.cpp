@@ -491,6 +491,39 @@ TEST_CASE("a pose moves and turns a solid with its answers") {
     }
 }
 
+TEST_CASE("a solid's distance falls no faster than the point comes closer") {
+    std::vector<SolidShape> shapes;
+    shapes.emplace_back(box_block({0.7f, 0.4f, 0.3f}));
+    shapes.emplace_back(Block{wedge_corners});
+    shapes.emplace_back(Basin{pool});
+    shapes.emplace_back(hills());
+    shapes.emplace_back(Curve{{.radius = 1, .height = 1, .width = 1, .arc = pi / 2}});
+    shapes.emplace_back(Tube{{.radius = 0.02f, .length = 2}});
+    shapes.emplace_back(Tube{{.radius = 0.1f, .length = 1, .bend = 0.8f}});
+    std::mt19937 random{864};
+    for (std::size_t shape = 0; shape < shapes.size(); ++shape)
+        for (const float far : {0.f, 300.f}) {
+            CAPTURE(shape);
+            CAPTURE(far);
+            const Pose pose{{far, -far, far / 2}, rotation_about({1, 1, 0.3f}, 1.1f)};
+            const Solid solid{shapes[shape], pose};
+            const float rounding = 1e-6f * (far + 5);
+            for (int i = 0; i < 2000; ++i) {
+                const float x = uniform_between(random, -3.f, 3.f);
+                const float y = uniform_between(random, -3.f, 3.f);
+                const float z = uniform_between(random, -2.f, 2.f);
+                const Vec3 from = to_world(pose, {x, y, z});
+                const auto seen = nearest_surface(solid, from);
+                if (seen.distance <= 0)
+                    continue;
+                const float part = uniform_between(random, 0, 1.2f);
+                const float aside = i % 2 == 0 ? 0 : uniform_between(random, -0.5f, 0.5f);
+                const Vec3 to = from - seen.normal * (seen.distance * part) + Vec3{aside, -aside, aside};
+                REQUIRE(nearest_surface(solid, to).distance >= seen.distance - length(to - from) - rounding);
+            }
+        }
+}
+
 TEST_CASE("a slide edge is named by its solid and its number") {
     const std::array<Block::CornerPair, 2> pairs{{{4, 5}, {7, 6}}};
     const auto box = box_block({2, 1, 0.5f});

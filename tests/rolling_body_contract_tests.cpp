@@ -593,3 +593,62 @@ TEST_CASE("landing help leaves a body alone that sees no landing or whose every 
     CHECK(flown(500, 2, {2, 3, 4}) == flown(0, 2, {2, 3, 4}));
     CHECK_FALSE(flown(500, 2, {}) == flown(0, 2, {}));
 }
+
+TEST_CASE("solids nearby that a body never touches do not change its ride") {
+    const auto solids = park();
+    std::mt19937 random{864};
+    auto crowded = solids;
+    while (crowded.size() < solids.size() + 700) {
+        const bool under_floor = crowded.size() % 2 == 0;
+        const Vec3 place = under_floor ? random_vector(random, {-3, -1.8f, -0.6f}, {3, 1.8f, -0.2f})
+                                       : random_vector(random, {-7, -5, -0.7f}, {7, 5, 2.5f});
+        float distance = 1;
+        for (const auto &solid : solids)
+            distance = std::min(distance, nearest_surface(solid, place).distance);
+        if (distance < -0.2f)
+            crowded.emplace_back(box_block({0.03f, 0.03f, 0.03f}), Pose{place, {}});
+    }
+    const SolidScene plain = scene_of(solids), full = scene_of(crowded);
+    std::vector<SceneSurface> near;
+    full.surfaces_within({0, 0, 0.6f}, 1.2f, near);
+    REQUIRE(near.size() > 32);
+    int touching = 0;
+    for (int ride = 0; ride < 40; ++ride) {
+        CAPTURE(ride);
+        RollingBody alone = random_rider(random, ride % 2 == 0 ? 0.f : 200.f), among = alone;
+        RollingControls controls;
+        for (int i = 0; i < 240; ++i) {
+            if (i % 30 == 0)
+                controls = random_controls(random);
+            alone.step(plain, controls, step);
+            among.step(full, controls, step);
+            REQUIRE(alone.state() == among.state());
+            touching += alone.state().wheels_touching() > 0;
+        }
+    }
+    CHECK(touching > 1000);
+}
+
+TEST_CASE("a body stands on a floor that is farther from it than forty other solids") {
+    std::vector<Solid> solids{Solid{box_block({4, 4, 0.5f}), Pose{{0, 0, -0.5f}, {}}}};
+    const SolidScene plain = scene_of(solids);
+    for (int x = -3; x <= 3; ++x)
+        for (int y = -3; y <= 3; ++y)
+            solids.emplace_back(
+                box_block({0.002f, 0.002f, 0.002f}),
+                Pose{{0.01f * static_cast<float>(x), 0.01f * static_cast<float>(y), 0.01f}, {}});
+    const SolidScene full = scene_of(solids);
+    RollingBody alone = rider({}, {}), among = alone;
+    std::vector<SceneSurface> near;
+    full.surfaces_within(alone.state().position, 1, near);
+    REQUIRE(near.size() == solids.size());
+    REQUIRE(near.back().surface.distance > near[near.size() - 2].surface.distance);
+    for (int i = 0; i < 120; ++i) {
+        RollingControls controls;
+        controls.weight = {0.05f * std::sin(0.1f * static_cast<float>(i)), 0.02f, 0.6f};
+        alone.step(plain, controls, step);
+        among.step(full, controls, step);
+        REQUIRE(among.state() == alone.state());
+    }
+    CHECK(among.state().wheels_touching() == 4);
+}
