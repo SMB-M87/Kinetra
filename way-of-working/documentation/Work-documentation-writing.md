@@ -114,6 +114,6 @@ issue --claim--> worker --PR--> review --green CI--> merge
                    +---- fixes -----+
 ```
 
-A video uses a picture with a short caption per step.
+A video is written for the ear: a listener cannot go back a line. Lab's guide to [writing a script for the ear](https://github.com/SMB-M87/Kinetra-Lab/wiki/Tools-capture-script) has the rules, from the first sentence to the silences.
 
 Questions to the user go through the form tool (`AskUserQuestion` in Claude Code, `request_user_input` in Codex), never as a sentence in the text.
