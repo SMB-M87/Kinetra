@@ -7,10 +7,13 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
+#include <new>
 #include <numbers>
 #include <optional>
 #include <random>
@@ -20,6 +23,23 @@
 #include <vector>
 
 using namespace kinetra;
+
+namespace {
+std::atomic<std::size_t> allocations{};
+}
+
+void *operator new(std::size_t size) {
+    ++allocations;
+    if (void *memory = std::malloc(size > 0 ? size : 1))
+        return memory;
+    throw std::bad_alloc{};
+}
+void operator delete(void *memory) noexcept {
+    std::free(memory);
+}
+void operator delete(void *memory, std::size_t) noexcept {
+    std::free(memory);
+}
 
 namespace {
 
@@ -1268,4 +1288,139 @@ TEST_CASE("a copied scene answers on its own") {
         copy.remove_one(random);
     ask_twins(twins, random, 5, 60);
     ask_twins(copy, random, 5, 60);
+}
+
+TEST_CASE("a surface exactly at the reach counts however far away and however many solids there are") {
+    std::vector<Solid> solids;
+    for (int i = -20; i <= 20; ++i) {
+        const float at = 0.01f * static_cast<float>(i);
+        solids.push_back(Solid{box_block({0.002f, 0.002f, 0.002f}), {{at, at, 0}, {}}});
+    }
+    TwinScenes twins;
+    for (const auto &solid : solids)
+        twins.insert(solid);
+    for (const Vec3 side : {Vec3{1, 0, 0}, Vec3{-1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, -1, 0}})
+        for (const float away : {1e3f, 1e5f, 1e6f, 1e7f})
+            for (std::size_t i = 0; i < solids.size(); ++i) {
+                CAPTURE(away);
+                CAPTURE(i);
+                const Vec3 point = side * away;
+                const float reach = nearest_surface(solids[i], point).distance;
+                twins.scene.surfaces_within(point, reach, twins.found);
+                REQUIRE(std::ranges::any_of(twins.found, [&](const SceneSurface &surface) {
+                    return surface.solid == twins.handles[i];
+                }));
+                REQUIRE(twins.scene.nearest(point, reach).has_value());
+                twins.check(point, {}, reach, 0);
+            }
+}
+
+TEST_CASE("every solid is found at every size a scene grows and shrinks through") {
+    SolidScene scene;
+    std::vector<SolidHandle> handles;
+    const auto place = [](std::size_t i) { return Vec3{1 + static_cast<float>(i), 0, 0}; };
+    const auto check_last = [&] {
+        CAPTURE(scene.size());
+        for (std::size_t back = 1; back <= std::min<std::size_t>(handles.size(), 3); ++back) {
+            const std::size_t i = handles.size() - back;
+            const auto nearest = scene.nearest(place(i), 0.1f);
+            REQUIRE(nearest.has_value());
+            REQUIRE((nearest->solid == handles[i]));
+        }
+        REQUIRE_FALSE(scene.nearest(place(handles.size()), 0.1f).has_value());
+    };
+    for (std::size_t peak = 8; peak <= 140; ++peak) {
+        while (handles.size() < peak) {
+            handles.push_back(
+                scene.insert(Solid{box_block({0.25f, 0.25f, 0.25f}), {place(handles.size()), {}}}));
+            check_last();
+        }
+        while (handles.size() > peak / 2) {
+            scene.remove(handles.back());
+            handles.pop_back();
+            check_last();
+        }
+    }
+}
+
+TEST_CASE("a ray with hardly any slope meets the solid it drifts to far away") {
+    SolidScene scene;
+    for (int i = -12; i <= 12; ++i) {
+        const float at = 0.1f * static_cast<float>(i);
+        scene.insert(Solid{box_block({0.02f, 0.02f, 0.02f}), {{at, at, 10}, {}}});
+    }
+    struct Target {
+        SolidHandle solid;
+        Vec3 center;
+        float distance;
+    };
+    std::vector<Target> targets;
+    for (float away = 2e3f; away < 6e5f; away *= 4)
+        for (const float ahead : {-away, away})
+            for (const float beside : {-5.f, 5.f})
+                for (const Vec3 center : {Vec3{ahead, beside, 0}, Vec3{beside, ahead, 0}})
+                    targets.push_back({scene.insert(Solid{box_block({2.5f, 2.5f, 2.5f}), {center, {}}}),
+                                       center, away - 2.5f});
+    for (const auto &target : targets)
+        for (const float reach : {1e6f, SolidScene::unlimited}) {
+            CAPTURE(target.center.x);
+            CAPTURE(target.center.y);
+            const auto hit = scene.cast({{}, target.center}, reach);
+            REQUIRE(hit.has_value());
+            CHECK((hit->solid == target.solid));
+            CHECK(hit->distance == doctest::Approx(target.distance).epsilon(1e-4));
+        }
+}
+
+TEST_CASE("solids whose bounds overflow are still found and hide nothing near") {
+    std::mt19937 random{62};
+    constexpr float longest = std::numeric_limits<float>::max();
+    const Tube endless{TubeSize{.radius = 0.1f, .length = longest}};
+    TwinScenes twins;
+    for (const auto &solid : park(63, 6, 5))
+        twins.insert(solid);
+    for (const float start : {-longest, 0.f, longest})
+        for (const Vec3 along : {Vec3{1, 0, 0}, Vec3{0, 1, 0}})
+            twins.insert(
+                Solid{endless, {along * start + Vec3{0, 0, 2.5f}, rotation_between({1, 0, 0}, along)}});
+    REQUIRE(std::ranges::any_of(
+        twins.handles, [&](SolidHandle handle) { return !finite(bounds(twins.scene.solid(handle)).max); }));
+    for (int i = 0; i < 300; ++i) {
+        const Vec3 point = random_point(random, {-6, -6, -3}, {6, 6, 5});
+        const float reach = std::array{0.3f, 1.5f, 8.f}[random() % 3];
+        CAPTURE(i);
+        twins.scene.surfaces_within(point, reach, twins.found);
+        const auto expected = twins.loop.surfaces_within(point, reach);
+        REQUIRE(twins.found.size() == expected.size());
+        for (std::size_t each = 0; each < expected.size(); ++each)
+            check_bits(twins.found[each], expected[each]);
+        check_bits(twins.scene.nearest(point, reach), twins.loop.nearest(point, reach));
+    }
+    const auto over = twins.scene.nearest({40, 0, 4}, 2);
+    REQUIRE(over.has_value());
+    CHECK(over->surface.distance == doctest::Approx(1.4f));
+}
+
+TEST_CASE("a query allocates nothing when the caller's list has room") {
+    std::mt19937 random{64};
+    SolidScene scene;
+    for (const auto &solid : park(65, 24, 9))
+        scene.insert(solid);
+    std::vector<SceneSurface> found;
+    found.reserve(scene.size());
+    std::size_t answers = 0;
+    const std::size_t before = allocations;
+    for (int i = 0; i < 300; ++i) {
+        const Vec3 from = random_point(random, {-10, -10, -3}, {10, 10, 3});
+        const Vec3 to = random_point(random, {-10, -10, -3}, {10, 10, 3});
+        const float reach = i % 2 == 0 ? 3.f : SolidScene::unlimited;
+        scene.surfaces_within(from, reach, found);
+        answers += found.size();
+        answers += scene.nearest(from, reach).has_value();
+        answers += scene.cast({from, to - from}, reach).has_value();
+        answers += scene.sweep(from, to, 0.3f).has_value();
+    }
+    const std::size_t during = allocations - before;
+    CHECK(during == 0);
+    CHECK(answers > 0);
 }
