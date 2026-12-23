@@ -11,7 +11,7 @@
 
 namespace kinetra {
 namespace detail {
-struct GrownShape;
+struct GrownShapes;
 class SafeIntervalSearch;
 }
 
@@ -80,10 +80,9 @@ class ReservationTable {
     };
     void rebuild();
     std::vector<TimeInterval> safe_intervals(const ConvexShape &shape, float margin, Vec2 position,
-                                             std::vector<detail::GrownShape> &grown) const;
+                                             detail::GrownShapes &grown) const;
     std::vector<TimeInterval> blocked_departures(const ConvexShape &shape, float margin, Vec2 from, Vec2 to,
-                                                 double duration,
-                                                 std::vector<detail::GrownShape> &grown) const;
+                                                 double duration, detail::GrownShapes &grown) const;
     void candidates(const ConvexShape &shape, float margin, Vec2 from, Vec2 to,
                     std::vector<std::size_t> &result) const;
 

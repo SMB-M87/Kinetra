@@ -9,6 +9,7 @@
 #include <queue>
 #include <stdexcept>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 
 namespace kinetra {
@@ -31,6 +32,10 @@ struct GrownShape {
     std::vector<Point> corners;
     std::vector<Edge> edges;
     double radius{};
+};
+
+struct GrownShapes {
+    std::unordered_map<std::size_t, GrownShape> of_reserved;
 };
 }
 
@@ -422,14 +427,13 @@ std::vector<ReservationConflict> ReservationTable::conflicts() const {
 std::vector<TimeInterval> ReservationTable::blocked_departures(const PlanningShape &shape, Vec2 from, Vec2 to,
                                                                double duration) const {
     validate(shape);
-    std::vector<detail::GrownShape> grown;
+    detail::GrownShapes grown;
     return blocked_departures(shape.shape, shape.margin, from, to, duration, grown);
 }
 
 std::vector<TimeInterval> ReservationTable::blocked_departures(const ConvexShape &shape, float margin,
                                                                Vec2 from, Vec2 to, double duration,
-                                                               std::vector<detail::GrownShape> &grown) const {
-    grown.resize(shapes_.size());
+                                                               detail::GrownShapes &grown) const {
     if (!finite(from) || !finite(to))
         throw std::invalid_argument("ReservationTable::blocked_departures: points must be finite");
     if (!std::isfinite(duration) || duration < 0 || (duration == 0 && from != to))
@@ -445,10 +449,10 @@ std::vector<TimeInterval> ReservationTable::blocked_departures(const ConvexShape
         const PlanningShape &other = shapes_[entries_[i].shape];
         const double gap =
             double(settings_.clearance) + margin + other.margin + settings_.geometry.touching_distance;
-        auto &sum = grown[entries_[i].shape];
-        if (sum.corners.empty())
-            sum = grown_shape(shape, other.shape, gap);
-        if (auto interval = blocked_interval(sum, start, velocity, duration,
+        const auto [sum, added] = grown.of_reserved.try_emplace(entries_[i].shape);
+        if (added)
+            sum->second = grown_shape(shape, other.shape, gap);
+        if (auto interval = blocked_interval(sum->second, start, velocity, duration,
                                              motion_of(reservations_[i].segment), settings_.time_tolerance))
             blocked.push_back(*interval);
     }
@@ -457,13 +461,12 @@ std::vector<TimeInterval> ReservationTable::blocked_departures(const ConvexShape
 
 std::vector<TimeInterval> ReservationTable::safe_intervals(const PlanningShape &shape, Vec2 position) const {
     validate(shape);
-    std::vector<detail::GrownShape> grown;
+    detail::GrownShapes grown;
     return safe_intervals(shape.shape, shape.margin, position, grown);
 }
 
 std::vector<TimeInterval> ReservationTable::safe_intervals(const ConvexShape &shape, float margin,
-                                                           Vec2 position,
-                                                           std::vector<detail::GrownShape> &grown) const {
+                                                           Vec2 position, detail::GrownShapes &grown) const {
     std::vector<TimeInterval> safe;
     double time = -infinity;
     for (const TimeInterval &blocked : blocked_departures(shape, margin, position, position, 0, grown)) {
@@ -510,11 +513,11 @@ class SafeIntervalSearch {
     float margin(std::size_t node) const {
         return request_.node_margins.empty() ? request_.shape.margin : request_.node_margins[node];
     }
-    std::vector<GrownShape> &grown(float margin) {
+    GrownShapes &grown(float margin) {
         for (auto &[known, shapes] : grown_)
             if (known == margin)
                 return shapes;
-        return grown_.emplace_back(margin, std::vector<GrownShape>{}).second;
+        return grown_.emplace_back(margin, GrownShapes{}).second;
     }
     void reach(std::size_t node, std::size_t interval, double arrival, std::size_t parent, double departure);
     void expand(const Record &record, std::size_t index);
@@ -527,7 +530,7 @@ class SafeIntervalSearch {
     std::vector<std::vector<std::optional<std::vector<TimeInterval>>>> blocked_;
     std::vector<std::vector<std::size_t>> best_;
     std::vector<Record> records_;
-    std::vector<std::pair<float, std::vector<GrownShape>>> grown_;
+    std::vector<std::pair<float, GrownShapes>> grown_;
     std::priority_queue<Open, std::vector<Open>, std::greater<>> open_;
 };
 

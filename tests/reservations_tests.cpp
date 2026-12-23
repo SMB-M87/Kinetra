@@ -804,6 +804,57 @@ TEST_CASE("core points that all but coincide change no blocked departure by more
         }
 }
 
+TEST_CASE("boxes at almost the same angle hide no conflict") {
+    const std::array<Vec2, 4> mover{Vec2{-0.043351166f, -28.4634247f}, Vec2{28.3978577f, 1.93135905f},
+                                    Vec2{0.043351166f, 28.4634247f}, Vec2{-28.3978577f, -1.93135905f}};
+    const std::array<Vec2, 4> other{Vec2{9.10247517f, -26.2815895f}, Vec2{26.8275108f, -7.33905363f},
+                                    Vec2{-9.10247517f, 26.2815895f}, Vec2{-26.8275108f, 7.33905363f}};
+    ReservationTable table(settings_with(0.001f));
+    const Vec2 place{-68.4231949f, -88.7890167f};
+    table.reserve(0, {convex_hull(other)}, std::array{TrajectorySegment{place, place, 0, 5}});
+    const auto blocked = table.blocked_departures({convex_hull(mover)}, {86.3862076f, 69.3852234f},
+                                                  {-84.3527908f, -38.3852158f}, 10);
+    REQUIRE(blocked.size() == 1u);
+    CHECK(std::abs(blocked[0].begin - -9.598432) < 0.001);
+    CHECK(std::abs(blocked[0].end - -4.597376) < 0.001);
+}
+
+TEST_CASE("departures outside the blocked ones never conflict for shapes turned by the same angle") {
+    std::mt19937 random(37);
+    const Range half{9, 30}, angle{0, 6.3f}, place{-90, 90};
+    int blocked_moves = 0;
+    for (int trial = 0; trial < 4000; ++trial) {
+        CAPTURE(trial);
+        const float turn = angle(random);
+        const auto box = [&] {
+            const float x = half(random);
+            const Vec2 reach{x, half(random)};
+            const Vec2 along{std::cos(turn), std::sin(turn)}, across{-along.y, along.x};
+            std::vector<Vec2> points;
+            for (const Vec2 corner : {Vec2{-1, -1}, Vec2{1, -1}, Vec2{1, 1}, Vec2{-1, 1}, Vec2{0.3f, 1}})
+                points.push_back(along * (corner.x * reach.x) + across * (corner.y * reach.y));
+            return PlanningShape{convex_hull(points)};
+        };
+        const auto spot = [&] {
+            const float x = place(random);
+            return Vec2{x, place(random)};
+        };
+        const PlanningShape mover = box(), other = box();
+        const Vec2 from = spot(), to = spot(), stand = spot();
+        ReservationTable table(settings_with(trial % 2 == 0 ? 0.001f : 1.0f));
+        table.reserve(1, other, std::array{TrajectorySegment{stand, stand, 0, 5}});
+        const auto blocked = table.blocked_departures(mover, from, to, 10);
+        REQUIRE(blocked.size() <= 1u);
+        blocked_moves += int(blocked.size());
+        for (int step = 0; step <= 30; ++step) {
+            const double departure = -10 + 0.5 * step;
+            if (blocked.empty() || departure < blocked[0].begin || departure > blocked[0].end)
+                CHECK_FALSE(table.conflicts(mover, {from, to, departure, departure + 10}));
+        }
+    }
+    CHECK(blocked_moves > 500);
+}
+
 TEST_CASE("a place is entered and held only with its own margin, whatever the shape's margin is") {
     Roadmap roadmap;
     for (const float x : {0.0f, 100.0f, 200.0f})
