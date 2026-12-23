@@ -102,20 +102,28 @@ Bytes message_packet(const Message &message) {
 struct Broker::State {
     enum class Phase : std::uint8_t { greeting, connected, refused, closed };
 
+    struct Held {
+        Packet packet;
+        std::size_t bytes{};
+        Time since{};
+    };
+
     struct Session {
         tcp::Socket socket{};
         Phase phase = Phase::greeting;
         std::string identifier{};
+        bool named_here{};
         std::optional<Message> will{};
         std::chrono::milliseconds longest_silence{};
         std::vector<std::string> filters{};
         Bytes incoming{}, outgoing{};
         Time since{}, last_received{};
         std::optional<Time> stalled_since{};
-        std::optional<Time> connect_seen{};
+        std::optional<Held> held{};
         bool nothing_waits{};
         bool all_taken{};
         bool answer_waits{};
+        bool overdue{};
         bool ended{};
         bool write_broken{};
         bool finished_writing{};
@@ -128,7 +136,8 @@ struct Broker::State {
     bool serve(Session &session);
     void read(Session &session);
     bool take_packets(Session &session);
-    bool must_wait(Session &session, const Connect &connect) const;
+    bool must_wait(const Session &session, const Connect &connect) const;
+    bool must_wait(Session &session) const;
     void handle(Session &session, Packet packet);
     void greet(Session &session, Connect &connect);
     void refuse(Session &session, ConnectCode code, std::string_view reason);
@@ -139,6 +148,7 @@ struct Broker::State {
     void deliver(const Message &message);
     void deliver_wills();
     void check_time(Session &session);
+    std::string_view overdue_reason(const Session &session) const;
     void write(Session &session);
     void queue(Session &session, std::span<const std::uint8_t> bytes);
 
@@ -162,7 +172,8 @@ struct Broker::State {
     }
     bool answer_fits(const Session &session, const Packet &packet, std::size_t bytes) const {
         const auto kept = std::holds_alternative<Subscribe>(packet) ? retained_bytes : 0;
-        return session.outgoing.size() + kept + bytes + confirmation_bytes <= options.max_backlog_bytes;
+        return session.outgoing.empty() ||
+               session.outgoing.size() + kept + bytes + confirmation_bytes <= options.max_backlog_bytes;
     }
     bool heard_out(const Session &session) const {
         const bool not_read = busy(session) || session.answer_waits;
@@ -233,10 +244,11 @@ void Broker::State::read(Session &session) {
     if (got.outcome == tcp::Outcome::closed || got.outcome == tcp::Outcome::failed) {
         session.ended = true;
         session.outgoing.clear();
+        session.stalled_since.reset();
     }
     if (got.bytes == 0)
         return;
-    work += got.bytes;
+    work += packet_work + got.bytes;
     session.last_received = *now;
     if (session.phase != Phase::refused)
         session.incoming.insert(session.incoming.end(), chunk.begin(),
@@ -250,20 +262,22 @@ bool Broker::State::take_packets(Session &session) {
     bool all_taken = false;
     std::size_t used = 0;
     while (talking() && !all_taken && !busy(session) && work < max_work_per_poll) {
+        if (session.held) {
+            if (must_wait(session))
+                break;
+            auto packet = std::move(session.held->packet);
+            session.held.reset();
+            handle(session, std::move(packet));
+            continue;
+        }
         auto result =
             decode(std::span<const std::uint8_t>(session.incoming).subspan(used), options.max_packet_bytes);
         if (result.status == DecodeStatus::incomplete) {
             all_taken = true;
         } else if (result.status == DecodeStatus::complete) {
-            const auto *connect = std::get_if<Connect>(&*result.packet);
-            if (connect && session.phase == Phase::greeting && must_wait(session, *connect))
-                break;
-            session.answer_waits = !answer_fits(session, *result.packet, result.bytes);
-            if (session.answer_waits)
-                break;
             used += result.bytes;
             work += packet_work;
-            handle(session, std::move(*result.packet));
+            session.held = Held{.packet = std::move(*result.packet), .bytes = result.bytes, .since = *now};
         } else if (result.status == DecodeStatus::unsupported_version && session.phase == Phase::greeting) {
             refuse(session, ConnectCode::unacceptable_protocol_version, "it does not speak MQTT 3.1.1");
         } else {
@@ -277,10 +291,16 @@ bool Broker::State::take_packets(Session &session) {
     return all_taken;
 }
 
-bool Broker::State::must_wait(Session &session, const Connect &connect) const {
-    if (!session.connect_seen)
-        session.connect_seen = *now;
-    if (*now - *session.connect_seen >= options.reply_timeout)
+bool Broker::State::must_wait(Session &session) const {
+    const auto *connect = std::get_if<Connect>(&session.held->packet);
+    if (connect && session.phase == Phase::greeting)
+        return must_wait(session, *connect);
+    session.answer_waits = !answer_fits(session, session.held->packet, session.held->bytes);
+    return session.answer_waits;
+}
+
+bool Broker::State::must_wait(const Session &session, const Connect &connect) const {
+    if (*now - session.held->since >= options.reply_timeout / 2)
         return false;
     const auto *earlier = connect.client_id.empty() ? nullptr : find(connect.client_id);
     const bool full = !earlier && count(Phase::connected) >= options.max_clients;
@@ -332,7 +352,11 @@ void Broker::State::greet(Session &session, Connect &connect) {
         drop(*earlier, "another client took over its identifier");
         deliver_wills();
     }
-    session.identifier = connect.client_id.empty() ? new_identifier() : std::move(connect.client_id);
+    for (auto &other : sessions)
+        if (other->named_here && other->identifier == connect.client_id)
+            other->identifier = new_identifier();
+    session.named_here = connect.client_id.empty();
+    session.identifier = session.named_here ? new_identifier() : std::move(connect.client_id);
     if (connect.will)
         session.will =
             Message{std::move(connect.will->topic), std::move(connect.will->payload), connect.will->retain};
@@ -345,6 +369,7 @@ void Broker::State::refuse(Session &session, ConnectCode code, std::string_view 
     note(session, reason);
     ++dropped;
     session.phase = Phase::refused;
+    session.since = *now;
     session.incoming.clear();
     queue(session, encode(ConnAck{.session_present = false, .code = code}));
 }
@@ -419,20 +444,32 @@ void Broker::State::deliver_wills() {
     }
 }
 
+std::string_view Broker::State::overdue_reason(const Session &session) const {
+    const auto silence = *now - session.last_received;
+    const bool waited_long = *now - session.since >= options.reply_timeout;
+    if (session.stalled_since && *now - *session.stalled_since >= options.reply_timeout)
+        return "it stopped reading";
+    if (session.phase == Phase::refused && waited_long)
+        return "it was refused and did not leave";
+    if (session.phase == Phase::greeting && session.nothing_waits && !session.held && waited_long)
+        return "it did not send a connect in time";
+    if (session.phase == Phase::connected && session.nothing_waits && session.longest_silence.count() > 0 &&
+        silence > session.longest_silence)
+        return "it was silent for longer than one and a half times its keep-alive";
+    return {};
+}
+
 void Broker::State::check_time(Session &session) {
     if (session.phase == Phase::closed)
         return;
-    const auto silence = *now - session.last_received;
-    if (session.stalled_since && *now - *session.stalled_since >= options.reply_timeout)
-        drop(session, "it stopped reading");
-    else if (session.phase == Phase::refused && *now - session.since >= options.reply_timeout)
+    const auto reason = overdue_reason(session);
+    const bool seen_before = std::exchange(session.overdue, !reason.empty());
+    if (reason.empty() || !seen_before)
+        return;
+    if (session.phase == Phase::refused)
         close(session);
-    else if (session.phase == Phase::greeting && session.nothing_waits && !session.connect_seen &&
-             *now - session.since >= options.reply_timeout)
-        drop(session, "it did not send a connect in time");
-    else if (session.phase == Phase::connected && session.nothing_waits &&
-             session.longest_silence.count() > 0 && silence > session.longest_silence)
-        drop(session, "it was silent for longer than one and a half times its keep-alive");
+    else
+        drop(session, reason);
 }
 
 void Broker::State::write(Session &session) {
@@ -469,8 +506,10 @@ void Broker::State::queue(Session &session, std::span<const std::uint8_t> bytes)
     if (session.phase == Phase::closed || session.ended || session.write_broken)
         return;
     const auto fits = [&] { return bytes.size() <= options.max_backlog_bytes - session.outgoing.size(); };
-    if (!fits())
+    for (auto left = session.outgoing.size() + 1; !fits() && session.outgoing.size() < left;) {
+        left = session.outgoing.size();
         write(session);
+    }
     if (session.write_broken)
         return;
     if (!fits())
@@ -488,6 +527,7 @@ void Broker::State::close(Session &session) {
     session.filters.clear();
     session.incoming.clear();
     session.outgoing.clear();
+    session.held.reset();
 }
 
 void Broker::State::lose(Session &session, std::string_view reason) {
@@ -510,7 +550,8 @@ void Broker::State::note(const Session &session, std::string_view reason) {
 
 Broker::State::Session *Broker::State::find(std::string_view identifier) const {
     const auto found = std::ranges::find_if(sessions, [&](const std::unique_ptr<Session> &session) {
-        return session->phase == Phase::connected && session->identifier == identifier;
+        return session->phase == Phase::connected && !session->named_here &&
+               session->identifier == identifier;
     });
     return found == sessions.end() ? nullptr : found->get();
 }

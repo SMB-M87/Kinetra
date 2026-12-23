@@ -425,6 +425,8 @@ if(BUILD_TESTING)
         kinetra_add_doctest(kinetra_mqtt_mosquitto_tests PREFIX kinetra_mqtt_mosquitto
             SOURCES tests/mqtt_mosquitto_tests.cpp LIBRARIES Kinetra::Network
             SKIP "left out: Mosquitto is not installed" TIMEOUT 120)
+    else()
+        add_custom_target(kinetra_mqtt_mosquitto_tests)
     endif()
     kinetra_add_doctest(kinetra_mqtt_memory_tests PREFIX kinetra_mqtt_memory
         SOURCES tests/mqtt_memory_tests.cpp LIBRARIES Kinetra::Network)

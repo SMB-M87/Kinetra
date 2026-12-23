@@ -240,6 +240,20 @@ TEST_CASE("a name the broker gives is never one that is in use") {
     CHECK(rig.broker.identifiers() == Names{"client-1", "client-2"});
 }
 
+TEST_CASE("a client that comes with a name the broker gave away takes the name and nothing else") {
+    Rig rig;
+    auto &unnamed = rig.guest(with_will(""));
+    rig.guest("client-1");
+    CHECK(rig.broker.identifiers() == Names{"client-2", "client-1"});
+    rig.guest("client-2");
+    CHECK(rig.broker.identifiers() == Names{"client-3", "client-1", "client-2"});
+    rig.settle(unnamed);
+    CHECK(rig.broker.dropped() == 0);
+    rig.guest("client-1");
+    CHECK(rig.broker.identifiers() == Names{"client-3", "client-2", "client-1"});
+    CHECK(rig.broker.dropped() == 1);
+}
+
 TEST_CASE("a client without an identifier that asks for a kept session is refused") {
     Rig rig;
     auto &guest = rig.visitor();
@@ -651,6 +665,8 @@ TEST_CASE("a client that stops reading is dropped after the timeout, also below 
     CHECK(rig.broker.identifiers() == Names{"slow", "sender"});
     rig.now += 1ms;
     rig.poll();
+    CHECK(rig.broker.identifiers() == Names{"slow", "sender"});
+    rig.poll();
     CHECK(rig.broker.identifiers() == Names{"sender"});
     CHECK(rig.broker.problem() == "slow: it stopped reading");
 }
@@ -884,7 +900,7 @@ TEST_CASE("a client that asks a lot and reads is heard out before its successor 
     CHECK(rig.broker.identifiers() == Names{"watcher", "mover"});
 }
 
-TEST_CASE("a client that never stops sending holds its successor up only until the timeout") {
+TEST_CASE("a client that never stops sending holds its successor up for half the timeout") {
     Rig rig;
     const auto timeout = BrokerOptions{}.reply_timeout;
     auto &flooding = rig.guest("mover");
@@ -910,7 +926,7 @@ TEST_CASE("a client that never stops sending holds its successor up only until t
         return successor.packets.empty() && !successor.left;
     };
     CHECK(held_up());
-    rig.now += timeout - 1ms;
+    rig.now += timeout / 2 - 1ms;
     CHECK(held_up());
     rig.now += 1ms;
     rig.until("the answer to the successor", [&] {
@@ -1140,6 +1156,166 @@ TEST_CASE("one packet that names the same filter thousands of times does not hol
     CHECK(longest < 1s);
     REQUIRE(rude.all<SubAck>().size() == 1);
     CHECK(rude.all<SubAck>().front().granted.size() == 2500);
+}
+
+TEST_CASE("a packet that waits for room costs the other clients no time") {
+    constexpr std::size_t limit = 64 * 1024;
+    Rig rig({.max_packet_bytes = limit, .max_backlog_bytes = 2 * limit, .max_retained_bytes = limit});
+    auto &sender = rig.guest("sender");
+    sender.send(plain("kept", std::string(60'000, 'k'), true));
+    rig.settle(sender);
+    const auto question = encode(Subscribe{2, std::vector<Subscription>(16'000, {"b", Qos::at_most_once})});
+    constexpr std::size_t waiting = 2;
+    std::array<Bytes, waiting> rounds;
+    for (std::size_t i = 0; i < waiting; ++i) {
+        const auto own = "own/" + std::to_string(i);
+        rig.listener("greedy-" + std::to_string(i), own).reads = false;
+        rounds.at(i) = encode(plain(own, std::string(40'000, 'x')));
+        rounds.at(i).insert(rounds.at(i).end(), question.begin(), question.end());
+    }
+    std::array<std::size_t, waiting> sent{};
+    for (int still = 0; still < 20; ++still)
+        for (std::size_t i = 0; i < waiting; ++i) {
+            const auto offered = std::span(rounds.at(i)).subspan(sent.at(i) % rounds.at(i).size());
+            const auto taken = rig.guests.at(i + 1)->offer(offered);
+            sent.at(i) += taken;
+            still = taken > 0 ? 0 : still;
+            rig.poll();
+        }
+    REQUIRE(rig.broker.connected() == waiting + 1);
+    const auto message = encode(plain("a", std::string(60'000, 'a')));
+    Bytes several;
+    for (int i = 0; i < 20; ++i)
+        several.insert(several.end(), message.begin(), message.end());
+    std::size_t spoken = 0;
+    std::vector<std::chrono::steady_clock::duration> spent;
+    for (int i = 0; i < 7; ++i) {
+        spoken += sender.offer(std::span(several).subspan(spoken % several.size()));
+        const auto start = std::chrono::steady_clock::now();
+        rig.broker.poll(rig.now);
+        spent.push_back(std::chrono::steady_clock::now() - start);
+    }
+    std::ranges::sort(spent);
+    const std::chrono::duration<double, std::milli> median = spent[spent.size() / 2];
+    CHECK(median < 250ms);
+}
+
+TEST_CASE("a client that reads at once gets every large message") {
+    constexpr std::size_t size = 400'000, count = 40;
+    Rig rig({.max_packet_bytes = 1024 * 1024, .max_backlog_bytes = 2 * 1024 * 1024});
+    auto &reader = rig.listener("reader", "bulk");
+    auto &sender = rig.guest("sender");
+    const auto message = encode(plain("bulk", std::string(size, 'x')));
+    for (std::size_t i = 0; i < count; ++i)
+        for (std::size_t sent = 0; sent < message.size() && !reader.left;) {
+            sent += sender.offer(std::span(message).subspan(sent));
+            if (sent < message.size())
+                rig.poll();
+        }
+    rig.until("every message", [&] { return reader.left || reader.messages().size() >= count; });
+    CHECK(reader.messages().size() == count);
+    CHECK(rig.broker.dropped() == 0);
+}
+
+TEST_CASE("the largest question is answered when the store of kept messages is full") {
+    constexpr std::size_t limit = 64 * 1024;
+    Rig rig({.max_packet_bytes = limit, .max_backlog_bytes = 2 * limit, .max_retained_bytes = limit});
+    const auto filled = [&](auto packet, std::string &text) {
+        text.append(limit - encode(packet(text)).size(), 'k');
+        REQUIRE(encode(packet(text)).size() == limit);
+        return packet(text);
+    };
+    auto &guest = rig.guest("guest");
+    std::string payload(limit / 2, 'k'), filter(limit / 2, 'k');
+    guest.send(filled([](const std::string &text) { return plain("kept", text, true); }, payload));
+    rig.settle(guest);
+    REQUIRE(rig.broker.retained() == 1);
+    guest.send(filled(
+        [](const std::string &text) {
+            return Subscribe{1, {{"kept", Qos::at_most_once}, {text, Qos::at_most_once}}};
+        },
+        filter));
+    rig.until("the kept message", [&] { return !guest.messages().empty(); });
+    CHECK(guest.all<SubAck>().size() == 1);
+    CHECK(guest.messages().front().payload == payload);
+}
+
+TEST_CASE("a client that must wait and is refused hears why, and keeps the time to leave") {
+    Rig rig({.max_clients = 1});
+    const auto timeout = BrokerOptions{}.reply_timeout;
+    auto &flooding = rig.guest("first");
+    const auto packet = encode(plain("a", ""));
+    Bytes flood;
+    for (int i = 0; i < 10'000; ++i)
+        flood.insert(flood.end(), packet.begin(), packet.end());
+    std::size_t sent = 0;
+    const auto pour = [&] {
+        for (std::size_t bytes = 1; bytes > 0; sent += bytes)
+            bytes = flooding.offer(std::span(flood).subspan(sent % flood.size()));
+    };
+    auto &second = rig.visitor();
+    rig.settle(flooding);
+    rig.now += timeout - 1ms;
+    pour();
+    second.send(Connect{.client_id = "second"});
+    for (int i = 0; i < 5; ++i) {
+        pour();
+        rig.poll();
+    }
+    CHECK(second.packets.empty());
+    rig.now += timeout / 2;
+    rig.until("the refusal", [&] {
+        pour();
+        return !second.packets.empty();
+    });
+    CHECK(second.packets.front() == Packet{ConnAck{false, ConnectCode::server_unavailable}});
+    for (int i = 0; i < 5; ++i) {
+        rig.poll();
+        CHECK(second.offer(packet) == packet.size());
+    }
+    CHECK(rig.broker.identifiers() == Names{"first"});
+}
+
+TEST_CASE("a program that stood still keeps its own client, whichever of the two it polls first") {
+    for (const bool broker_first : {true, false}) {
+        CAPTURE(broker_first);
+        Broker broker(on_a_free_port());
+        ClientOptions options;
+        options.port = broker.port();
+        options.client_id = "own";
+        options.keep_alive = 15s;
+        Client client(options);
+        Time now{};
+        const auto turn = [&] {
+            if (broker_first)
+                broker.poll(now);
+            client.poll(now);
+            if (!broker_first)
+                broker.poll(now);
+        };
+        const auto deadline = std::chrono::steady_clock::now() + 20s;
+        while (!client.connected() && std::chrono::steady_clock::now() < deadline)
+            turn();
+        REQUIRE(client.connected());
+        now += 23s;
+        for (int i = 0; i < 50; ++i) {
+            now += 10ms;
+            turn();
+        }
+        CHECK(broker.dropped() == 0);
+        CHECK(broker.identifiers() == Names{"own"});
+        CHECK(client.connections() == 1);
+    }
+}
+
+TEST_CASE("a newcomer that could not speak while the program stood still is not dropped for it") {
+    Rig rig;
+    auto &fresh = rig.visitor();
+    rig.now += 1h;
+    rig.poll();
+    fresh.send(Connect{.client_id = "fresh"});
+    rig.until("the answer", [&] { return fresh.left || !fresh.packets.empty(); });
+    CHECK(rig.broker.identifiers() == Names{"fresh"});
 }
 
 TEST_CASE("only this computer's own address reaches the broker") {
