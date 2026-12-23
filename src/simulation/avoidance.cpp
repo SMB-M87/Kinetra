@@ -620,6 +620,10 @@ Vec2 solved(std::span<const Plane> planes, std::size_t fixed, Vec2 fallback, con
                           problem.line_tolerance, problem.predicates, fixed);
     if (solution)
         return *solution;
+    if (fixed > 0)
+        fallback = solve(planes.first(fixed), problem.preferred, problem.speed, problem.reachable, 0,
+                         problem.tolerance, problem.line_tolerance, problem.predicates)
+                       .value_or(fallback);
     double lower = 0, upper = 0;
     for (std::size_t i = fixed; i < planes.size(); ++i)
         upper = std::max(upper, planes[i].minimum - dot_precise(planes[i].normal, fallback));
@@ -700,7 +704,7 @@ std::optional<Tightened> tightened(const AvoidanceAgent &agent, AvoidanceResult 
     double rounding = 0;
     for (int attempt = 0; attempt < tightened_solves; ++attempt) {
         const double speed = std::sqrt(dot_precise(aim.velocity, aim.velocity));
-        const double reach = model.share * model.dt + speed / (2 * model.braking);
+        const double reach = model.dt / 2 + speed / (2 * model.braking);
         double added = 0;
         for (std::size_t i = 0; i < hard.size(); ++i) {
             const double slack = detail::hard_slack(hard[i], agent, aim.velocity, aim.acceleration, model);
@@ -774,11 +778,11 @@ AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
         return std::min(detail::hard_slack(hard[i], agent, at.velocity, at.acceleration, model) / dt,
                         dot_precise(settled.planes[i].normal, at.velocity) - settled.planes[i].minimum);
     };
-    const auto settled_with = [&](const std::vector<bool> &held, std::size_t added) {
+    const auto settled_with = [&](const std::vector<bool> &held) {
         std::vector<detail::HardConstraint> limits;
         std::vector<Plane> all;
         for (std::size_t i = 0; i < hard.size(); ++i)
-            if (held[i] || i == added) {
+            if (held[i]) {
                 limits.push_back(hard[i]);
                 all.push_back(settled.planes[i]);
             }
@@ -807,16 +811,32 @@ AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
             result.binding = hard[i].id;
         }
     }
+    const auto changing = [&](std::vector<bool> held, const Settled &from) {
+        std::vector<std::size_t> found;
+        for (const auto i : beside) {
+            held[i] = !held[i];
+            if (apart(settled_with(held), from))
+                found.push_back(i);
+            held[i] = !held[i];
+        }
+        return found;
+    };
     while (!beside.empty()) {
-        const Settled before = settled_with(holds, hard.size());
+        const Settled before = settled_with(holds);
         if (!apart(before, settled))
             break;
-        std::vector<std::size_t> found;
-        for (const auto i : beside)
-            if (apart(settled_with(holds, i), before))
-                found.push_back(i);
-        if (found.empty())
-            break;
+        auto found = changing(holds, before);
+        if (found.empty()) {
+            auto together = holds;
+            for (const auto i : beside)
+                together[i] = true;
+            const Settled with_all = settled_with(together);
+            if (!apart(with_all, before))
+                break;
+            found = changing(together, with_all);
+            if (found.empty())
+                found = beside;
+        }
         for (const auto i : found) {
             holds[i] = true;
             std::erase(beside, i);

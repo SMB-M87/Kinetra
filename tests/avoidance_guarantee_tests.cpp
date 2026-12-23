@@ -656,6 +656,66 @@ TEST_CASE("Driven into a narrowing wedge an agent comes to rest and names both w
     });
 }
 
+TEST_CASE("A body that closes in from the other side does not stop an agent that slides along a wall") {
+    at_turned_places({0, 30}, [](const AvoidanceSettings &settings, Vec2 origin, float angle, float rate) {
+        auto closing = wall(5, origin + rotated({-5, 0}, angle), {0.25f, 10}, angle);
+        closing.velocity = rotated({1, 0}, angle);
+        const Vec2 along = rotated({0, -1}, angle);
+        const float full_brake = settings.max_acceleration / rate;
+        std::size_t braked = 0;
+        const auto run =
+            press({turned_box(1, origin, angle),
+                   hard_only_wall(9, origin + rotated({0.61f, 0}, angle), {0.25f, 40}, angle), closing},
+                  {rotated({0.5f, -1.5f}, angle)}, rate, settings,
+                  [&](int, const auto &before, const auto &after, const auto &) {
+                      const float lost = dot(before[0].velocity - after[0].velocity, along);
+                      const bool below_wish = dot(after[0].velocity, along) < 1.4f;
+                      braked += below_wish && lost > 0.9f * full_brake ? 1u : 0u;
+                  });
+        CHECK(braked == 0);
+        CHECK(run.least_gap >= settings.clearance);
+        CHECK(dot(run.bodies[0].position - origin, along) > 5.5f);
+    });
+}
+
+TEST_CASE("An agent that two hard-only walls hold together names both") {
+    std::size_t held = 0, unnamed = 0;
+    at_turned_places({0, 30}, [&](const AvoidanceSettings &settings, Vec2 origin, float angle, float rate) {
+        const float dip = settings.displacement == StepDisplacement::world_step
+                              ? settings.max_acceleration / (4 * rate * rate)
+                              : 0;
+        const std::vector<AvoidanceAgent> bodies{
+            turned_box(1, origin, angle),
+            hard_only_wall(9, origin + rotated({0.6f + dip, 0}, angle), {0.25f, 40}, angle),
+            hard_only_wall(4, origin + rotated({-0.6f - dip, 0}, angle), {0.25f, 40}, angle)};
+        press(bodies, {rotated({0, -2}, angle)}, rate, settings,
+              [&](int, const auto &, const auto &after, const auto &results) {
+                  if (length(after[0].velocity) > 0.001f)
+                      return;
+                  ++held;
+                  unnamed += results[0].bound_by == std::vector<std::uint64_t>{4, 9} ? 0u : 1u;
+              });
+    });
+    CHECK(held > 15000);
+    CHECK(unnamed == 0);
+}
+
+TEST_CASE("Where no tightened solve helps, an agent brakes no more than its hard constraint asks") {
+    const auto settings = guaranteed_settings(1);
+    float slid = 0;
+    for (int turn = 0; turn < 20; ++turn) {
+        CAPTURE(turn);
+        const float angle = 0.31f * float(turn) + 0.1f;
+        const Vec2 origin = rotated({100, 0}, 1.7f * float(turn));
+        const auto run = press({turned_box(1, origin, angle),
+                                hard_only_wall(9, origin + rotated({1.6f, 0}, angle), {0.25f, 40}, angle)},
+                               {rotated({1, -1.5f}, angle)}, 1000, settings);
+        CHECK(run.least_gap >= settings.clearance);
+        slid += dot(run.bodies[0].position - origin, rotated({0, -1}, angle)) / 20;
+    }
+    CHECK(slid > 4.2f);
+}
+
 TEST_CASE("Sliding along a hard-only wall scales by a power of two bit for bit") {
     for (const auto displacement : {StepDisplacement::end_velocity, StepDisplacement::world_step}) {
         CAPTURE(int(displacement));
@@ -779,6 +839,7 @@ TEST_CASE("Two neighbors that hold an agent equally are both named, and a wall i
         const bool same = length(with.velocity - without.velocity) <= 4 * settings.velocity_tolerance;
         free += same ? 1 : 0;
         CHECK(with.bound_by.empty() == same);
+        CHECK(std::abs(dot(with.velocity - without.velocity, along)) <= settings.velocity_tolerance);
     }
     CHECK(free == 360);
 }
