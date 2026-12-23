@@ -75,7 +75,10 @@ The guarantee always computes signs without rounding, whatever `predicates` says
 ## Reading the result
 
 - `unguarded` counts the pairs that were already too close when the step began. The promise does not hold for them; ordinary avoidance moves them apart.
-- `binding` names the neighbor whose hard constraint holds the mover back. It is empty in the ordinary mode.
+- `bound_by` names every neighbor whose hard constraint holds the mover back, each once, in order of id. A mover wedged between a wall and another mover hears of both. Use this one to find out who waits for whom. A neighbor that closed up behind the mover does not hold it back, and is left out.
+- `binding` names only the neighbor with the tightest hard constraint, which can be the one behind. It can be empty while `bound_by` is not, when the mover had to slow down after the check.
+
+Both are empty in the ordinary mode. A neighbor appears only once its hard constraint is reached; the soft one may have slowed the mover down long before that.
 
 ## What it does not promise
 
