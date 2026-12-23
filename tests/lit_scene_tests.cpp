@@ -18,6 +18,7 @@
 #include <numbers>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 using namespace kinetra;
@@ -118,6 +119,25 @@ struct Counted {
     }
     Counted(const Counted &) = delete;
     Counted &operator=(const Counted &) = delete;
+};
+
+using Storage = std::array<int, 3>;
+std::vector<Storage> stored;
+PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC real_storage;
+
+void APIENTRY noted_storage(GLenum target, GLsizei samples, GLenum format, GLsizei width, GLsizei height) {
+    stored.push_back({samples, width, height});
+    real_storage(target, samples, format, width, height);
+}
+
+struct NotedStorage {
+    NotedStorage() {
+        real_storage = std::exchange(glad_glRenderbufferStorageMultisample, noted_storage);
+        stored.clear();
+    }
+    ~NotedStorage() { glad_glRenderbufferStorageMultisample = real_storage; }
+    NotedStorage(const NotedStorage &) = delete;
+    NotedStorage &operator=(const NotedStorage &) = delete;
 };
 
 }
@@ -714,4 +734,20 @@ TEST_CASE("haze keeps the distance where it begins when the camera sees less far
     CHECK(apart(picture(1000), clear) <= 1);
     CHECK(apart(picture(210), clear) <= 1);
     CHECK(apart(picture(60), clear) > 20);
+}
+
+TEST_CASE("a lit scene takes four samples of each pixel of the window, and one without smooth edges") {
+    Stage stage;
+    const NotedStorage noted;
+    LitScene scene;
+    scene.fixed = {{block({-1, -1, 0}, {1, 1, 1}), {grey}}};
+    const EyeView view = eye_at({0, -6, 2}, {});
+    stage.runtime.renderer().smooth_edges(false);
+    stage.picture(scene, view);
+    CHECK(stored.empty());
+    stage.runtime.renderer().smooth_edges(true);
+    stage.picture(scene, view);
+    const auto &window = stage.runtime.reader().frame();
+    const Storage whole{4, window.width, window.height};
+    CHECK(stored == std::vector<Storage>{whole, whole});
 }
