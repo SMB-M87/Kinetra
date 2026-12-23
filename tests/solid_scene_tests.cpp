@@ -1,3 +1,5 @@
+#include "solid_scene_loop.h"
+
 #include <kinetra/simulation/random.h>
 #include <kinetra/simulation/solid_scene.h>
 
@@ -5,7 +7,9 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <numbers>
 #include <optional>
@@ -1096,4 +1100,172 @@ TEST_CASE("a ray along a turned floor of blocks passes the seams and meets the w
         CHECK((hit->solid == end));
         CHECK(std::abs(hit->distance - length(to - from)) <= 2 * rounding_of({wall}, from));
     }
+}
+
+namespace {
+
+bool same_bits(Vec3 a, Vec3 b) {
+    using Bits = std::array<std::uint32_t, 3>;
+    return std::bit_cast<Bits>(a) == std::bit_cast<Bits>(b);
+}
+
+void check_bits(const SceneSurface &found, const SceneSurface &expected) {
+    REQUIRE((found.solid == expected.solid));
+    REQUIRE(std::bit_cast<std::uint32_t>(found.surface.distance) ==
+            std::bit_cast<std::uint32_t>(expected.surface.distance));
+    REQUIRE(same_bits(found.surface.normal, expected.surface.normal));
+    REQUIRE((found.surface.kind == expected.surface.kind));
+}
+
+void check_bits(const std::optional<SceneSurface> &found, const std::optional<SceneSurface> &expected) {
+    REQUIRE(found.has_value() == expected.has_value());
+    if (found)
+        check_bits(*found, *expected);
+}
+
+void check_bits(const std::optional<SceneHit> &found, const std::optional<SceneHit> &expected) {
+    REQUIRE(found.has_value() == expected.has_value());
+    if (!found)
+        return;
+    check_bits(SceneSurface{found->solid, found->surface}, SceneSurface{expected->solid, expected->surface});
+    REQUIRE(std::bit_cast<std::uint32_t>(found->distance) ==
+            std::bit_cast<std::uint32_t>(expected->distance));
+    REQUIRE(same_bits(found->center, expected->center));
+}
+
+struct TwinScenes {
+    void insert(const Solid &solid) {
+        const SolidHandle handle = scene.insert(solid);
+        loop.insert(solid, handle);
+        handles.push_back(handle);
+    }
+    void remove_one(std::mt19937 &random) {
+        const auto chosen = handles.begin() + static_cast<std::ptrdiff_t>(random() % handles.size());
+        scene.remove(*chosen);
+        loop.remove(*chosen);
+        handles.erase(chosen);
+    }
+    void check(Vec3 from, Vec3 to, float reach, float radius) {
+        CAPTURE(scene.size());
+        CAPTURE(from.x);
+        CAPTURE(from.y);
+        CAPTURE(from.z);
+        CAPTURE(to.x);
+        CAPTURE(to.y);
+        CAPTURE(to.z);
+        CAPTURE(reach);
+        CAPTURE(radius);
+        scene.surfaces_within(from, reach, found);
+        const auto expected = loop.surfaces_within(from, reach);
+        REQUIRE(found.size() == expected.size());
+        for (std::size_t i = 0; i < found.size(); ++i)
+            check_bits(found[i], expected[i]);
+        check_bits(scene.nearest(from, reach), loop.nearest(from, reach));
+        check_bits(scene.sweep(from, to, radius), loop.sweep(from, to, radius));
+        if (!(from == to))
+            check_bits(scene.cast({from, to - from}, reach), loop.cast({from, to - from}, reach));
+        answers += found.size();
+    }
+
+    SolidScene scene{};
+    kinetra::testing::SceneByLoop loop{};
+    std::vector<SolidHandle> handles{};
+    std::vector<SceneSurface> found{};
+    std::size_t answers{};
+};
+
+void ask_twins(TwinScenes &twins, std::mt19937 &random, float half, int questions) {
+    const std::array reaches{0.f, 1e-22f, 0.3f, 1.5f, 8.f, 1e6f, 1e30f, SolidScene::unlimited};
+    const std::array radii{0.f, 0.027f, 0.4f, 12.f, 1e4f};
+    for (int i = 0; i < questions; ++i) {
+        const float room = i % 7 == 0 ? 40 * half : 1.2f * half;
+        const Vec3 from = random_point(random, {-room, -room, -3}, {room, room, 3});
+        Vec3 to = random_point(random, {-room, -room, -3}, {room, room, 3});
+        if (i % 3 == 0)
+            to = from + random_point(random, {-0.1f, -0.1f, -0.1f}, {0.1f, 0.1f, 0.1f});
+        if (i % 4 == 0)
+            to = std::array{Vec3{to.x, from.y, from.z}, Vec3{from.x, to.y, from.z},
+                            Vec3{from.x, from.y, to.z}, from}[random() % 4];
+        const float reach = reaches[random() % reaches.size()];
+        const float radius = radii[random() % radii.size()];
+        twins.check(from, to, reach, radius);
+    }
+}
+
+}
+
+TEST_CASE("every answer is, bit for bit, that of asking all solids in the scene's order") {
+    for (const std::size_t copies : {0u, 1u, 2u, 7u, 8u, 15u}) {
+        CAPTURE(copies);
+        std::mt19937 random{static_cast<unsigned>(30 + copies)};
+        TwinScenes twins;
+        const float half = 1 + 2 * std::sqrt(static_cast<float>(copies));
+        for (const auto &solid : park(static_cast<unsigned>(40 + copies), static_cast<int>(copies), half)) {
+            twins.insert(solid);
+            if (random() % 4 == 0)
+                twins.insert(solid);
+        }
+        ask_twins(twins, random, half, 250);
+        CHECK((copies == 0) == (twins.answers == 0));
+    }
+}
+
+TEST_CASE("every answer stays that of asking all solids while solids come and go") {
+    std::mt19937 random{51};
+    TwinScenes twins;
+    const auto solids = park(52, 16, 7);
+    const std::array<std::size_t, 9> sizes{20, 6, 64, 65, 63, 129, 30, 9, 0};
+    for (const std::size_t size : sizes) {
+        while (twins.scene.size() != size) {
+            const bool grows = twins.scene.size() < size;
+            if (twins.scene.size() > 0 && random() % 5 == 0)
+                twins.remove_one(random);
+            if (grows)
+                twins.insert(solids[random() % solids.size()]);
+            else if (twins.scene.size() > size)
+                twins.remove_one(random);
+            if (random() % 4 == 0)
+                ask_twins(twins, random, 7, 2);
+        }
+        ask_twins(twins, random, 7, 60);
+    }
+}
+
+TEST_CASE("one huge solid among many small ones hides none of them") {
+    std::mt19937 random{53};
+    TwinScenes twins;
+    twins.insert(Solid{box_block({5000, 5000, 0.5f}), {{0, 0, -2}, {}}});
+    twins.insert(Solid{box_block({0.1f, 0.1f, 0.1f}), {{4000, -3000, 0}, {}}});
+    for (const auto &solid : park(54, 12, 6))
+        twins.insert(solid);
+    ask_twins(twins, random, 6, 300);
+    ask_twins(twins, random, 5000, 100);
+}
+
+TEST_CASE("solids side by side on one line answer in the scene's order at every tie") {
+    std::mt19937 random{55};
+    TwinScenes twins;
+    for (int i = 0; i < 90; ++i)
+        twins.insert(Solid{box_block({0.5f, 0.5f, 0.5f}),
+                           {{static_cast<float>(random() % 9), static_cast<float>(random() % 9), 0}, {}}});
+    for (int x = -1; x < 10; ++x)
+        for (int y = -1; y < 10; ++y)
+            for (const float reach : {0.f, 0.5f, 1.f, SolidScene::unlimited}) {
+                const Vec3 at{static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, 0};
+                twins.check(at, at + Vec3{4, 0, 0}, reach, 0);
+                twins.check(at + Vec3{0, 0, 3}, at - Vec3{0, 0, 3}, reach, 0.5f);
+                twins.check({at.x - 0.5f, at.y - 0.5f, 0}, at, reach, 0.2f);
+            }
+}
+
+TEST_CASE("a copied scene answers on its own") {
+    std::mt19937 random{56};
+    TwinScenes twins;
+    for (const auto &solid : park(57, 9, 5))
+        twins.insert(solid);
+    TwinScenes copy = twins;
+    for (int i = 0; i < 40; ++i)
+        copy.remove_one(random);
+    ask_twins(twins, random, 5, 60);
+    ask_twins(copy, random, 5, 60);
 }
