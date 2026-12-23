@@ -118,6 +118,65 @@ TEST_CASE("the answers agree with a schedule played tick by tick") {
                 }
 }
 
+TEST_CASE("jumping from start to start visits every occurrence and nothing else") {
+    const Schedule schedule{.first = 3, .every = 7, .times = 4, .lasting = 2};
+    std::uint64_t tick = 0;
+    for (const std::uint64_t start : {3u, 10u, 17u, 24u}) {
+        CAPTURE(start);
+        const std::optional<std::uint64_t> wait = ticks_to_next_start(schedule, tick);
+        REQUIRE(wait.has_value());
+        tick += *wait;
+        CHECK(tick == start);
+        CHECK(starts_at(schedule, tick));
+    }
+    CHECK(ticks_to_next_start(schedule, tick) == std::nullopt);
+}
+
+TEST_CASE("an update of several ticks misses no start and counts none twice") {
+    const Schedule schedule{.first = 4, .every = 3, .times = 9, .lasting = 1};
+    for (std::uint64_t stride = 1; stride <= 40; ++stride) {
+        CAPTURE(stride);
+        std::uint64_t seen = starts_up_to(schedule, 0), counted = 0;
+        for (std::uint64_t tick = stride; tick < 40 + stride; tick += stride) {
+            const std::uint64_t now = starts_up_to(schedule, tick);
+            counted += now - seen;
+            seen = now;
+        }
+        CHECK(counted == 9);
+    }
+}
+
+TEST_CASE("a schedule that begins late behaves as one that begins at once") {
+    const Schedule early{.first = 2, .every = 6, .times = 3, .lasting = 4};
+    for (const std::uint64_t delay : {std::uint64_t{1} << 32, std::uint64_t{1} << 53, last_tick - 40}) {
+        Schedule late = early;
+        late.first += delay;
+        for (std::uint64_t tick = 0; tick <= 40; ++tick) {
+            CAPTURE(delay);
+            CAPTURE(tick);
+            CHECK(starts_at(late, delay + tick) == starts_at(early, tick));
+            CHECK(starts_up_to(late, delay + tick) == starts_up_to(early, tick));
+            CHECK(running_at(late, delay + tick) == running_at(early, tick));
+            CHECK(ticks_to_next_start(late, delay + tick) == ticks_to_next_start(early, tick));
+        }
+    }
+}
+
+TEST_CASE("the answers are constant expressions, also for settings that validate refuses") {
+    constexpr Schedule twice{.first = 1, .every = 4, .times = 2, .lasting = 2};
+    static_assert(starts_at(twice, 5));
+    static_assert(starts_up_to(twice, 5) == 2);
+    static_assert(running_at(twice, 6) && !running_at(twice, 7));
+    static_assert(ticks_to_next_start(twice, 1) == 4);
+
+    constexpr Schedule refused{.times = 2, .lasting = 1};
+    CHECK_THROWS_AS(validate(refused), std::invalid_argument);
+    static_assert(starts_at(refused, 0) && !starts_at(refused, 1));
+    static_assert(running_at(refused, 0) && !running_at(refused, 1));
+    static_assert(starts_up_to(refused, last_tick) == 1);
+    static_assert(ticks_to_next_start(refused, 0) == std::nullopt);
+}
+
 TEST_CASE("settings that contradict each other are refused") {
     CHECK_THROWS_AS(validate(Schedule{.times = 2}), std::invalid_argument);
     CHECK_THROWS_AS(validate(Schedule{.every = 5, .lasting = 6}), std::invalid_argument);
