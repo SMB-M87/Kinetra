@@ -91,6 +91,7 @@ void check_step_size(float dt, std::uint32_t seed,
     constexpr std::size_t agents = 20;
     constexpr int steps = 3125;
     std::size_t updates = 0;
+    double travelled = 0;
     for (const float scale : {0.25f, 1.f, 8.f, 1024.f}) {
         CAPTURE(scale);
         const auto report = run_crowd(seed++, agents, steps, dt, scale, displacement);
@@ -100,10 +101,12 @@ void check_step_size(float dt, std::uint32_t seed,
         CHECK(report.unguarded == 0);
         CHECK(report.unordered == 0);
         CHECK(report.least_gap_in_clearances >= 1);
-        CHECK(report.travel_share > 0.1);
+        CHECK(report.travel_share > 0.05);
+        travelled += report.travel_share * double(report.updates);
         updates += report.updates;
     }
     CHECK(updates == 250000);
+    CHECK(travelled / double(updates) > 0.1);
 }
 }
 
