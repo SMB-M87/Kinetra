@@ -80,6 +80,8 @@ class ReservationTable {
     bool conflicts(const PlanningShape &shape, const TrajectorySegment &segment,
                    const ReservationFilter &filter = {}) const;
     std::vector<ReservationConflict> conflicts() const;
+    std::vector<std::size_t> conflicting_owners(std::size_t owner,
+                                                const ReservationFilter &filter = {}) const;
 
     std::vector<TimeInterval> safe_intervals(const PlanningShape &shape, Vec2 position,
                                              const ReservationFilter &filter = {}) const;
@@ -117,6 +119,7 @@ class ReservationTable {
                                            detail::QueryMemory &memory) const;
     void candidates(const ConvexShape &shape, float margin, Vec2 from, Vec2 to,
                     const ReservationFilter &filter, std::vector<std::size_t> &result) const;
+    void overlapping(Aabb area, const ReservationFilter &filter, std::vector<std::size_t> &result) const;
     std::size_t share(const PlanningShape &shape);
     void size_cells(Aabb first);
     std::size_t next_id();

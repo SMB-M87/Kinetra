@@ -11,6 +11,7 @@ class Roadmap {
   public:
     std::size_t add_node(Vec2 position);
     void add_edge(std::size_t a, std::size_t b);
+    void remove_last_node();
 
     std::size_t node_count() const { return positions_.size(); }
     Vec2 position(std::size_t node) const;

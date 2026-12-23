@@ -434,7 +434,11 @@ void ReservationTable::clear() {
 void ReservationTable::candidates(const ConvexShape &shape, float margin, Vec2 from, Vec2 to,
                                   const ReservationFilter &filter, std::vector<std::size_t> &result) const {
     const float grow = margin + (settings_.clearance + settings_.geometry.touching_distance) / 2;
-    const Aabb area = swept_bounds(shape, from, to, grow);
+    overlapping(swept_bounds(shape, from, to, grow), filter, result);
+}
+
+void ReservationTable::overlapping(Aabb area, const ReservationFilter &filter,
+                                   std::vector<std::size_t> &result) const {
     const auto add = [&](std::size_t index) {
         if (entries_[index].bounds.overlaps(area) && filter.admits(reservations_[index]))
             result.push_back(index);
@@ -498,6 +502,30 @@ std::vector<ReservationConflict> ReservationTable::conflicts() const {
         if (pair_distance(sa, motion_of(a.segment), sb, motion_of(b.segment), settings_.geometry) < gap)
             result.push_back({pair.first, pair.second});
     }
+    return result;
+}
+
+std::vector<std::size_t> ReservationTable::conflicting_owners(std::size_t owner,
+                                                              const ReservationFilter &filter) const {
+    std::vector<std::size_t> result, near;
+    for (std::size_t own = 0; own < reservations_.size(); ++own) {
+        const Reservation &mine = reservations_[own];
+        if (mine.owner != owner || mine.segment.end < filter.ended_before)
+            continue;
+        const PlanningShape &shape = shapes_[entries_[own].shape].shape;
+        overlapping(entries_[own].bounds, filter, near);
+        for (const std::size_t i : near) {
+            const Reservation &theirs = reservations_[i];
+            if (theirs.owner == owner || std::ranges::find(result, theirs.owner) != result.end())
+                continue;
+            const PlanningShape &other = shapes_[entries_[i].shape].shape;
+            const double gap = double(settings_.clearance) + other.margin + shape.margin;
+            if (pair_distance(other, motion_of(theirs.segment), shape, motion_of(mine.segment),
+                              settings_.geometry) < gap)
+                result.push_back(theirs.owner);
+        }
+    }
+    std::ranges::sort(result);
     return result;
 }
 
