@@ -52,16 +52,23 @@ struct Guest {
     std::vector<Packet> packets{};
     bool left = false;
     bool reads = true;
+    std::size_t most_per_step = any_size;
 
     void step() {
         if (!reads || left || !socket.open())
             return;
         std::array<char, 16 * 1024> chunk{};
         auto got = socket.read(chunk);
-        for (; got.outcome == tcp::Outcome::moved; got = socket.read(chunk))
+        std::size_t taken = 0;
+        while (got.outcome == tcp::Outcome::moved) {
             incoming.insert(incoming.end(), chunk.begin(),
                             chunk.begin() + static_cast<std::ptrdiff_t>(got.bytes));
-        left = got.outcome != tcp::Outcome::would_block;
+            taken += got.bytes;
+            if (taken >= most_per_step)
+                break;
+            got = socket.read(chunk);
+        }
+        left = got.outcome == tcp::Outcome::closed || got.outcome == tcp::Outcome::failed;
         std::size_t used = 0;
         for (;;) {
             auto result = decode(std::span<const std::uint8_t>(incoming).subspan(used), any_size);
@@ -1220,6 +1227,25 @@ TEST_CASE("a client that reads at once gets every large message") {
                 rig.poll();
         }
     }
+    rig.until("every message", [&] { return reader.left || reader.messages().size() >= count; });
+    CHECK(reader.messages().size() == count);
+    CHECK(rig.broker.dropped() == 0);
+}
+
+TEST_CASE("a client that reads a little on every poll gets every message of a burst" *
+          doctest::should_fail()) {
+    constexpr std::size_t size = 400'000, count = 40;
+    Rig rig({.max_packet_bytes = 1024 * 1024, .max_backlog_bytes = 2 * 1024 * 1024});
+    auto &reader = rig.listener("reader", "bulk");
+    reader.most_per_step = 64 * 1024;
+    auto &sender = rig.guest("sender");
+    const auto message = encode(plain("bulk", std::string(size, 'x')));
+    for (std::size_t i = 0; i < count; ++i)
+        for (std::size_t sent = 0; sent < message.size() && !reader.left;) {
+            sent += sender.offer(std::span(message).subspan(sent));
+            if (sent < message.size())
+                rig.poll();
+        }
     rig.until("every message", [&] { return reader.left || reader.messages().size() >= count; });
     CHECK(reader.messages().size() == count);
     CHECK(rig.broker.dropped() == 0);
