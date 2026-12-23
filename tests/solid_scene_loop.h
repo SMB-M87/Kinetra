@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <utility>
@@ -75,6 +76,30 @@ class SceneByLoop {
             hit->solid =
                 std::ranges::find(handles, hit->solid, [](const auto &pair) { return pair.first; })->second;
         return hit;
+    }
+
+    bool closed_at(Vec3 point, Vec3 way) const {
+        constexpr int lanes = 16;
+        const auto largest = [](Vec3 v) { return std::max({std::abs(v.x), std::abs(v.y), std::abs(v.z)}); };
+        const Vec3 along = normalized(way);
+        const Vec3 side = normalized(cross(along, std::abs(along.x) < 0.7f ? Vec3{1, 0, 0} : Vec3{0, 1, 0}));
+        const Vec3 other = cross(along, side);
+        float rounding = largest(point);
+        for (const auto &placed : placed_)
+            if (nearest_surface(placed.solid, point).distance <= 1e-3f)
+                rounding = std::max({rounding, largest(placed.box.min), largest(placed.box.max)});
+        const float aside = 1.6e-5f * rounding, back = 4 * aside;
+        std::array<bool, lanes> open{};
+        for (int lane = 0; lane < lanes; ++lane) {
+            const float angle = 2 * std::numbers::pi_v<float> * static_cast<float>(lane) / lanes;
+            const Vec3 around = side * kinetra::cos(angle) + other * kinetra::sin(angle);
+            open[static_cast<std::size_t>(lane)] =
+                !cast({point + around * aside - along * back, along}, 2 * back);
+        }
+        for (std::size_t lane = 0; lane < open.size(); ++lane)
+            if (open[lane] && open[(lane + 1) % open.size()])
+                return false;
+        return true;
     }
 
   private:
