@@ -6,9 +6,12 @@
 #include <doctest/doctest.h>
 
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 using kinetra::Input;
@@ -34,6 +37,34 @@ struct Screen {
 };
 
 constexpr ui::Rect run_rect{{20, 20}, {80, 16}};
+
+struct GameTheme : ui::Theme {
+    int lives = 3;
+};
+
+struct ThemeMaker {
+    operator ui::Theme() const { return ui::default_theme(); }
+};
+
+template <typename Frame, typename Given>
+concept FrameTakes = requires(const Input &input, Given &&given, ui::FrameState &state) {
+    Frame(input, std::forward<Given>(given), 1.0f, state);
+};
+
+template <typename Frame>
+concept FrameTakesEmptyBraces =
+    requires(const Input &input, ui::FrameState &state) { Frame(input, {}, 1.0f, state); };
+
+template <typename Frame>
+concept FrameTakesFallback =
+    requires(const Input &input, ui::FrameState &state, const std::optional<ui::Theme> &chosen,
+             const ui::Theme &fallback) { Frame(input, chosen.value_or(fallback), 1.0f, state); };
+
+template <typename Frame>
+concept FrameTakesChoiceWithTemporary =
+    requires(const Input &input, ui::FrameState &state, const ui::Theme &own, bool plain) {
+        Frame(input, plain ? ui::default_theme() : own, 1.0f, state);
+    };
 }
 
 TEST_CASE("a click on a button returns true on that frame only, a click beside it never") {
@@ -104,6 +135,43 @@ TEST_CASE("a press dragged onto a button does not press it") {
     screen.device.release_button(MouseButton::left);
     screen.frame(run);
     CHECK_FALSE(pressed);
+}
+
+TEST_CASE("a frame takes a theme that outlives it and refuses a temporary one") {
+    using kinetra::Runtime;
+    using ui::Frame;
+    using ui::FrameState;
+    using ui::Theme;
+    static_assert(std::is_constructible_v<Frame, const Input &, const Theme &, float, FrameState &>);
+    static_assert(std::is_constructible_v<Frame, const Input &, Theme &, float, FrameState &, Runtime *>);
+    static_assert(!std::is_constructible_v<Frame, const Input &, Theme, float, FrameState &>);
+    static_assert(!std::is_constructible_v<Frame, const Input &, const Theme, float, FrameState &>);
+    static_assert(!std::is_constructible_v<Frame, const Input &, Theme, float, FrameState &, Runtime *>);
+}
+
+TEST_CASE("a frame refuses a theme that an expression makes on the spot") {
+    static_assert(!FrameTakesEmptyBraces<ui::Frame>);
+    static_assert(!FrameTakesFallback<ui::Frame>);
+    static_assert(!FrameTakesChoiceWithTemporary<ui::Frame>);
+    static_assert(!FrameTakes<ui::Frame, GameTheme>);
+    static_assert(!FrameTakes<ui::Frame, const ThemeMaker &>);
+}
+
+TEST_CASE("a frame takes a lasting theme however the caller holds it") {
+    static_assert(FrameTakes<ui::Frame, GameTheme &>);
+    static_assert(FrameTakes<ui::Frame, const GameTheme &>);
+    static_assert(FrameTakes<ui::Frame, std::reference_wrapper<const ui::Theme>>);
+}
+
+TEST_CASE("a frame reads the caller's own theme, also when it is made from another frame's") {
+    SyntheticInput device;
+    const Input input = device.next_frame();
+    ui::FrameState state;
+    ui::Theme own = ui::default_theme();
+    const ui::Frame frame(input, own, 1, state);
+    const ui::Frame nested(input, frame.theme(), 2, state);
+    CHECK(&frame.theme() == &own);
+    CHECK(&nested.theme() == &own);
 }
 
 TEST_CASE("two buttons with the same label and card keep apart ids") {
