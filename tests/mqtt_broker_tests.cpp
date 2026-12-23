@@ -18,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -174,22 +175,36 @@ struct Rig {
     }
 
     bool answers(Guest &guest) {
+        constexpr int without_pause = 20, with_pause = 50;
+        constexpr auto longer_than_a_tcp_retry = 300ms;
         const auto before = guest.all<PingResp>().size();
-        guest.send(PingReq{});
-        const auto deadline = std::chrono::steady_clock::now() + 200ms;
-        for (int polls = 0; polls < 50 || std::chrono::steady_clock::now() < deadline; ++polls) {
+        push(guest, PingReq{});
+        const auto deadline = std::chrono::steady_clock::now() + longer_than_a_tcp_retry;
+        for (int polls = 0; polls < without_pause + with_pause || std::chrono::steady_clock::now() < deadline;
+             ++polls) {
             poll();
             if (guest.all<PingResp>().size() > before)
                 return true;
+            if (polls >= without_pause)
+                std::this_thread::sleep_for(1ms);
         }
         return false;
+    }
+
+    void push(Guest &guest, const Packet &packet) {
+        const auto bytes = encode(packet);
+        std::size_t sent = 0;
+        until("room for a message", [&] {
+            sent += guest.offer(std::span(bytes).subspan(sent));
+            return sent == bytes.size();
+        });
     }
 
     std::size_t send_until_held(Guest &sender, const Publish &message) {
         std::size_t sent = 0;
         do {
             REQUIRE(sent < 1000);
-            sender.send(message);
+            push(sender, message);
             ++sent;
         } while (answers(sender));
         return sent;
@@ -1372,20 +1387,22 @@ TEST_CASE("while one receiver hangs, everyone but its publisher goes on") {
 }
 
 TEST_CASE("receivers that hang at the same time cost a publisher the time to catch up only once") {
-    constexpr std::size_t margin = 8;
-    Rig rig;
+    constexpr std::size_t mega = 1024 * 1024;
+    constexpr std::size_t margin = 3;
+    Rig rig({.max_packet_bytes = 4 * mega, .max_backlog_bytes = 16 * mega});
     rig.listener("hung-1", "one").reads = false;
     rig.listener("hung-2", "two").reads = false;
     auto &sender = rig.guest("sender");
-    const std::string large(50'000, 'x');
+    const std::string large(mega / 2, 'x');
     const auto room = rig.send_until_held(sender, plain("one", large));
+    REQUIRE(room > margin);
     auto &other = rig.guest("other");
     for (std::size_t i = 0; i + margin < room; ++i) {
-        other.send(plain("two", large));
+        rig.push(other, plain("two", large));
         REQUIRE(rig.answers(other));
     }
-    for (std::size_t i = 0; i < 2 * margin; ++i)
-        sender.send(plain("two", large));
+    rig.push(sender, plain("two", std::string(4 * mega - 100, 'x')));
+    REQUIRE_FALSE(rig.answers(sender));
     for (int i = 0; i < 25; ++i) {
         CHECK(rig.broker.connected() == 4);
         rig.now += 100ms;
@@ -1460,6 +1477,22 @@ TEST_CASE("a receiver that leaves holds nobody up any longer, also when it is he
     leaving.socket.close();
     CHECK(rig.answers(second));
     CHECK(rig.broker.dropped() == 0);
+}
+
+TEST_CASE("a message that is held up is not lost when its sender is silent meanwhile") {
+    Rig rig;
+    auto &pausing = rig.listener("pausing", "bulk");
+    pausing.reads = false;
+    auto &sender = rig.guest(Connect{.client_id = "sender", .keep_alive_seconds = 1});
+    const auto sent = rig.send_until_held(sender, plain("bulk", std::string(50'000, 'x')));
+    for (int i = 0; i < 20; ++i) {
+        rig.now += 100ms;
+        rig.poll();
+    }
+    CHECK(rig.broker.identifiers() == Names{"pausing", "sender"});
+    pausing.reads = true;
+    rig.until("every message", [&] { return pausing.left || pausing.messages().size() >= sent; });
+    CHECK(pausing.messages().size() == sent);
 }
 
 TEST_CASE("without time to catch up a full backlog drops its receiver at once") {

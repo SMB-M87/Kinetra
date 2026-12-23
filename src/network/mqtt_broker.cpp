@@ -500,8 +500,8 @@ std::string_view Broker::State::overdue_reason(const Session &session) const {
         return "it was refused and did not leave";
     if (session.phase == Phase::greeting && session.nothing_waits && !session.held && waited_long)
         return "it did not send a connect in time";
-    if (session.phase == Phase::connected && session.nothing_waits && session.longest_silence.count() > 0 &&
-        silence > session.longest_silence)
+    if (session.phase == Phase::connected && session.nothing_waits && !session.waits_for_others &&
+        session.longest_silence.count() > 0 && silence > session.longest_silence)
         return "it was silent for longer than one and a half times its keep-alive";
     return {};
 }
