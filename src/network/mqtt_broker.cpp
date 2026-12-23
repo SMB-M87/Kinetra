@@ -560,11 +560,12 @@ void Broker::State::write(Session &session) {
     const auto half = options.max_backlog_bytes / 2;
     const auto most =
         session.crowded ? std::max(max_write_bytes, session.outgoing.size() - half) : max_write_bytes;
+    const auto piece = session.crowded ? half / fewest_polls_to_catch_up + 1 : max_write_bytes;
     std::size_t sent = 0;
     while (sent < session.outgoing.size() && sent < most) {
         const auto rest = std::span<const std::uint8_t>(session.outgoing).subspan(sent);
         const auto part = session.socket.write(
-            {reinterpret_cast<const char *>(rest.data()), std::min(rest.size(), most - sent)});
+            {reinterpret_cast<const char *>(rest.data()), std::min({rest.size(), most - sent, piece})});
         if (part.outcome == tcp::Outcome::would_block)
             break;
         if (part.outcome != tcp::Outcome::moved) {
