@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <utility>
@@ -61,6 +62,53 @@ class SceneByLoop {
     }
     std::optional<SceneHit> sweep(Vec3 from, Vec3 to, float radius) const {
         return first([&](const SolidScene &alone) { return alone.sweep(from, to, radius); });
+    }
+    template <class Ask> std::optional<SceneHit> seam_at(Vec3 point, float reach, Ask ask) const {
+        SolidScene touching;
+        std::vector<std::pair<SolidHandle, SolidHandle>> handles;
+        for (const auto &placed : placed_)
+            if (nearest_surface(placed.solid, point).distance <= reach)
+                handles.emplace_back(touching.insert(placed.solid), placed.handle);
+        if (handles.size() < 2)
+            return std::nullopt;
+        std::optional<SceneHit> hit = ask(touching);
+        if (hit)
+            hit->solid =
+                std::ranges::find(handles, hit->solid, [](const auto &pair) { return pair.first; })->second;
+        return hit;
+    }
+
+    static constexpr int lanes = 16;
+    using Lanes = std::array<std::optional<SceneHit>, lanes>;
+
+    static bool closed(const Lanes &hits) {
+        for (std::size_t lane = 0; lane < hits.size(); ++lane)
+            if (!hits[lane] && !hits[(lane + 1) % hits.size()])
+                return false;
+        return true;
+    }
+    static std::ptrdiff_t lanes_into(const Lanes &hits, Vec3 normal) {
+        return std::ranges::count_if(
+            hits, [&](const auto &hit) { return hit && dot(hit->surface.normal, normal) > 0.999f; });
+    }
+    Lanes lanes_at(Vec3 point, Vec3 way, float travelled) const {
+        const auto largest = [](Vec3 v) { return std::max({std::abs(v.x), std::abs(v.y), std::abs(v.z)}); };
+        const Vec3 along = normalized(way);
+        const Vec3 side = normalized(cross(along, std::abs(along.x) < 0.7f ? Vec3{1, 0, 0} : Vec3{0, 1, 0}));
+        const Vec3 other = cross(along, side);
+        float rounding = largest(point);
+        for (const auto &placed : placed_)
+            if (nearest_surface(placed.solid, point).distance <= 1e-3f)
+                rounding = std::max({rounding, largest(placed.box.min), largest(placed.box.max)});
+        const float aside = 1.6e-5f * rounding, back = 4 * aside, before = std::min(travelled, back);
+        Lanes hits;
+        for (int lane = 0; lane < lanes; ++lane) {
+            const float angle = 2 * std::numbers::pi_v<float> * static_cast<float>(lane) / lanes;
+            const Vec3 around = side * kinetra::cos(angle) + other * kinetra::sin(angle);
+            hits[static_cast<std::size_t>(lane)] =
+                cast({point + around * aside - along * before, along}, before + back);
+        }
+        return hits;
     }
 
   private:

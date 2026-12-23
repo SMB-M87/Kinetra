@@ -65,6 +65,12 @@ class SolidScene {
         float rounding{};
         std::uint32_t slot{};
     };
+    struct Met {
+        const Placed *placed{};
+        float distance{};
+        std::optional<SurfacePoint> surface{};
+    };
+    class SeamSearch;
     class Strips {
       public:
         void reserve(std::size_t solids);
