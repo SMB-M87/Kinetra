@@ -350,7 +350,7 @@ void drop(std::vector<std::size_t> &ids, std::size_t id) {
 
 void ReservationTable::size_cells(Aabb first) {
     const double extent = std::max(double(first.max.x) - first.min.x, double(first.max.y) - first.min.y);
-    cell_size_ = extent > 0 ? extent : 1;
+    cell_size_ = extent > 0 ? 2 * extent : 1;
     cells_.clear();
 }
 
@@ -654,6 +654,7 @@ class SafeIntervalSearch {
     };
     struct Place {
         std::size_t first{no_record}, count{};
+        double to_goal{-1};
     };
 
     std::span<const TimeInterval> intervals(std::size_t node);
@@ -670,9 +671,12 @@ class SafeIntervalSearch {
         return memories_.emplace_back(margin, QueryMemory{}).second;
     }
     Open reached(std::size_t node, std::size_t interval, double departure, double duration, std::size_t move,
-                 Known known) const {
+                 Known known) {
         const double arrival = departure + duration;
-        return {arrival + travel(node, request_.goal), node, interval, arrival, move, departure, known};
+        double &to_goal = places_[node].to_goal;
+        if (to_goal < 0)
+            to_goal = travel(node, request_.goal);
+        return {arrival + to_goal, node, interval, arrival, move, departure, known};
     }
     bool settled(std::size_t node, std::size_t interval, double arrival) const {
         const std::size_t best = best_[places_[node].first + interval];
