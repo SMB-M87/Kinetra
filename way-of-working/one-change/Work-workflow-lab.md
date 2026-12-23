@@ -96,7 +96,10 @@ Which Lab does it build? The open Lab pull request that links yours and changes 
 
 ## When the Lab check is red
 
-The message says which of two things happened: Lab does not build, or it builds but fails its quick tests. It also names both commits. What to do is the same for both.
+The message names both commits and says which of three things happened:
+
+- **Lab does not build,** or **it builds but fails its quick tests.** What to do is the same for both: find your case below.
+- **Its quick tests did not finish.** Perhaps no test failed, so first [find out why they stopped](#when-the-quick-tests-did-not-finish).
 
 **You broke Lab on purpose,** for example by renaming a public function or changing how something moves. Open the fix in Lab as a pull request that links yours and moves `external/Kinetra` to the commit of your branch. Then run the `lab` job again: it now builds the pair. After your merge, the workflow that moves the pointer waits for that Lab pull request.
 
@@ -111,3 +114,12 @@ If the fix in Lab cannot be ready in time, keep the old function one step longer
 **Your Lab pull request is too old.** The job runs the preset `dev-quick` from the Lab it builds. If the branch of your Lab pull request does not have that preset yet, merge Lab's `main` into it.
 
 On `main` the job builds the pair that merged. That is the run you compare with, and it also fills the cache that the next pull requests read.
+
+### When the quick tests did not finish
+
+The time limit most likely stopped them. A test that hangs gets no mark of its own, because the limit of the whole step ends before the limit of one test. So look in this order:
+
+1. **Search the step's log for a test marked Failed, Exception or Timeout.** If there is one, treat it as a failed test, with the cases above.
+2. **No such test?** Note which tests started but have no result, and run the job again.
+3. **The same test is unfinished again?** It probably hangs. Treat it as a failed test too.
+4. **Otherwise compare the step's duration with runs on `main`.** If those are clearly shorter, your change, or the Lab pull request built with it, makes the tests slower. If they are not, Lab's `main` itself runs close to the limit.
