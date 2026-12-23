@@ -2281,9 +2281,8 @@ TEST_CASE("the menu draws an application's name in its accent") {
     CHECK_MESSAGE(inked(runtime, name(1), {1, 0, 1}) == 0, "a name without an accent drew in one");
 }
 
-TEST_CASE("the menu's cards and rows end a long name in dots inside the card") {
-    const std::string name = "WAREHOUSE NORTH WITH TWO AISLE";
-    REQUIRE(name.size() == 30);
+TEST_CASE("the menu's cards, rows and grown card end a long name in dots inside the card") {
+    const std::string name(30, 'M');
     LaunchChoice longest{name, "", {name, name}, 0};
     longest.accent = Color{1, 0, 1};
     const Color heading = ui::default_theme().style(ui::TextRole::heading).color;
@@ -2306,6 +2305,17 @@ TEST_CASE("the menu's cards and rows end a long name in dots inside the card") {
             }
             menu.show_configurations({0, 0});
         }
+        LaunchMenu grown({longest, longest});
+        CHECK_FALSE(grown.update(SyntheticInput().tap(Key::right).next_frame(), runtime.camera.viewport));
+        grown.draw(runtime);
+        grown.draw(runtime);
+        const auto overlay = grown.overlay(runtime.camera.viewport);
+        REQUIRE(overlay);
+        const ui::Rect title = overlay->title;
+        CHECK(inked(runtime, {title.corner, title.corner + title.size}, {1, 0, 1}) > 0);
+        CHECK_MESSAGE(inked(runtime, {{title.right() + 1, title.top()}, {float(width), title.bottom()}},
+                            {1, 0, 1}) == 0,
+                      "the name runs out of the grown card");
     }
 }
 

@@ -208,8 +208,10 @@ bool card_overlay(Frame &frame, const CardOverlayLayout &layout,
         const Theme &theme = frame.theme();
         draw_frame(*runtime, layout.panel, card_frame(theme, true, true), frame.scale());
         draw_picture(frame, layout.picture, picture);
-        draw_text(*runtime, theme, TextRole::title, name, line_origin(frame, layout.title, TextRole::title),
-                  frame.scale(), name_color(theme, accent));
+        draw_text(*runtime, theme, TextRole::title,
+                  clipped_name(theme, TextRole::title, name, panel_width(frame, layout.title.size.x)),
+                  line_origin(frame, layout.title, TextRole::title), frame.scale(),
+                  name_color(theme, accent));
         const Rect text_rect{layout.text.corner,
                              {layout.text.size.x, std::max(0.f, layout.start.top() - layout.text.top())}};
         draw_lines(frame, text_rect, TextRole::body,
