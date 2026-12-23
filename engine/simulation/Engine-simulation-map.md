@@ -12,6 +12,7 @@ Before you write something yourself, look whether it is already here. This page 
 - [Several agents together](#several-agents-together)
 - [Choosing a move](#choosing-a-move)
 - [Running a tick and storing it](#running-a-tick-and-storing-it)
+- [Undoing a change](#undoing-a-change)
 
 [Simulation](Engine-simulation) · [Documentation index](Home)
 
@@ -99,3 +100,21 @@ All files are in [include/kinetra/simulation](https://github.com/SMB-M87/Kinetra
 **Arrows in a paused simulation.** [diagnostic_record.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/diagnostic_record.h), in [looking at a paused simulation](Engine-simulation-diagnostics).
 
 **Comparing two runs, storing one, and logging.** [fingerprint.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/fingerprint.h), [snapshot.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/snapshot.h), [state_text.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/state_text.h), [exact_text.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/exact_text.h) and [log.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/log.h). [Troubleshooting](Work-workbench) shows them at work.
+
+## Undoing a change
+
+Somebody who edits a map moves a wall, sees that it was better before, and wants to go back. `UndoHistory` in [undo_history.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/undo_history.h) remembers whole values, so nobody has to write the reverse of every change:
+
+```cpp
+kinetra::UndoHistory<Map> history(map, 50);
+history.record(changed);  // after each change
+if (history.undo())
+    show(history.current());
+```
+
+- **The bound counts the steps back.** Here `undo` can go back at most 50 times; a further `record` drops the oldest value. With a bound of 0 only the current value is kept.
+- **A new change after an undo ends the old future.** `record` throws away everything that `redo` could still have brought back.
+- **At either end nothing happens.** `undo` and `redo` then return false and leave the current value alone. `can_undo` and `can_redo` tell it beforehand, for a button that should look switched off.
+- **`clear` forgets the steps and keeps the current value,** so after opening another file, `record` its value and then `clear`.
+
+Every step is a full value, so count the memory of a large one. The type only has to be movable.

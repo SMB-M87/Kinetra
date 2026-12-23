@@ -8,6 +8,7 @@ The start menu shows a card with a picture for each game. Rest on a card and it 
 - [The selected card](#the-selected-card)
 - [Pages within pages](#pages-within-pages)
 - [The top bar](#the-top-bar)
+- [A panel of your own over the menu](#a-panel-of-your-own-over-the-menu)
 - [Showing an error](#showing-an-error)
 - [Where things are](#where-things-are)
 - [Picture cards](#picture-cards)
@@ -60,6 +61,18 @@ At the left is `< LAUNCHER`, back to the games. In the middle is the name of the
 
 An application can show a menu of its own inside the game, for example to choose a map. With `LauncherButton::every_page` the button LAUNCHER then shows on every page and only sets `launcher_requested()`. Your game decides what happens.
 
+## A panel of your own over the menu
+
+An application may want more than cards: a panel in which the player types a name, for example. Give `draw` a function as its last argument, and it draws in the menu's own frame:
+
+```cpp
+menu.draw(runtime, message, {}, [&](Runtime &open) { name_panel.draw(open); });
+```
+
+The panel lies over the cards, the overlay and the page arrows, and only an error is drawn over it, so an error can always be read. The frame is already open, so the function calls no `begin` or `end`. What it draws belongs to the frame and shows up in a [saved film](Engine-runtime-history), unlike a note drawn with `draw_over`.
+
+The menu only draws the panel and knows nothing of its place. While the panel is open, keep the clicks and keys meant for it away from `update`, or the cards below answer them too.
+
 ## Showing an error
 
 A file that cannot be opened has to be reported where the player is. Pass the text to `update` *and* to `draw`. The menu then shows it in an [error panel](Engine-ui-messages#error-panel) at the bottom. If only `draw` knows it, clicks go right through the panel to the cards below. `error_closed()` says that the player clicked it away; then remove your message.
@@ -72,9 +85,9 @@ The sizes come from Kinetra's default theme and the colors from the theme of the
 
 ## Picture cards
 
-The cards are ordinary widgets of the [UI kit](Engine-ui), in [cards.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/ui/cards.h), so any screen can use them. `picture_card` draws a picture of 16 by 9 with a name and two lines of text, and says whether it was pressed. A longer text ends in `...`.
+The cards are ordinary widgets of the [UI kit](Engine-ui), in [cards.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/ui/cards.h), so any screen can use them. `picture_card` draws a picture of 16 by 9 with a name and two lines of text, and says whether it was pressed. A name or text that does not fit ends in `...`, so it never runs into the next card. The text is cut at a word and the name [at a letter](Engine-ui-drawing#text-by-its-role), which keeps more of it: two names that differ only near the end are then easier to tell apart.
 
-`card_overlay` draws the larger card over it, one and a half times as wide, with a START button. It stays inside the window; if there is little room, the picture shrinks first. It lies on top, so [cover its place](Engine-ui-frame#when-something-lies-on-top) at the beginning of the next frame. To put something of your own in the picture, such as a running preview, pass no picture and draw in the slot that stays free.
+`card_overlay` draws the larger card over it, one and a half times as wide, with a START button. It stays inside the window; if there is little room, the picture shrinks first. Its name is larger and is cut in the same way, so the menu shows a very long name nowhere in full. It lies on top, so [cover its place](Engine-ui-frame#when-something-lies-on-top) at the beginning of the next frame. To put something of your own in the picture, such as a running preview, pass no picture and draw in the slot that stays free.
 
 ## Limits
 

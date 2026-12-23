@@ -33,6 +33,8 @@ The theme fills in the size and the color. The origin is the top left corner of 
 
 Letters differ in width, so **never count characters** to see whether a text fits. Measure it: `text_width(theme, role, text)` gives the width in panel pixels. `wrap_text` cuts a text into lines, and `fitting_prefix` gives the longest beginning that fits.
 
+A name that a player typed can be longer than its place. `clipped_name(theme, role, name, width)` in [cards.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/ui/cards.h) returns it unchanged when it fits, and otherwise cuts it at a letter and ends it in `...`. `clipped_lines` does the same for a text of several lines, wrapped by word. Both only measure, so they work without a window. In a place too narrow for even the dots, the dots remain.
+
 ## The font
 
 The normal font is Nunito. Drawing letters as pictures would make them blurry when enlarged. Instead the picture stores, for every point, the *distance* to the edge of the letter, and the graphics card draws the edge from that. One picture then gives sharp letters at every size. How the shader does it is in [drawing on the renderer](Engine-runtime-drawing#text).
@@ -45,7 +47,7 @@ The function below the roles is `draw_text(runtime, text, origin, scale, color, 
 
 There is a second font inside the code: small letters of 5 by 7 dots. It serves as a look of its own for a pixel style, and as a safety net. If the graphics driver refuses the shader of the normal font, text is drawn with these dots, so an error message can still be read.
 
-The dots have other widths. For text aligned to the right or centered, measure with `drawn_text_width`, which measures what will really be drawn. Wrapping keeps measuring the normal font, so in the safety net a line can run past its panel. That is accepted: it only has to stay readable.
+The dots have other widths. For text aligned to the right or centered, measure with `drawn_text_width`, which measures what will really be drawn. Wrapping keeps measuring the normal font, so in the safety net a line can run past its panel. That is accepted: it only has to stay readable. The [picture cards](Engine-launcher-overlays-menu#picture-cards) do better: they measure their name, summary and hint in the font that is drawn. Only the long text of the larger card can still run out.
 
 The dot font has capitals, digits and all punctuation of ASCII. Small letters show as capitals and accented letters as blanks.
 
