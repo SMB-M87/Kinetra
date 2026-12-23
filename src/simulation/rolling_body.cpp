@@ -60,6 +60,7 @@ constexpr int bar_ways = 16;
 constexpr int bar_ends = 12;
 constexpr float bar_spread = 0.5f;
 constexpr std::size_t most_sights = 32;
+constexpr float distance_rounding = 1e-5f;
 constexpr float unbounded = std::numeric_limits<float>::infinity();
 
 void require(bool valid, const char *message) {
@@ -274,22 +275,54 @@ class Stepper {
         searched_ = from;
         planes_ = {};
         sights_ = {};
+        for (auto &asked : asked_)
+            std::fill_n(asked.begin(), std::min(near_.size(), most_sights), std::nullopt);
+        rounding_ =
+            touch_gap + distance_rounding * (std::abs(from.x) + std::abs(from.y) + std::abs(from.z) + reach);
     }
 
-    std::optional<Touch> touch(SolidHandle solid, Vec3 center, float radius, float reach) const {
-        const SurfacePoint surface = nearest_surface(scene_.solid(solid), center);
+    struct Asked {
+        Vec3 center;
+        SurfacePoint surface;
+    };
+
+    float least_distance(std::size_t ball, std::size_t near, Vec3 center) const {
+        float least = near_[near].surface.distance - length(center - searched_);
+        if (near < most_sights)
+            if (const auto &last = asked_[ball][near])
+                least = std::max(least, last->surface.distance - length(center - last->center));
+        return least - rounding_;
+    }
+
+    SurfacePoint surface_near(std::size_t ball, std::size_t near, Vec3 center) const {
+        const Solid &solid = scene_.solid(near_[near].solid);
+        if (near >= most_sights)
+            return nearest_surface(solid, center);
+        auto &last = asked_[ball][near];
+        if (!last || last->center != center)
+            last = Asked{center, nearest_surface(solid, center)};
+        return last->surface;
+    }
+
+    std::optional<Touch> touch(std::size_t ball, std::size_t near, Vec3 center, float radius,
+                               float reach) const {
+        if (least_distance(ball, near, center) - radius > reach)
+            return std::nullopt;
+        const SolidHandle solid = near_[near].solid;
+        const SurfacePoint surface = surface_near(ball, near, center);
         if (!(surface.distance - radius <= reach))
             return std::nullopt;
         return Touch{solid, surface, surface.on_surface(center), surface.distance - radius};
     }
 
-    std::optional<Touch> support(Vec3 center, Vec3 up) const {
+    std::optional<Touch> support(std::size_t ball, Vec3 center, Vec3 up) const {
         std::optional<Touch> best;
         const auto rank = [](const Touch &touch) {
             return touch.gap + (touch.surface.kind == SurfaceKind::edge ? joint_height : 0);
         };
-        for (const auto &near : near_) {
-            const auto found = touch(near.solid, center, set_.wheel_radius, set_.track);
+        for (std::size_t near = 0; near < near_.size(); ++near) {
+            const float reach = best ? std::min(set_.track, rank(*best)) : set_.track;
+            const auto found = touch(ball, near, center, set_.wheel_radius, reach);
             if (found && dot(found->surface.normal, up) > support_slope &&
                 (!best || rank(*found) < rank(*best)))
                 best = found;
@@ -343,16 +376,19 @@ class Stepper {
 
     float free_lean(const Place &at, std::size_t axle, float from, float to, float pressed) const {
         const float arm = set_.track / 2;
-        for (const auto &near : near_)
+        for (std::size_t near = 0; near < near_.size(); ++near)
             for (std::size_t side = 0; side < 2; ++side) {
+                const std::size_t ball = 2 * axle + side;
                 const float travel = std::abs(to - from) * arm;
                 if (travel <= touch_gap)
                     return to;
                 const auto gap = [&](float lean) {
-                    return nearest_surface(scene_.solid(near.solid), wheel_centers(at, axle, lean)[side])
-                               .distance -
+                    return surface_near(ball, near, wheel_centers(at, axle, lean)[side]).distance -
                            set_.wheel_radius;
                 };
+                if (least_distance(ball, near, wheel_centers(at, axle, from)[side]) - set_.wheel_radius >
+                    travel)
+                    continue;
                 const float first = gap(from), least = std::min({0.f, pressed, first}) - place_accuracy;
                 if (first - travel >= least)
                     continue;
@@ -381,7 +417,7 @@ class Stepper {
         std::array<std::optional<Touch>, 2> wheels{};
         const auto look = [&] {
             centers = wheel_centers(at, axle, lean);
-            wheels = {support(centers[0], up), support(centers[1], up)};
+            wheels = {support(2 * axle, centers[0], up), support(2 * axle + 1, centers[1], up)};
         };
         const float first = lean;
         for (int round = 0;; ++round) {
@@ -436,8 +472,9 @@ class Stepper {
     void add_ball(Contacts &contacts, const Place &at, Hold hold, std::size_t index, Vec3 center,
                   float radius, const std::optional<Touch> &under,
                   std::optional<SolidHandle> slid = std::nullopt) const {
-        for (const auto &near : near_) {
-            const auto found = touch(near.solid, center, radius, touch_gap);
+        const std::size_t ball = hold == Hold::weight ? wheel_count : index;
+        for (std::size_t near = 0; near < near_.size(); ++near) {
+            const auto found = touch(ball, near, center, radius, touch_gap);
             if (!found || (under && under->solid == found->solid))
                 continue;
             if (under && dot(found->point - under->point, under->surface.normal) <= joint_height)
@@ -1339,15 +1376,17 @@ class Stepper {
 
     float depth(const Place &at) const {
         float deepest = 0;
-        const auto look = [&](Vec3 center, float radius) {
-            for (const auto &near : near_)
-                deepest =
-                    std::max(deepest, radius - nearest_surface(scene_.solid(near.solid), center).distance);
+        const auto look = [&](std::size_t ball, Vec3 center, float radius) {
+            for (std::size_t near = 0; near < near_.size(); ++near)
+                if (!(least_distance(ball, near, center) > radius))
+                    deepest = std::max(deepest, radius - surface_near(ball, near, center).distance);
         };
-        for (std::size_t axle = 0; axle < axle_count; ++axle)
-            for (const Vec3 center : wheel_centers(at, axle, state_.axle_lean[axle]))
-                look(center, set_.wheel_radius);
-        look(at.position, set_.weight_radius);
+        for (std::size_t axle = 0; axle < axle_count; ++axle) {
+            const auto centers = wheel_centers(at, axle, state_.axle_lean[axle]);
+            for (std::size_t side = 0; side < 2; ++side)
+                look(2 * axle + side, centers[side], set_.wheel_radius);
+        }
+        look(wheel_count, at.position, set_.weight_radius);
         return state_.sliding() ? deepest : std::max(deepest, -board_gap(at, 0));
     }
     bool deep(float depth) const { return depth > (1 - swept_part) * set_.wheel_radius; }
@@ -1633,6 +1672,8 @@ class Stepper {
     std::array<float, wheel_count> loads_{}, side_loads_{};
     float weight_load_{}, board_load_{};
     std::array<Swept, wheel_count + 1> swept_{};
+    float rounding_{};
+    mutable std::array<std::array<std::optional<Asked>, most_sights>, wheel_count + 1> asked_{};
     mutable std::array<std::optional<Plane>, most_sights> planes_{};
     mutable std::array<std::array<std::optional<Sight>, most_sights>, bar_count> sights_{};
     Contacts last_;
