@@ -334,9 +334,10 @@ void bind_parts_of(unsigned int program) {
 }
 
 Parts shared(const ShadowParts &parts) {
-    Parts shared{.seen_across = four(parts.across),
-                 .seen_above = four(parts.above),
-                 .division = {static_cast<float>(parts.count), parts.share, 0, 0}};
+    Parts shared{};
+    shared.seen_across = four(parts.across);
+    shared.seen_above = four(parts.above);
+    shared.division = {static_cast<float>(parts.count), parts.share, 0, 0};
     shared.around.fill({1, 1, -1, -1});
     for (std::size_t i = 0; i < parts.count; ++i) {
         const auto &[view, around, middle] = parts.part[i];
