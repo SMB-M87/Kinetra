@@ -54,6 +54,16 @@ void Roadmap::add_edge(std::size_t a, std::size_t b) {
     ++edges_;
 }
 
+void Roadmap::remove_last_node() {
+    if (positions_.empty())
+        throw std::out_of_range("Roadmap::remove_last_node: no node");
+    for (const std::size_t near : neighbors_.back())
+        neighbors_[near].pop_back();
+    edges_ -= neighbors_.back().size();
+    neighbors_.pop_back();
+    positions_.pop_back();
+}
+
 void Roadmap::check_node(std::size_t node) const {
     if (node >= node_count())
         throw std::out_of_range("Roadmap: node out of range");
