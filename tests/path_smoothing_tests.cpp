@@ -899,6 +899,70 @@ TEST_CASE("a clear test never keeps a body from a goal it reaches without one, o
     }
 }
 
+TEST_CASE("a body with no room to spare and with momentum arrives with a clear test") {
+    constexpr float radius = 0.5f * pursuit_cell;
+    std::mt19937 random(1561);
+    int trips = 0, touching = 0;
+    for (int world = 0; world < 60; ++world) {
+        const OccupancyRaster walls = random_walls(random);
+        const auto &grid = walls.navigation();
+        const auto trip = random_trip(grid, random);
+        if (!trip)
+            continue;
+        const auto plan = [&](Vec2 from, Vec2 to) { return grid.path(from, to); };
+        const auto clear = [&](Vec2 a, Vec2 b) { return grid.clear(a, b, {radius, radius}); };
+        const Curve curve = curve_of(PathSmoothing::fillet, radius, 10, 50);
+        RouteFollower follower(
+            {std::numeric_limits<float>::infinity(), 10, ReplanGoal::kept, FailedReplan::keeps_route});
+        Body body;
+        body.radius = radius;
+        body.position = trip->start;
+        Vec2 velocity{};
+        follower.follow(trip->start, trip->goal, smoothed(plan, clear, curve.settings));
+        for (int tick = 0; follower.following() && tick < 3000; ++tick) {
+            const Vec2 target = follower.advance(body.position, 1, pursuit(100, clear));
+            const Vec2 before = body.position;
+            velocity = (velocity + limited((target - before) * 1000, 0.6f)) * 0.9f;
+            body.position = before + velocity;
+            collide_grid(body, walls.view());
+            velocity = body.position - before;
+            touching += !clear(body.position, body.position);
+            follower.arrive(body.position);
+        }
+        ++trips;
+        CAPTURE(world);
+        CHECK_MESSAGE(!follower.following(), "The body stands still in its corridor");
+    }
+    CHECK(trips > 20);
+    CHECK_MESSAGE(touching > 1000, "The body never touches a wall: the test is too easy");
+}
+
+TEST_CASE("pursuit with a clear test never aims at the body itself before the goal") {
+    const auto open = [](Vec2, Vec2) { return true; };
+    const auto walled = [](Vec2, Vec2) { return false; };
+    const std::vector<Vec2> bend{{1, 0}, {1, 1}, {0, 1}, {0, -8}};
+    std::vector<Vec2> route = bend;
+    CHECK(pursuit_target({0, 0}, route, 4) == Vec2{0, 0});
+    CHECK_MESSAGE(route == bend, "Without a clear test the body stands still on the bend");
+    CHECK(pursuit_target({0, 0}, route, 4, open) == Vec2{0, -4});
+    CHECK(route == std::vector<Vec2>{{0, 0}, {0, -8}});
+    route = bend;
+    CHECK(pursuit_target({0, 0}, route, 4, walled) == Vec2{0, -4});
+    CHECK(route == std::vector<Vec2>{{0, 0}, {0, -8}});
+
+    const std::vector<Vec2> straight{{0, 0}, {1, 0}, {2, 0}, {3, 0}, {9, 0}};
+    route = straight;
+    CHECK(pursuit_target({2, 0}, route, 4, walled) == Vec2{6, 0});
+    CHECK(route == std::vector<Vec2>{{2, 0}, {3, 0}, {9, 0}});
+    route = straight;
+    CHECK(pursuit_target({2, 1}, route, 4, walled) != Vec2{2, 1});
+    CHECK_MESSAGE(route == straight, "Off the route a waypoint stays where every way is blocked");
+
+    route = {{1, 0}, {1, 1}};
+    CHECK(pursuit_target({1, 1}, route, 4, walled) == Vec2{1, 1});
+    CHECK(pursuit_target({1, 1}, route, 4, walled) == Vec2{1, 1});
+}
+
 TEST_CASE("pursuit with a clear test scales by a power of two, bit for bit") {
     constexpr float radius = 20, scale = 32;
     std::mt19937 random(890);
