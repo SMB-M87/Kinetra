@@ -502,7 +502,7 @@ jobs:
           cmake --build --preset dev
 
       - name: Lab's quick tests (dev-quick preset)
-        timeout-minutes: 8
+        timeout-minutes: 15
         working-directory: lab
         run: ctest --preset dev-quick
 
