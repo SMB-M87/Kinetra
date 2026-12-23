@@ -1024,6 +1024,7 @@ TEST_CASE("many reservations of every size answer the same in every order of res
     }
     claims.push_back({claims.size(), disc(0.4f), {{{3e6f, 0}, {3e6f, 0}, 0, 9}}});
     std::vector<ReservationTable> alone;
+    alone.reserve(claims.size());
     for (const Claim &claim : claims)
         alone.push_back(table_of({}, {&claim, 1}));
 
@@ -1149,4 +1150,23 @@ TEST_CASE("a mover leaves at the very first and the very last instant of a block
     CHECK(departure(std::nextafter(begin, end)) == end);
     CHECK(departure(std::nextafter(end, begin)) == end);
     CHECK(departure(end) == end);
+}
+
+TEST_CASE("a reservation wider than a float can measure is accepted and in the way of all others") {
+    const float most = std::numeric_limits<float>::max();
+    for (const PlanningShape &huge : {disc(0.2f, most), disc(most), disc(most, most)}) {
+        CAPTURE(huge.margin);
+        CAPTURE(huge.shape.radius);
+        const TrajectorySegment stands{{1e38f, -1e38f}, {1e38f, -1e38f}, 0, 10};
+        const TrajectorySegment small{{3, 4}, {3, 4}, 5, 15};
+        ReservationTable table;
+        table.reserve(0, huge, {&stands, 1});
+        table.reserve(1, disc(0.2f), {&small, 1});
+        check_same(table.conflicting_owners(0), std::vector<std::size_t>{1});
+        check_same(table.conflicting_owners(1), std::vector<std::size_t>{0});
+        CHECK(table.conflicts(disc(0.2f), {{-7, 0}, {8, 0}, 1, 2}));
+        table.release(0);
+        CHECK(!table.conflicts(disc(0.2f), {{-7, 0}, {8, 0}, 1, 2}));
+        CHECK(table.conflicts(huge, {{0, 0}, {0, 0}, 14, 16}));
+    }
 }

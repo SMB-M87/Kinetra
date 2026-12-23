@@ -358,9 +358,16 @@ std::size_t ReservationTable::share(const PlanningShape &shape) {
     return unused;
 }
 
+namespace {
+double finite_part(float at) {
+    constexpr float most = std::numeric_limits<float>::max();
+    return std::clamp(at, -most, most);
+}
+}
+
 ReservationTable::CellRange ReservationTable::cells(double cells_per_length, Aabb bounds) {
     const auto index = [cells_per_length](float at) {
-        const double cell = std::clamp(at * cells_per_length, -last_cell, last_cell);
+        const double cell = std::clamp(finite_part(at) * cells_per_length, -last_cell, last_cell);
         const auto toward_zero = std::int64_t(cell);
         return toward_zero - (cell < double(toward_zero) ? 1 : 0);
     };
@@ -374,10 +381,6 @@ std::uint64_t cell_key(std::int64_t x, std::int64_t y) {
 }
 
 std::size_t ReservationTable::level_for(Aabb bounds) {
-    const auto finite_part = [](float at) {
-        constexpr float most = std::numeric_limits<float>::max();
-        return double(std::clamp(at, -most, most));
-    };
     const double left = finite_part(bounds.min.x), right = finite_part(bounds.max.x);
     const double low = finite_part(bounds.min.y), high = finite_part(bounds.max.y);
     const double farthest = std::max({std::abs(left), std::abs(right), std::abs(low), std::abs(high)});
