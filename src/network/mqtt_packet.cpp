@@ -126,6 +126,10 @@ class Reader {
             require(level == 0, qos_three);
         return Qos::at_most_once;
     }
+    Qos highest_supported_qos(unsigned level) {
+        require(level <= 2, qos_three);
+        return level == 0 ? Qos::at_most_once : Qos::at_least_once;
+    }
 
   private:
     static std::string string_of(std::span<const std::uint8_t> bytes) { return {bytes.begin(), bytes.end()}; }
@@ -213,7 +217,7 @@ Subscribe read_subscribe(Reader &reader) {
         Subscription subscription;
         subscription.filter = reader.text();
         reader.require(topic_filter_valid(subscription.filter), bad_topic_filter);
-        subscription.qos = reader.qos(reader.byte());
+        subscription.qos = reader.highest_supported_qos(reader.byte());
         subscribe.subscriptions.push_back(std::move(subscription));
     }
     return subscribe;

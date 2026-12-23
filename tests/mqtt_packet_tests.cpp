@@ -215,9 +215,8 @@ TEST_CASE("a wrong first byte or fixed length is refused before the body arrives
 }
 
 TEST_CASE("QoS 2 is refused as unsupported and QoS 3 as malformed") {
-    for (const std::string_view hex :
-         {"34", "3c", "50", "62", "70", "82 06 00 01 00 01 61 02", "90 03 00 01 02",
-          "10 13 00 04 4d 51 54 54 04 16 00 00 00 01 61 00 01 74 00 01 70"}) {
+    for (const std::string_view hex : {"34", "3c", "50", "62", "70", "90 03 00 01 02",
+                                       "10 13 00 04 4d 51 54 54 04 16 00 00 00 01 61 00 01 74 00 01 70"}) {
         CAPTURE(hex);
         CHECK(status_of(hex) == DecodeStatus::unsupported);
     }
@@ -227,6 +226,16 @@ TEST_CASE("QoS 2 is refused as unsupported and QoS 3 as malformed") {
         CHECK(status_of(hex) == DecodeStatus::malformed);
     }
     CHECK(status_of("82 0a 00 01 00 01 61 02 00 01 62 04") == DecodeStatus::malformed);
+}
+
+TEST_CASE("a subscribe that asks for QoS 2 is read as asking for QoS 1") {
+    const auto decoded = decode(bytes_of("82 0a 00 01 00 01 61 02 00 01 62 00"), 100);
+    REQUIRE(decoded.status == DecodeStatus::complete);
+    REQUIRE(decoded.packet);
+    CHECK(std::get<Subscribe>(*decoded.packet) ==
+          Subscribe{.packet_id = 1,
+                    .subscriptions = {{.filter = "a", .qos = Qos::at_least_once},
+                                      {.filter = "b", .qos = Qos::at_most_once}}});
 }
 
 TEST_CASE("another protocol version is told apart from a damaged connect") {
