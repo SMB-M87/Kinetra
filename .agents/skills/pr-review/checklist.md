@@ -100,6 +100,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **Trial: let a benchmark count the work of each case (draw calls, bytes sent) next to its time**: a case that draws nothing only looks fast (case: SMB-M87/Kinetra#739; look again at the v0.3.0 retro).
 - **When a change adds a second path (a storage, a fast path), check which path each existing test now takes, and keep a test on the old one.**
 - **When a return value gains a second meaning, open every caller in both repositories and check what it does on the old one**: a caller that stops the game for an open panel also stops it for a press.
+- **When a change lets a second group into a world that could hold one, check every reader of "the one" that names no id (feed, camera, end card, ladder)**: it takes the newcomer for the first (case: SMB-M87/Kinetra-Lab#1545).
 - **When a policy gates a transition, gate every code path that performs it**: search every caller that sets the goal.
 - **Check a grid id before indexing per-cell data with it**: `WeightedGrid::cell` returns `-1` off the grid.
 - **When a pool reuses slots, end the slot's coordination state on refill, keyed by the occupant's generation.**
