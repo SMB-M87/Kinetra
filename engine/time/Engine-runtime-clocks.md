@@ -9,6 +9,7 @@ A screen shows 60 pictures per second, or 144, or fewer when the computer is bus
 - [All of it in one frame](#all-of-it-in-one-frame)
 - [Smooth between two ticks](#smooth-between-two-ticks)
 - [Rules in seconds](#rules-in-seconds)
+- [Rules that repeat or last a while](#rules-that-repeat-or-last-a-while)
 - [Counting per second](#counting-per-second)
 - [Limits](#limits)
 
@@ -64,6 +65,21 @@ After a pause the positions you kept are old. `resumed()` is true in the first f
 ## Rules in seconds
 
 "An enemy reloads after two seconds" has to become ticks. `ticks_in(seconds, ticks_per_second)` rounds to the nearest number, and never to zero, so a short rule does not vanish at a low rate. It never throws: a length that is far too long becomes a number that no run ever reaches.
+
+## Rules that repeat or last a while
+
+A gate opens at tick 10, stays open for 3 ticks, and does so again every 20 ticks. A `Schedule` ([schedule.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/schedule.h)) describes that as `{.first = 10, .every = 20, .lasting = 3}`. All its settings are in ticks, except `times`, which is a count:
+
+- **`first`** is the tick of the first start.
+- **`every`** is the interval between two starts. With 0 it happens once.
+- **`times`** is how often it starts. With 0 it repeats without end.
+- **`lasting`** is how long each occurrence runs. The gate is open at 10, 11 and 12. With 0 it starts but never runs, for something that only happens at a moment.
+
+Four functions answer for any tick. `starts_at` says whether an occurrence starts there, and `running_at` whether one is running. `starts_up_to` counts the starts up to and including that tick, so an update of several ticks misses none. `ticks_to_next_start` gives the wait until the next start after that tick, never 0, and is empty when no start follows.
+
+A schedule remembers nothing: each answer follows from the settings and the tick alone. After a jump, a rewind or a restored snapshot there is nothing to repair.
+
+Call `validate` once when you read the settings, because the four functions do not check them. It throws `std::invalid_argument` for more than one time without an interval, and for an occurrence longer than its interval, since occurrences do not overlap. A setting of 0 seconds must become 0 ticks without `ticks_in`, which would make it 1.
 
 ## Counting per second
 
