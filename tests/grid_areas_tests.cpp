@@ -341,12 +341,13 @@ TEST_CASE("With ties by index no body at all has a path without a shared area, n
 }
 
 TEST_CASE("A half extent that rounding loses can slip through a corner or stand on a wall's edge") {
-    constexpr int side = 1000, wall = 991;
+    constexpr int side = 1000, room = 980, wall = 991;
     WeightedGrid grid({side, side}, {1, 1});
-    for (int column = 0; column < wall; ++column)
-        grid.block(wall * side + column);
-    for (int row = 0; row < wall; ++row)
-        grid.block(row * side + wall);
+    for (int along = room; along < wall; ++along)
+        for (const int line : {room, wall}) {
+            grid.block(line * side + along);
+            grid.block(along * side + line);
+        }
     const GridAreas areas(grid);
     const Vec2 inside{990.5f, 990.5f}, outside{991.5f, 991.5f}, edge{991, 990.5f};
     CHECK(areas.area(inside) != areas.area(outside));
