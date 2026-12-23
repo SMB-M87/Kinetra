@@ -25,7 +25,8 @@ double no_shortcut(int, int) {
 
 WeightedGrid::WeightedGrid(Vec2 dimension, Vec2 size) : cell_size_(size) {
     if (!finite(dimension) || !finite(size) || size.x <= 0 || size.y <= 0 || dimension.x < size.x ||
-        dimension.y < size.y || dimension.x / size.x > 100000 || dimension.y / size.y > 100000)
+        dimension.y < size.y || std::floor(dimension.x / size.x) > 100000 ||
+        std::floor(dimension.y / size.y) > 100000)
         throw std::invalid_argument("Invalid weighted grid dimensions");
     width_ = int(std::floor(dimension.x / size.x));
     height_ = int(std::floor(dimension.y / size.y));

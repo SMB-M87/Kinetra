@@ -30,8 +30,10 @@
 #include <kinetra/simulation/state_machine.h>
 #include <kinetra/simulation/steering.h>
 #include <kinetra/simulation/traffic.h>
+#include <kinetra/simulation/undo_history.h>
 #include <kinetra/simulation/weighted_grid.h>
 #include <kinetra/view/camera.h>
+#include <kinetra/view/edge_mark.h>
 #include <kinetra/view/label_stack.h>
 #include <kinetra/view/layer_set.h>
 #include <kinetra/view/mesh.h>
@@ -505,17 +507,21 @@ int main() {
     gif.finish();
     if (gif.frames() != 1 || !film.str().starts_with("GIF89a"))
         return 71;
+    kinetra::UndoHistory<std::vector<int>> edits({1}, 8);
+    edits.record({1, 2});
+    if (!edits.undo() || edits.current() != std::vector{1} || !edits.redo())
+        return 72;
     const auto message = kinetra::mqtt::encode(kinetra::mqtt::Publish{.topic = "a/b", .payload = "c"});
     if (kinetra::mqtt::decode(message, 64).status != kinetra::mqtt::DecodeStatus::complete ||
         !kinetra::mqtt::topic_matches("a/+", "a/b"))
-        return 72;
+        return 73;
     kinetra::mqtt::MemoryBus bus;
     kinetra::mqtt::MemoryMessenger messenger(bus);
     messenger.subscribe("a/+");
     messenger.publish({"a/b", "c", false});
     const kinetra::mqtt::Client client{kinetra::mqtt::ClientOptions{}};
     if (messenger.poll({}).size() != 1 || client.connected())
-        return 73;
+        return 74;
     kinetra::Navigation navigation;
     navigation.rebuild({{-2, -2}, {2, 2}}, {});
     return navigation.path({}, {1, 1}).empty() ? 1 : 0;

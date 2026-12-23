@@ -99,6 +99,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **Check a grid id before indexing per-cell data with it**: `WeightedGrid::cell` returns `-1` off the grid.
 - **When a pool reuses slots, end the slot's coordination state on refill, keyed by the occupant's generation.**
 - **In seeded logic, draw only through Kinetra's `random.h` or raw generator bits**, never `std::shuffle`, `std::sample` or a standard distribution: they differ between standard libraries.
+- **When a test demands something of every random case, draw the cases with `random.h` or raw generator bits, or run it with libc++ too**: a standard distribution gives other cases there, and a train step's light checks do not show it (case: SMB-M87/Kinetra#819).
 - **Record a characterization constant only from results that round alike on every toolchain** (no C library `sinf`, `cosf`, `expf`), or name the toolchains it holds on.
 - **State the floating-point flags a determinism helper needs, and check the generated code under them.**
 - **Pass every input of a C-library test through a run-time value**: constant arguments test the compiler's folding.
@@ -106,10 +107,16 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **Test a nearest-point query at each shape's own center, axis and middle line, and just beside them, at offsets below the code's tolerance and below 1e-22**: a skipped candidate or an underflowed length gives infinity or NaN there, and random points never land on it.
 - **When a branch tests an eased or computed value for exactly 0, test it after the value has eased there, away from the origin**, not only right after a reset: rounding leaves it beside 0.
 - **When a contact is corrected by dividing by the approach speed, test paths that only just graze**: the correction grows without bound there, and random paths almost never graze.
+- **Test a tie-break on floating-point cost on a floor of the user's size, and with a cell size that is not exact in `float`**: small grids with whole numbers hide the rounding (case: SMB-M87/Kinetra#806).
+- **Test a walk or steering loop over a weighted grid also with two weights far apart (0 and 9, 0 and 30), and count the agents that never arrive**: weights drawn evenly from a range hide the places where it swings (case: SMB-M87/Kinetra#819).
+- **When a change tightens a constraint, recompute every fallback and search bound that was derived from the old set** (case: SMB-M87/Kinetra#833, where the braking target no longer lay inside, so the search found nothing and stopping passed as the answer).
+- **When a fix moves every case of a two-way check to one side, add a case for the other side** (case: SMB-M87/Kinetra#833, where a loop that also checked "slowed, so named" afterwards only checked "free, so not named").
+- **When a function starts to return a result for input it refused before, run that result through the functions that consume it** (case: SMB-M87/Kinetra#806, where `route_target` could not finish a route that `path` had begun to return).
 - **When a query steps along a path, prove the whole step free, not only the place it lands on**: a check at the end alone lets a shallow path jump over a thin part.
 - **Test extracted geometry under translation and another scale of world units.**
 - **Trial: when an exact geometric check guards a call made every frame, test it on a valid shape after turning it and moving it far from the origin**: rounding can break a property that the caller's own data has (case: SMB-M87/Kinetra#700; look again at the v0.3.0 retro).
 - **Keep assertion operands printable** when replacing scalar checks with value types, so failures show values.
+- **Give a file that a test writes a name of its own process**, with the process id in it: CTest runs each doctest case as a process, several at a time, and a shared name makes them fail at random (case: SMB-M87/Kinetra-Lab#1479).
 - **Compare a text file a test reads by its content, never its bytes**: Windows writes `\r\n`.
 - **After a layout change, assert the content whose position must change**, not a control that responds anyway.
 - **Sample the transition between opaque and transparent texels when testing filtered images.**
