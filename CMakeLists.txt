@@ -90,10 +90,7 @@ set_target_properties(kinetra_experiment PROPERTIES CXX_EXTENSIONS OFF)
 
 add_library(kinetra_control src/control/episodes.cpp src/control/record.cpp src/control/socket.cpp)
 add_library(Kinetra::Control ALIAS kinetra_control)
-target_link_libraries(kinetra_control PUBLIC Kinetra::Simulation PRIVATE Kinetra::Experiment)
-if(WIN32)
-    target_link_libraries(kinetra_control PRIVATE ws2_32)
-endif()
+target_link_libraries(kinetra_control PUBLIC Kinetra::Simulation PRIVATE Kinetra::Experiment Kinetra::Network)
 set_target_properties(kinetra_control PROPERTIES CXX_EXTENSIONS OFF)
 
 add_library(kinetra_film src/film/gif.cpp)
@@ -102,6 +99,23 @@ target_compile_features(kinetra_film PUBLIC cxx_std_20)
 target_include_directories(kinetra_film PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include)
 set_target_properties(kinetra_film PROPERTIES CXX_EXTENSIONS OFF)
+
+add_library(kinetra_network
+    src/network/mqtt_broker.cpp
+    src/network/mqtt_client.cpp
+    src/network/mqtt_memory.cpp
+    src/network/mqtt_packet.cpp
+    src/network/mqtt_topic.cpp
+    src/network/tcp.cpp
+)
+add_library(Kinetra::Network ALIAS kinetra_network)
+target_compile_features(kinetra_network PUBLIC cxx_std_20)
+target_include_directories(kinetra_network PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include)
+if(WIN32)
+    target_link_libraries(kinetra_network PRIVATE ws2_32)
+endif()
+set_target_properties(kinetra_network PROPERTIES CXX_EXTENSIONS OFF)
 
 if(KINETRA_BUILD_RUNTIME)
     if(NOT EMSCRIPTEN)
@@ -407,6 +421,21 @@ if(BUILD_TESTING)
         SOURCES tests/cma_es_tests.cpp LIBRARIES Kinetra::Experiment)
     kinetra_add_doctest(kinetra_film_tests PREFIX kinetra_film
         SOURCES tests/film_tests.cpp LIBRARIES Kinetra::Film)
+    kinetra_add_doctest(kinetra_mqtt_packet_tests PREFIX kinetra_mqtt_packet
+        SOURCES tests/mqtt_packet_tests.cpp LIBRARIES Kinetra::Network)
+    kinetra_add_doctest(kinetra_mqtt_client_tests PREFIX kinetra_mqtt_client
+        SOURCES tests/mqtt_client_tests.cpp LIBRARIES Kinetra::Network)
+    kinetra_add_doctest(kinetra_mqtt_broker_tests PREFIX kinetra_mqtt_broker
+        SOURCES tests/mqtt_broker_tests.cpp LIBRARIES Kinetra::Network)
+    if(UNIX AND NOT EMSCRIPTEN)
+        kinetra_add_doctest(kinetra_mqtt_mosquitto_tests PREFIX kinetra_mqtt_mosquitto
+            SOURCES tests/mqtt_mosquitto_tests.cpp LIBRARIES Kinetra::Network
+            SKIP "left out: Mosquitto is not installed" TIMEOUT 120)
+    else()
+        add_custom_target(kinetra_mqtt_mosquitto_tests)
+    endif()
+    kinetra_add_doctest(kinetra_mqtt_memory_tests PREFIX kinetra_mqtt_memory
+        SOURCES tests/mqtt_memory_tests.cpp LIBRARIES Kinetra::Network)
     kinetra_add_doctest(kinetra_tests PREFIX kinetra_behavior
         SOURCES tests/simulation_tests.cpp LIBRARIES Kinetra::Simulation)
 endif()
