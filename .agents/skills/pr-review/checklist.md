@@ -45,6 +45,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **Record every result that verification promises for later before the review starts**, or list it under *Open points*.
 - **When a test plan row checks a CI outcome that a green check does not show, record the run and what its log showed.**
 - **Measure Git history from GitHub or a full clone**, never from a cloud session's shallow checkout.
+- **Trial: when an experiment has a gate with the rule `at_most`, check that every variant it should judge is a candidate, not the baseline**: a gate judges the candidates only, and the baseline is the reference (case: SMB-M87/Kinetra-Lab#1450; look again at the v0.3.0 retro).
 - **When a permission list is meant to unblock a procedure, list every tool call of that procedure, in each session that runs it.**
 
 ## CI and scripts
@@ -86,6 +87,10 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **When a fix splits one step into two calls, test the second call after a first call that did nothing**, with state left from an earlier frame: the early return of the first does not protect the second.
 - **When a longer-lived object stores a function that a session gives it, test a frame after that session is gone.**
 - **When a fix resets one piece of state a call depends on, reset its whole group** (all pack parameters, not one).
+- **Trial: before a TCP socket closes after its last write, read until the other side closes, within a limit, and test it with input that is still arriving**: closing with unread input resets the connection and drops what was not yet delivered (case: SMB-M87/Kinetra#840; look again at the v0.3.0 retro).
+- **Trial: when a fix after the tester's round adds state or a branch, remove each part once and record which test fails**: the tester never saw it (case: SMB-M87/Kinetra#840; look again at the v0.3.0 retro).
+- **Trial: when a limit on work bounds a loop, count the turns that end in waiting too, and time the loop while something waits**: work that is done again and not counted has no limit (case: SMB-M87/Kinetra#845; look again at the v0.3.0 retro).
+- **Trial: when one side waits before it answers, compare its longest wait with the other side's timeout**: with equal limits the side that asks always gives up first (case: SMB-M87/Kinetra#845; look again at the v0.3.0 retro).
 - **Save and restore OpenGL state with the object it belongs to bound** (`GL_READ_BUFFER` belongs to the read framebuffer).
 - **Size a spatial grid's cells from the widest query that runs on it, and test the tuning that widens that query most.**
 - **Count the total cells visited when a query repeats along a route**: a sweep per waypoint can turn cubic.
@@ -95,6 +100,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **Trial: let a benchmark count the work of each case (draw calls, bytes sent) next to its time**: a case that draws nothing only looks fast (case: SMB-M87/Kinetra#739; look again at the v0.3.0 retro).
 - **When a change adds a second path (a storage, a fast path), check which path each existing test now takes, and keep a test on the old one.**
 - **When a return value gains a second meaning, open every caller in both repositories and check what it does on the old one**: a caller that stops the game for an open panel also stops it for a press.
+- **When a change lets a second group into a world that could hold one, check every reader of "the one" that names no id (feed, camera, end card, ladder)**: it takes the newcomer for the first (case: SMB-M87/Kinetra-Lab#1545).
 - **When a policy gates a transition, gate every code path that performs it**: search every caller that sets the goal.
 - **Check a grid id before indexing per-cell data with it**: `WeightedGrid::cell` returns `-1` off the grid.
 - **When a pool reuses slots, end the slot's coordination state on refill, keyed by the occupant's generation.**
@@ -110,9 +116,13 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **Test a tie-break on floating-point cost on a floor of the user's size, and with a cell size that is not exact in `float`**: small grids with whole numbers hide the rounding (case: SMB-M87/Kinetra#806).
 - **Test a walk or steering loop over a weighted grid also with two weights far apart (0 and 9, 0 and 30), and count the agents that never arrive**: weights drawn evenly from a range hide the places where it swings (case: SMB-M87/Kinetra#819).
 - **When a change tightens a constraint, recompute every fallback and search bound that was derived from the old set** (case: SMB-M87/Kinetra#833, where the braking target no longer lay inside, so the search found nothing and stopping passed as the answer).
+- **Trial: when a planner repeats a rule of the simulation, test both from the same input**, also from the agent's real position while it is behind its plan (case: SMB-M87/Kinetra-Lab#1527; look again at the v0.3.0 retro).
+- **Trial: when a report names what causes a state, test a scene in which two causes hold it at once**, one of them a wall: a query for the tightest one names only that (case: SMB-M87/Kinetra-Lab#1450; look again at the v0.3.0 retro).
+- **Trial: test matching or ordering code with two items that do the same job**: the result may not depend on which one comes first in the list (case: SMB-M87/Kinetra-Lab#1428, assigned work; look again at the v0.3.0 retro).
 - **When a fix moves every case of a two-way check to one side, add a case for the other side** (case: SMB-M87/Kinetra#833, where a loop that also checked "slowed, so named" afterwards only checked "free, so not named").
 - **When a function starts to return a result for input it refused before, run that result through the functions that consume it** (case: SMB-M87/Kinetra#806, where `route_target` could not finish a route that `path` had begun to return).
 - **When a query steps along a path, prove the whole step free, not only the place it lands on**: a check at the end alone lets a shallow path jump over a thin part.
+- **Trial: never take a direction from the difference of two computed points that can be nearly equal**, such as a corner and the place where a clipped leg ends: rounding decides where it points; keep the direction the points were made with (case: SMB-M87/Kinetra#844; look again at the v0.3.0 retro).
 - **Test extracted geometry under translation and another scale of world units.**
 - **Trial: when an exact geometric check guards a call made every frame, test it on a valid shape after turning it and moving it far from the origin**: rounding can break a property that the caller's own data has (case: SMB-M87/Kinetra#700; look again at the v0.3.0 retro).
 - **Keep assertion operands printable** when replacing scalar checks with value types, so failures show values.

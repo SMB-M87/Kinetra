@@ -113,7 +113,7 @@ jobs:
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
-          packages="build-essential cmake ninja-build ccache libsdl2-dev libgl-dev libegl-dev libgl1-mesa-dri libegl-mesa0 git ca-certificates python3-venv python3-yaml"
+          packages="build-essential cmake ninja-build ccache libsdl2-dev libgl-dev libegl-dev libgl1-mesa-dri libegl-mesa0 git ca-certificates python3-venv python3-yaml mosquitto mosquitto-clients"
           sources=/etc/apt/sources.list.d/ubuntu.sources
           cp "$sources" /etc/apt/ubuntu.sources.image
           sed -i -E 's#^URIs: http://(archive|security)\.ubuntu\.com/ubuntu/?$#URIs: http://azure.archive.ubuntu.com/ubuntu/#' "$sources"
@@ -191,6 +191,11 @@ jobs:
 
       - name: Full build and test (runtime, warnings as errors, graphics tests with software OpenGL)
         run: cmake --workflow --preset ci
+
+      - name: MQTT against Mosquitto (fails when Mosquitto or its tests are missing)
+        env:
+          KINETRA_REQUIRE_MOSQUITTO: 1
+        run: ctest --preset ci -R '^kinetra_mqtt_mosquitto:' --no-tests=error
 
       - name: Graphics tests on OpenGL ES 3.0 (KINETRA_GLES3)
         run: cmake --workflow --preset gles3

@@ -95,7 +95,7 @@ class LitRenderer {
     void draw_moving() const;
     void draw_translucent(unsigned int program) const;
     void cast_shadows(const LitScene &scene, Vec3 eye);
-    void take_unused_map(FixedSet &set);
+    void take_unused_map(FixedSet &set, const ShadowView &view);
     static void keep_map(std::unique_ptr<ShadowMap> &map, int pixels);
     void open_map(ShadowMap &map, const ShadowView &view) const;
     void make_shadow_programs();
