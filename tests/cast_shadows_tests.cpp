@@ -279,6 +279,30 @@ TEST_CASE("the shadow of a board moves away from under it as the board rises") {
     }
 }
 
+TEST_CASE("a low board within five metres of another has a full shadow") {
+    Stage stage;
+    const auto deck = block({-0.4f, -0.1f, 0}, {0.4f, 0.1f, 0.02f});
+    LitScene scene = plain_day({0, 1, 1});
+    scene.fixed = {ground()};
+    for (const float apart : {2.f, 5.f})
+        for (const float height : {0.08f, 0.15f, 0.3f, 0.6f}) {
+            CAPTURE(apart);
+            CAPTURE(height);
+            scene.moving = {{deck, {grey}, {{0, 0, height}, {}}}, {deck, {grey}, {{apart, 0, height}, {}}}};
+            const Vec3 under{0, -height - 0.01f, 0};
+            const EyeView view = eye_at({0, -2, 0.5f}, under);
+            stage.picture(without_shadows(scene), view);
+            const int sunny = stage.at(view, under);
+            stage.picture(scene, view);
+            const int seen = stage.at(view, under);
+            scene.moving = {{block({-2, -2, 0}, {2, 2, 0.02f}), {grey}, {{0, 0, 3}, {}}}};
+            stage.picture(scene, eye_at({0, -2, 0.5f}, {0, -3, 0}));
+            const int full = stage.at(eye_at({0, -2, 0.5f}, {0, -3, 0}), {0, -3, 0});
+            CHECK(sunny - full > shaded);
+            CHECK(seen <= full + 5);
+        }
+}
+
 TEST_CASE("a surface in the sun gets no stripes of its own shadow, at any slope") {
     Stage stage;
     const auto slab = block({-20, -20, -1}, {20, 20, 0});
