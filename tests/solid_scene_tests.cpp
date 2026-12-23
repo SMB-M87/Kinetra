@@ -28,16 +28,16 @@ namespace {
 std::atomic<std::size_t> allocations{};
 }
 
-void *operator new(std::size_t size) {
+[[gnu::noinline]] void *operator new(std::size_t size) {
     ++allocations;
     if (void *memory = std::malloc(size > 0 ? size : 1))
         return memory;
     throw std::bad_alloc{};
 }
-void operator delete(void *memory) noexcept {
+[[gnu::noinline]] void operator delete(void *memory) noexcept {
     std::free(memory);
 }
-void operator delete(void *memory, std::size_t) noexcept {
+[[gnu::noinline]] void operator delete(void *memory, std::size_t) noexcept {
     std::free(memory);
 }
 
@@ -760,6 +760,143 @@ TEST_CASE("a ray straight down meets a field on every corner, line and border of
             const auto up = scene.cast({{x, y, -10}, {0, 0, 1}});
             REQUIRE(up);
             CHECK(up->center.z == doctest::Approx(-1));
+        }
+}
+
+TEST_CASE("a ball meets a field's outer walls at every step of every side") {
+    const Field field = hills();
+    const auto low = field.bounds().min, high = field.bounds().max;
+    const Vec3 middle{(low.x + high.x) / 2, (low.y + high.y) / 2, 0};
+    constexpr float radius = 0.05f, away = 2;
+    std::mt19937 random{847};
+    const Pose turned{random_point(random, {-3, -3, -3}, {3, 3, 3}), random_rotation(random)};
+    for (const Pose &pose : {Pose{}, turned}) {
+        const SolidScene scene = scene_of({Solid{field, pose}});
+        const auto meet = [&](Vec3 from, Vec3 way) {
+            const auto world = [&](Vec3 local) { return pose.position + rotated(local, pose.rotation); };
+            return scene.sweep(world(from), world(from + way * 2), radius);
+        };
+        for (const Vec3 normal : {Vec3{-1, 0, 0}, Vec3{1, 0, 0}, Vec3{0, -1, 0}, Vec3{0, 1, 0}}) {
+            const bool on_x = normal.x != 0;
+            const Vec3 along = on_x ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
+            const float half = on_x ? (high.y - low.y) / 2 : (high.x - low.x) / 2;
+            const Vec3 wall = middle + normal * (on_x ? (high.x - low.x) / 2 : (high.y - low.y) / 2);
+            const std::size_t steps = (on_x ? field.grid().y : field.grid().x).size() - 1;
+            for (std::size_t step = 0; step < steps; ++step)
+                for (const float slant : {-1.f, 0.f, 1.f}) {
+                    CAPTURE(normal.x);
+                    CAPTURE(normal.y);
+                    CAPTURE(step);
+                    CAPTURE(slant);
+                    const float share = (static_cast<float>(step) + 0.5f) / static_cast<float>(steps);
+                    const Vec3 way = along * (slant * away) - normal * away;
+                    const Vec3 touching = wall + along * (half * (2 * share - 1)) + normal * radius;
+                    const auto hit = meet(touching - way, way);
+                    REQUIRE(hit);
+                    CHECK(hit->distance == doctest::Approx(length(way)).epsilon(1e-4));
+                    CHECK(dot(hit->surface.normal, rotated(normal, pose.rotation)) ==
+                          doctest::Approx(1).epsilon(1e-3));
+                }
+            for (const float end : {-1.f, 1.f}) {
+                CAPTURE(normal.x);
+                CAPTURE(normal.y);
+                CAPTURE(end);
+                const Vec3 past = wall + along * (end * (half + 0.6f * radius)) + normal * (0.8f * radius);
+                const auto hit = meet(past + normal * away, normal * -away);
+                REQUIRE(hit);
+                CHECK(hit->distance == doctest::Approx(away).epsilon(1e-4));
+                CHECK_FALSE(meet(past + along * (end * radius) + normal * away, normal * -away));
+            }
+        }
+    }
+}
+
+TEST_CASE("a ball that rolls beside a ridge on a field's outer wall meets it steps further on") {
+    const std::vector<float> x{0, 0.3f, 0.5f, 1.2f, 1.5f}, y{0, 0.4f, 0.9f, 1.1f, 1.6f, 1.8f};
+    std::vector<float> heights;
+    for (std::size_t row = 0; row < y.size(); ++row)
+        for (std::size_t column = 0; column < x.size(); ++column) {
+            const bool rim = row == 0 || row + 1 == y.size() || column == 0 || column + 1 == x.size();
+            heights.push_back(rim ? 1.f : 0.f);
+        }
+    const Field field{{.x = x, .y = y, .bottom = -0.1f}, heights};
+    constexpr float radius = 0.1f, above = 0.09f, beside = 0.06f;
+    const float touching = std::sqrt(radius * radius - above * above);
+    std::mt19937 random{854};
+    const Pose turned{random_point(random, {-3, -3, -3}, {3, 3, 3}), random_rotation(random)};
+    for (const Pose &pose : {Pose{}, turned}) {
+        const SolidScene scene = scene_of({Solid{field, pose}});
+        for (const Vec3 normal : {Vec3{-1, 0, 0}, Vec3{1, 0, 0}, Vec3{0, -1, 0}, Vec3{0, 1, 0}})
+            for (const bool back : {false, true}) {
+                CAPTURE(normal.x);
+                CAPTURE(normal.y);
+                CAPTURE(back);
+                const bool on_x = normal.x != 0;
+                const Vec3 side = on_x ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
+                const float size = on_x ? y.back() : x.back();
+                const Vec3 corner{normal.x > 0 ? x.back() : 0, normal.y > 0 ? y.back() : 0, 1};
+                const auto beside_wall = [&](float share, float out) {
+                    return corner + side * (size * (back ? 1 - share : share)) + normal * out +
+                           Vec3{0, 0, above};
+                };
+                const Vec3 from = beside_wall(0.1f, beside), touch = beside_wall(0.9f, touching);
+                const auto hit =
+                    scene.sweep(to_world(pose, from), to_world(pose, from + (touch - from) * 1.1f), radius);
+                REQUIRE(hit);
+                CHECK(std::abs(hit->distance - length(touch - from)) < 0.01f);
+                CHECK(hit->surface.kind == SurfaceKind::edge);
+            }
+    }
+}
+
+TEST_CASE("a flat field stops a ball or ray where a block of its size does") {
+    constexpr float none = std::numeric_limits<float>::infinity();
+    const Vec3 half{0.75f, 0.9f, 0.3f};
+    const std::array<FieldGrid, 2> grids{
+        FieldGrid{.x = {0, 1.5f}, .y = {0, 1.8f}, .bottom = 0},
+        FieldGrid{.x = {0, 0.3f, 0.5f, 1.2f, 1.5f}, .y = {0, 0.05f, 0.9f, 1.1f, 1.6f, 1.8f}, .bottom = 0}};
+    std::mt19937 random{855};
+    for (const auto &grid : grids)
+        for (const float far : {0.f, 30.f}) {
+            CAPTURE(grid.x.size());
+            CAPTURE(far);
+            const Quaternion rotation = random_rotation(random);
+            const Pose pose{{far, far / 2, 0.5f}, rotation};
+            const Solid field{Field{grid, std::vector<float>(grid.x.size() * grid.y.size(), 2 * half.z)},
+                              pose};
+            const Solid block{box_block(half), Pose{to_world(pose, half), rotation}};
+            const SolidScene fields = scene_of({field}), blocks = scene_of({block});
+            std::array<int, 6> faces{};
+            for (int i = 0; i < 6000; ++i) {
+                const float radius = std::array{0.f, 0.05f, 0.4f, 2.f}[static_cast<std::size_t>(i % 4)];
+                const float room = radius + (i % 3 == 0 ? 20.f : 0.5f);
+                const Vec3 around{room, room, room};
+                const Vec3 from = to_world(pose, random_point(random, -around, half * 2 + around));
+                const Vec3 aim = to_world(pose, random_point(random, -half * 0.5f, half * 2.5f));
+                const Vec3 to = from + (aim - from) * uniform_between(random, 0.5f, 3);
+                const float margin = 2 * rounding_of({field, block}, from);
+                if (nearest_surface(block, from).distance < radius + 2 * margin)
+                    continue;
+                CAPTURE(i);
+                CAPTURE(radius);
+                const auto met = [&](const SolidScene &scene, float size) {
+                    const auto hit = scene.sweep(from, to, size);
+                    return hit ? hit->distance : none;
+                };
+                const float distance = met(fields, radius);
+                REQUIRE(distance >= met(blocks, radius + margin) - margin);
+                REQUIRE(distance <= met(blocks, std::max(radius - margin, 0.f)) + margin);
+                if (const auto hit = fields.sweep(from, to, radius)) {
+                    const Vec3 normal = rotated(hit->surface.normal, conjugate(rotation));
+                    for (std::size_t face = 0; face < faces.size(); ++face) {
+                        const float sign = face % 2 ? 1.f : -1.f;
+                        const float toward = std::array{normal.x, normal.y, normal.z}[face / 2];
+                        faces[face] += toward * sign > 0.999f;
+                    }
+                }
+            }
+            for (const int hits : faces)
+                CHECK(hits > 30);
         }
 }
 
