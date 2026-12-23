@@ -162,3 +162,69 @@ TEST_CASE("a pixel canvas refuses a size, a shape and a color that are none") {
     }
     CHECK(drawn(canvas) == Rows(2, ".."));
 }
+
+TEST_CASE("a circle anywhere near the canvas covers exactly the pixels whose centers lie within its radius") {
+    constexpr int width = 8, height = 6;
+    for (int radius = 1; radius <= 24; ++radius)
+        for (int middle_y = -14; middle_y <= 2 * height + 14; ++middle_y)
+            for (int middle_x = -14; middle_x <= 2 * width + 14; ++middle_x) {
+                Rows expected(height, std::string(width, '.'));
+                for (int y = 0; y < height; ++y)
+                    for (int x = 0; x < width; ++x) {
+                        const int across = 2 * x + 1 - middle_x, down = 2 * y + 1 - middle_y;
+                        if (across * across + down * down <= radius * radius)
+                            expected[std::size_t(y)][std::size_t(x)] = '#';
+                    }
+                const Vec2 center{float(middle_x) / 2, float(middle_y) / 2};
+                if (circle(center, float(radius) / 2) == expected)
+                    continue;
+                CAPTURE(center.x);
+                CAPTURE(center.y);
+                CAPTURE(radius);
+                FAIL_CHECK("the circle covers other pixels");
+            }
+}
+
+TEST_CASE("a circle that ends before the canvas draws nothing, however far away and large it is") {
+    const Rows empty(6, "........");
+    for (const float far : {1e3f, 1e6f, 1e9f, 1e12f, 1e30f})
+        for (const Vec2 side : {Vec2{-1, 0}, Vec2{1, 0}, Vec2{0, -1}, Vec2{0, 1}}) {
+            CAPTURE(far);
+            CAPTURE(side.x);
+            CAPTURE(side.y);
+            CHECK(circle(side * far, far * 0.75f) == empty);
+        }
+}
+
+TEST_CASE("rectangles that share edges between two pixels leave no gap and do not overlap") {
+    const std::array<float, 5> columns{0, 1.25f, 2.5f, 4.75f, 6}, rows{0, 0.75f, 1.5f, 2.25f, 4};
+    const auto tiled = [&](bool backwards) {
+        PixelCanvas canvas(6, 4, black);
+        for (std::size_t step = 0; step < 16; ++step) {
+            const std::size_t tile = backwards ? 15 - step : step;
+            const std::size_t column = tile % 4, row = tile / 4;
+            const Vec2 corner{columns[column], rows[row]};
+            canvas.rectangle({corner, Vec2{columns[column + 1], rows[row + 1]} - corner},
+                             {1, float(tile) / 15, 0});
+        }
+        return canvas;
+    };
+    const PixelCanvas forwards = tiled(false), backwards = tiled(true);
+    CHECK_MESSAGE(drawn(forwards) == Rows(4, "######"), "a gap between two rectangles");
+    CHECK_MESSAGE(std::ranges::equal(forwards.pixels(), backwards.pixels()), "two rectangles overlap");
+}
+
+TEST_CASE("an outline is its rectangle without the rectangle its width further in") {
+    for (const Rect area : {Rect{{1, 1}, {5, 4}}, Rect{{-2, -1}, {6, 5}}, Rect{{3, 2}, {9, 9}},
+                            Rect{{-4, -4}, {20, 20}}, Rect{{2, 1}, {3, 1}}})
+        for (const float width : {1.f, 2.f, 3.f, 12.f}) {
+            CAPTURE(area.left());
+            CAPTURE(width);
+            const Rows expected = on_canvas(7, 6, [&](PixelCanvas &canvas) {
+                canvas.rectangle(area, white);
+                canvas.rectangle({area.corner + Vec2{width, width}, area.size - Vec2{width, width} * 2},
+                                 black);
+            });
+            CHECK(outline(area, width) == expected);
+        }
+}
