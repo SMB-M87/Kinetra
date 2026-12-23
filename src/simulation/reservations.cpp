@@ -44,6 +44,7 @@ namespace {
 using detail::GrownShape;
 constexpr double infinity = std::numeric_limits<double>::infinity();
 constexpr double max_cell_coordinate = 1e9;
+constexpr double shortest_move = 1e-70;
 constexpr std::int64_t most_cells_per_entry = 64;
 
 double dot(Point a, Point b) {
@@ -69,8 +70,9 @@ struct SegmentMotion {
 SegmentMotion motion_of(const TrajectorySegment &segment) {
     const Point from = point(segment.from);
     const double span = segment.end - segment.start;
-    const Point velocity =
-        segment.from == segment.to || !(span > 0) ? Point{0, 0} : (point(segment.to) - from) * (1 / span);
+    const Point velocity = segment.from == segment.to || !(span > shortest_move)
+                               ? Point{0, 0}
+                               : (point(segment.to) - from) * (1 / span);
     return {from, velocity, segment.start, segment.end};
 }
 
@@ -270,8 +272,16 @@ void merge(std::vector<TimeInterval> &intervals) {
 }
 }
 
+namespace {
+bool within_reach(Vec2 p) {
+    return std::abs(p.x) <= max_planning_coordinate && std::abs(p.y) <= max_planning_coordinate;
+}
+}
+
 void validate(const PlanningShape &shape) {
     validate(shape.shape);
+    if (!std::ranges::all_of(shape.shape.core(), within_reach))
+        throw std::invalid_argument("PlanningShape: core points must lie within max_planning_coordinate");
     if (shape.shape.count > PlanningShape::max_points)
         throw std::invalid_argument("PlanningShape: too many core points");
     if (!std::isfinite(shape.margin) || shape.margin < 0)
@@ -279,12 +289,16 @@ void validate(const PlanningShape &shape) {
 }
 
 void validate(const TrajectorySegment &segment) {
-    if (!finite(segment.from) || !finite(segment.to))
-        throw std::invalid_argument("TrajectorySegment: points must be finite");
+    if (!within_reach(segment.from) || !within_reach(segment.to))
+        throw std::invalid_argument(
+            "TrajectorySegment: points must be finite and within max_planning_coordinate");
     if (!std::isfinite(segment.start) || std::isnan(segment.end) || segment.end < segment.start)
         throw std::invalid_argument("TrajectorySegment: end must not precede a finite start");
     if (!std::isfinite(segment.end) && segment.from != segment.to)
         throw std::invalid_argument("TrajectorySegment: only a standing segment may last forever");
+    if (std::abs(segment.start) > max_planning_time ||
+        (std::isfinite(segment.end) && segment.end > max_planning_time))
+        throw std::invalid_argument("TrajectorySegment: times must lie within max_planning_time");
 }
 
 Vec2 position_at(const TrajectorySegment &segment, double time) {

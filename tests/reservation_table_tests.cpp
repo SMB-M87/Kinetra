@@ -889,3 +889,70 @@ TEST_CASE("what a table accepts never makes a later question throw") {
     CHECK_NOTHROW(table.conflicts());
     CHECK_NOTHROW(table.conflicting_owners(0));
 }
+
+TEST_CASE("every question answers up to the limits of a reservation, and beyond them nothing is reserved") {
+    const float far = max_planning_coordinate;
+    const double late = max_planning_time;
+    const PlanningShape small = disc(0.2f, 0.1f);
+    const PlanningShape wide{convex_hull(std::vector<Vec2>{{-far, -far}, {far, -far}, {far, far}}, 1), 1};
+    const std::vector<Claim> claims{
+        {0, small, {{{-far, -far}, {far, far}, 0, 10}}}, {1, small, {{{far, far}, {-far, -far}, 0, 10}}},
+        {2, wide, {{{far, -far}, {-far, far}, 0, 10}}},  {3, wide, {{{-far, far}, {far, -far}, -late, late}}},
+        {4, small, {{{7, 0}, {7, 0}, -late, infinity}}}, {5, small, {{{7, 0}, {7, 0}, late, infinity}}},
+        {6, small, {{{90, 0}, {91, 0}, 0, 1e-310}}},     {7, small, {{{90, 0}, {92, 0}, 0, 1e-200}}}};
+    ReservationTable table = table_of({}, claims);
+    REQUIRE(table.reservations().size() == claims.size());
+    CHECK_FALSE(table.conflicts().empty());
+    for (const Claim &claim : claims) {
+        const TrajectorySegment &segment = claim.segments[0];
+        CHECK(table.conflicts(claim.shape, segment));
+        check_same(table.conflicting_owners(claim.owner), owners_in_conflict(table, claim.owner));
+        for (const Vec2 at : {segment.from, segment.to})
+            for (const TimeInterval &safe : table.safe_intervals(claim.shape, at))
+                CHECK(safe.begin < safe.end);
+        for (const TimeInterval &blocked :
+             table.blocked_departures(claim.shape, segment.from, segment.to, 10))
+            CHECK(blocked.begin <= blocked.end);
+    }
+    const auto with_four = table.conflicting_owners(4), with_six = table.conflicting_owners(6);
+    CHECK(std::ranges::find(with_four, 5u) != with_four.end());
+    CHECK(std::ranges::find(with_six, 7u) != with_six.end());
+
+    const float farther = std::nextafter(far, std::numeric_limits<float>::infinity());
+    const double later = std::nextafter(late, infinity);
+    const auto refuses = [&](const PlanningShape &shape, const TrajectorySegment &segment) {
+        CHECK_THROWS_AS(table.reserve(8, shape, {&segment, 1}), std::invalid_argument);
+        CHECK_THROWS_AS(table.conflicts(shape, segment), std::invalid_argument);
+        CHECK(table.reservations().size() == claims.size());
+    };
+    for (const Vec2 beyond : {Vec2{farther, 0}, Vec2{-farther, 0}, Vec2{0, farther}, Vec2{0, -farther}}) {
+        refuses(small, {beyond, {0, 0}, 0, 1});
+        refuses(small, {{0, 0}, beyond, 0, 1});
+        refuses({convex_hull(std::vector<Vec2>{{0, 0}, beyond}), 0}, {{0, 0}, {0, 0}, 0, 1});
+    }
+    refuses(small, {{0, 0}, {0, 0}, -later, 1});
+    refuses(small, {{0, 0}, {0, 0}, later, infinity});
+    refuses(small, {{0, 0}, {0, 0}, 0, later});
+}
+
+TEST_CASE("an owner the filter ignores can still be asked about, for what it holds from the bound on") {
+    const PlanningShape shape = disc(0.2f, 0.1f);
+    const std::vector<Claim> claims{
+        {0, shape, {{{0, 0}, {0, 0}, 0, 10}, {{5, 0}, {5, 0}, 10, 20}}},
+        {1, shape, {{{0, 0}, {0, 0}, 5, 30}}},
+        {2, shape, {{{5, 0}, {5, 0}, 15, 30}}},
+        {3, shape, {{{5, 0}, {5, 0}, 15, 30}}},
+    };
+    const ReservationTable table = table_of({}, claims);
+    const std::vector<std::uint8_t> itself{1, 0, 0, 0}, itself_and_another{1, 0, 1, 0};
+    const auto owners = [&](std::span<const std::uint8_t> ignored, double bound) {
+        return table.conflicting_owners(0, {ignored, bound});
+    };
+    using Owners = std::vector<std::size_t>;
+    CHECK(owners(itself, -infinity) == Owners{1, 2, 3});
+    CHECK(owners(itself, 10) == Owners{1, 2, 3});
+    CHECK(owners(itself, 12) == Owners{2, 3});
+    CHECK(owners({}, 12) == Owners{2, 3});
+    CHECK(owners(itself_and_another, 12) == Owners{3});
+    CHECK(owners(itself, 21).empty());
+}

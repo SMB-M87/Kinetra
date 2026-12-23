@@ -17,6 +17,9 @@ struct QueryMemory;
 class SafeIntervalSearch;
 }
 
+inline constexpr float max_planning_coordinate = 1e38f;
+inline constexpr double max_planning_time = 1e300;
+
 struct PlanningShape {
     ConvexShape shape;
     float margin{};
