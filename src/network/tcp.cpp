@@ -16,6 +16,8 @@
 #include <cerrno>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <poll.h>
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -24,6 +26,7 @@
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace kinetra::tcp {
@@ -45,6 +48,23 @@ bool prepare(Native handle) {
 int select_range(Native) {
     return 0;
 }
+bool connect_pending() {
+    return WSAGetLastError() == WSAEWOULDBLOCK;
+}
+Attempt attempt_of(Native handle) {
+    fd_set done;
+    fd_set failed;
+    FD_ZERO(&done);
+    FD_ZERO(&failed);
+    FD_SET(handle, &done);
+    FD_SET(handle, &failed);
+    timeval at_once{};
+    const int ready = ::select(0, nullptr, &done, &failed, &at_once);
+    if (ready == 0)
+        return Attempt::pending;
+    return ready > 0 && !FD_ISSET(handle, &failed) ? Attempt::done : Attempt::failed;
+}
+constexpr int write_end = SD_SEND;
 #else
 using Native = int;
 using Length = std::size_t;
@@ -62,6 +82,20 @@ bool prepare(Native handle) {
 int select_range(Native handle) {
     return handle + 1;
 }
+bool connect_pending() {
+    return errno == EINPROGRESS || errno == EINTR;
+}
+Attempt attempt_of(Native handle) {
+    pollfd watched{handle, POLLOUT, 0};
+    const int ready = ::poll(&watched, 1, 0);
+    if (ready == 0 || (ready < 0 && errno == EINTR))
+        return Attempt::pending;
+    int problem = 0;
+    socklen_t length = sizeof problem;
+    const bool known = ::getsockopt(handle, SOL_SOCKET, SO_ERROR, &problem, &length) == 0;
+    return ready > 0 && known && problem == 0 ? Attempt::done : Attempt::failed;
+}
+constexpr int write_end = SHUT_WR;
 #endif
 
 #if defined(MSG_NOSIGNAL)
@@ -83,6 +117,19 @@ void keep_signals_away([[maybe_unused]] Native handle) {
     const int on = 1;
     ::setsockopt(handle, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
 #endif
+}
+
+void send_small_packets_at_once(Native handle) {
+    const int on = 1;
+    ::setsockopt(handle, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char *>(&on), sizeof on);
+}
+
+sockaddr_in endpoint(std::uint32_t address, std::uint16_t port) {
+    sockaddr_in end{};
+    end.sin_family = AF_INET;
+    end.sin_port = htons(port);
+    end.sin_addr.s_addr = htonl(address);
+    return end;
 }
 
 timeval timeout_of(std::chrono::milliseconds wait) {
@@ -113,6 +160,16 @@ Library::Library() = default;
 Library::~Library() = default;
 #endif
 
+std::optional<std::uint32_t> ipv4_address(std::string_view host) {
+    if (host == "localhost")
+        return INADDR_LOOPBACK;
+    in_addr address{};
+    const std::string text(host);
+    if (host.find('\0') != std::string_view::npos || ::inet_pton(AF_INET, text.c_str(), &address) != 1)
+        return std::nullopt;
+    return ntohl(address.s_addr);
+}
+
 Socket::~Socket() {
     close();
 }
@@ -142,16 +199,37 @@ Socket Socket::listen(std::uint16_t port, int waiting_clients) {
     const int on = 1;
     ::setsockopt(handle, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
 #endif
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_port = htons(port);
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    const auto address = endpoint(INADDR_LOOPBACK, port);
     require(::bind(handle, reinterpret_cast<const sockaddr *>(&address), sizeof address) == 0,
             "the port is in use or not allowed");
     require(::listen(handle, waiting_clients) == 0, "cannot listen");
     require(prepare(handle), "cannot set up the socket");
     require(listener.port() != 0, "no port");
     return listener;
+}
+
+Socket Socket::connect(std::uint32_t address, std::uint16_t port) {
+    Socket socket(static_cast<std::intptr_t>(::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)));
+    if (!socket.open())
+        return socket;
+    const Native handle = native(socket.handle_);
+    const auto end = endpoint(address, port);
+    if (!prepare(handle) || (::connect(handle, reinterpret_cast<const sockaddr *>(&end), sizeof end) != 0 &&
+                             !connect_pending())) {
+        socket.close();
+        return socket;
+    }
+    keep_signals_away(handle);
+    send_small_packets_at_once(handle);
+    return socket;
+}
+
+Attempt Socket::attempt() const {
+    return attempt_of(native(handle_));
+}
+
+void Socket::finish_writing() const {
+    ::shutdown(native(handle_), write_end);
 }
 
 std::uint16_t Socket::port() const {

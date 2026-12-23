@@ -3,7 +3,9 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <string_view>
 
 namespace kinetra::tcp {
 
@@ -22,6 +24,10 @@ struct Transfer {
     std::size_t bytes{};
 };
 
+enum class Attempt : std::uint8_t { pending, done, failed };
+
+std::optional<std::uint32_t> ipv4_address(std::string_view host);
+
 class Socket {
   public:
     Socket() = default;
@@ -32,10 +38,14 @@ class Socket {
     Socket &operator=(Socket &&other) noexcept;
 
     static Socket listen(std::uint16_t port, int waiting_clients);
+    static Socket connect(std::uint32_t address, std::uint16_t port);
 
     bool open() const { return handle_ != none; }
     void close();
     std::uint16_t port() const;
+
+    Attempt attempt() const;
+    void finish_writing() const;
 
     Socket accept() const;
     Transfer read(std::span<char> bytes) const;

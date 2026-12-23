@@ -1,0 +1,620 @@
+#include <kinetra/network/detail/tcp.h>
+#include <kinetra/network/mqtt_client.h>
+#include <kinetra/network/mqtt_packet.h>
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+using namespace std::chrono_literals;
+using namespace kinetra::mqtt;
+
+#if defined(__EMSCRIPTEN__)
+
+TEST_CASE("the client says on the web that it is not available") {
+    CHECK_THROWS_AS(Client{ClientOptions{}}, std::runtime_error);
+}
+
+#else
+
+namespace {
+
+namespace tcp = kinetra::tcp;
+using Bytes = std::vector<std::uint8_t>;
+using Time = Messenger::Time;
+
+constexpr std::size_t any_size = 64 * 1024 * 1024;
+
+struct Peer {
+    tcp::Library library{};
+    tcp::Socket listener = tcp::Socket::listen(0, 4);
+    std::uint16_t port = listener.port();
+    tcp::Socket client{};
+    Bytes incoming{};
+    std::vector<Packet> packets{};
+    int accepted = 0;
+    bool client_left = false;
+    bool reads = true;
+
+    void step() {
+        if (!client.open() && listener.open()) {
+            client = listener.accept();
+            if (!client.open())
+                return;
+            ++accepted;
+            client_left = false;
+            incoming.clear();
+        }
+        if (reads && client.open())
+            read();
+    }
+
+    void read() {
+        std::array<char, 4096> chunk{};
+        auto got = client.read(chunk);
+        for (; got.outcome == tcp::Outcome::moved; got = client.read(chunk))
+            incoming.insert(incoming.end(), chunk.begin(),
+                            chunk.begin() + static_cast<std::ptrdiff_t>(got.bytes));
+        std::size_t used = 0;
+        for (;;) {
+            auto result = decode(std::span<const std::uint8_t>(incoming).subspan(used), any_size);
+            if (result.status == DecodeStatus::incomplete)
+                break;
+            REQUIRE(result.status == DecodeStatus::complete);
+            packets.push_back(std::move(*result.packet));
+            used += result.bytes;
+        }
+        incoming.erase(incoming.begin(), incoming.begin() + static_cast<std::ptrdiff_t>(used));
+        if (got.outcome != tcp::Outcome::would_block)
+            leave();
+    }
+
+    void leave() {
+        client.close();
+        client_left = true;
+    }
+
+    std::size_t write(std::span<const std::uint8_t> bytes) const {
+        const auto sent = client.write({reinterpret_cast<const char *>(bytes.data()), bytes.size()});
+        REQUIRE((sent.outcome == tcp::Outcome::moved || sent.outcome == tcp::Outcome::would_block));
+        return sent.bytes;
+    }
+
+    void send(const Packet &packet) const {
+        const auto bytes = encode(packet);
+        REQUIRE(write(bytes) == bytes.size());
+    }
+
+    template <typename Kind> std::vector<Kind> all() const {
+        std::vector<Kind> found;
+        for (const auto &packet : packets)
+            if (const auto *held = std::get_if<Kind>(&packet))
+                found.push_back(*held);
+        return found;
+    }
+};
+
+struct Rig {
+    Peer peer{};
+    ClientOptions options{};
+    std::unique_ptr<Client> client{};
+    std::vector<Message> arrived{};
+    Time now{};
+
+    explicit Rig(const std::function<void(ClientOptions &)> &change = {}) {
+        options.port = peer.port;
+        options.client_id = "tester";
+        if (change)
+            change(options);
+        client = std::make_unique<Client>(options);
+    }
+
+    void poll() {
+        for (auto &message : client->poll(now))
+            arrived.push_back(std::move(message));
+    }
+
+    void until(std::string_view what, const std::function<bool()> &done) {
+        const auto deadline = std::chrono::steady_clock::now() + 20s;
+        while (!done()) {
+            REQUIRE_MESSAGE(std::chrono::steady_clock::now() < deadline, "waited in vain for: ", what);
+            poll();
+            peer.step();
+        }
+    }
+
+    void greet() {
+        const auto before = client->connections();
+        const auto greetings = peer.all<Connect>().size();
+        until("a connect", [&] { return peer.all<Connect>().size() > greetings; });
+        peer.send(ConnAck{});
+        until("a connection", [&] { return client->connections() > before; });
+    }
+
+    void until_lost() {
+        until("a lost connection", [&] { return client->state() == ClientState::waiting; });
+    }
+};
+
+}
+
+TEST_CASE("the client opens with the connect packet its options describe") {
+    const Will will{"plant/status", "gone", Qos::at_most_once, true};
+    for (const auto *host : {"localhost", "127.0.0.1"}) {
+        CAPTURE(host);
+        Rig rig([&](ClientOptions &options) {
+            options.host = host;
+            options.will = will;
+            options.keep_alive = 40s;
+        });
+        CHECK(rig.client->state() == ClientState::waiting);
+        rig.until("a connect", [&] { return !rig.peer.packets.empty(); });
+        const Connect expected{"tester", true, 40, will, {}, {}};
+        CHECK(rig.peer.all<Connect>() == std::vector{expected});
+        CHECK(rig.client->state() == ClientState::connecting);
+        CHECK_FALSE(rig.client->connected());
+        rig.peer.send(ConnAck{});
+        rig.until("a connection", [&] { return rig.client->connected(); });
+        CHECK(rig.client->state() == ClientState::connected);
+        CHECK(rig.client->connections() == 1);
+        CHECK(rig.client->problem().empty());
+    }
+}
+
+TEST_CASE("published messages arrive whole, in order and with QoS 0") {
+    Rig rig;
+    rig.greet();
+    std::vector<Publish> expected;
+    for (int i = 0; i < 200; ++i) {
+        const Message message{"plant/" + std::to_string(i), std::string(static_cast<std::size_t>(i), 'x'),
+                              i % 2 == 0};
+        CHECK(rig.client->publish(message));
+        expected.push_back({message.topic, message.payload, Qos::at_most_once, message.retain, false, 0});
+    }
+    rig.until("all messages", [&] { return rig.peer.all<Publish>().size() >= expected.size(); });
+    CHECK(rig.peer.all<Publish>() == expected);
+    CHECK(rig.client->backlog_bytes() == 0);
+}
+
+TEST_CASE("a packet that comes byte by byte is one message once its last byte is there") {
+    Rig rig;
+    rig.greet();
+    const auto bytes = encode(Publish{.topic = "a/b", .payload = "half and half", .retain = true});
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
+        CHECK(rig.arrived.empty());
+        CHECK(rig.peer.write(std::span(bytes).subspan(i, 1)) == 1);
+        rig.poll();
+    }
+    rig.until("the message", [&] { return !rig.arrived.empty(); });
+    CHECK(rig.arrived == std::vector<Message>{{"a/b", "half and half", true}});
+    CHECK(rig.client->connected());
+}
+
+TEST_CASE("a subscription goes out before a message that is published after it") {
+    Rig rig;
+    rig.greet();
+    rig.client->subscribe("job/+/bid/+");
+    rig.client->publish({"job/1/bid/2", "", false});
+    rig.until("the message", [&] { return !rig.peer.all<Publish>().empty(); });
+    REQUIRE(rig.peer.packets.size() == 3);
+    const auto *asked = std::get_if<Subscribe>(&rig.peer.packets[1]);
+    REQUIRE(asked);
+    CHECK(asked->packet_id != 0);
+    CHECK(asked->subscriptions == std::vector<Subscription>{{"job/+/bid/+", Qos::at_most_once}});
+}
+
+TEST_CASE("the client subscribes again after a reconnect to what is still wanted") {
+    Rig rig;
+    rig.client->subscribe("before");
+    rig.client->subscribe("gone");
+    rig.greet();
+    rig.client->subscribe("later");
+    rig.client->subscribe("later");
+    rig.client->unsubscribe("gone");
+    rig.client->unsubscribe("never asked");
+    rig.until("the unsubscribe", [&] { return !rig.peer.all<Unsubscribe>().empty(); });
+    CHECK(rig.peer.all<Unsubscribe>().front().filters == std::vector<std::string>{"gone"});
+    rig.until("two subscribes", [&] { return rig.peer.all<Subscribe>().size() >= 2; });
+    CHECK(rig.peer.all<Subscribe>().size() == 2);
+
+    rig.peer.leave();
+    rig.until_lost();
+    CHECK(rig.client->problem() == "the broker closed the connection");
+    rig.client->unsubscribe("before");
+    rig.client->subscribe("offline");
+    rig.peer.packets.clear();
+    rig.now += rig.options.first_pause;
+    rig.greet();
+    CHECK(rig.client->connections() == 2);
+    CHECK(rig.client->problem().empty());
+    rig.until("the subscribe", [&] { return !rig.peer.all<Subscribe>().empty(); });
+    CHECK(rig.peer.all<Subscribe>().front().subscriptions ==
+          std::vector<Subscription>{{"later", Qos::at_most_once}, {"offline", Qos::at_most_once}});
+}
+
+TEST_CASE("a refused subscription is named and the connection stays") {
+    Rig rig;
+    rig.greet();
+    rig.client->subscribe("open");
+    rig.until("the first", [&] { return rig.peer.all<Subscribe>().size() == 1; });
+    rig.client->subscribe("secret");
+    rig.until("the second", [&] { return rig.peer.all<Subscribe>().size() == 2; });
+    const auto asked = rig.peer.all<Subscribe>();
+    rig.peer.send(SubAck{asked[1].packet_id, {std::nullopt}});
+    rig.peer.send(SubAck{asked[0].packet_id, {Qos::at_most_once}});
+    rig.peer.send(Publish{.topic = "open", .payload = "x"});
+    rig.until("the message", [&] { return !rig.arrived.empty(); });
+    CHECK(rig.client->problem() == "the broker refused the subscription to secret");
+    CHECK(rig.client->connected());
+}
+
+TEST_CASE("a quiet connection is kept alive with a ping, and lost when no answer comes") {
+    Rig rig;
+    rig.greet();
+    rig.now += rig.options.keep_alive - 1ms;
+    rig.poll();
+    CHECK(rig.client->backlog_bytes() == 0);
+    rig.peer.step();
+    CHECK(rig.peer.all<PingReq>().empty());
+
+    rig.now += 1ms;
+    rig.until("a ping", [&] { return rig.peer.all<PingReq>().size() == 1; });
+    rig.peer.send(PingResp{});
+    rig.peer.send(Publish{.topic = "after", .payload = "ping"});
+    rig.until("the answer", [&] { return !rig.arrived.empty(); });
+    rig.now += rig.options.reply_timeout;
+    rig.poll();
+    CHECK(rig.client->connected());
+
+    rig.now += rig.options.keep_alive;
+    rig.until("a second ping", [&] { return rig.peer.all<PingReq>().size() == 2; });
+    rig.now += rig.options.reply_timeout - 1ms;
+    rig.poll();
+    CHECK(rig.client->connected());
+    rig.now += 1ms;
+    rig.poll();
+    CHECK(rig.client->state() == ClientState::waiting);
+    CHECK(rig.client->problem() == "the broker stopped answering");
+}
+
+TEST_CASE("a client that keeps publishing still finds out that the broker is silent") {
+    Rig rig;
+    rig.greet();
+    const auto start = rig.now;
+    while (rig.client->connected() && rig.now < start + 60s) {
+        rig.client->publish({"tick", "x", false});
+        rig.now += 1s;
+        rig.poll();
+        rig.peer.step();
+    }
+    CHECK(rig.now - start == rig.options.keep_alive + rig.options.reply_timeout);
+}
+
+#if defined(__linux__)
+TEST_CASE("an answer that waited while the program stood still counts") {
+    Rig rig;
+    rig.greet();
+    rig.now += rig.options.keep_alive;
+    rig.until("a ping", [&] { return rig.peer.all<PingReq>().size() == 1; });
+    rig.peer.send(PingResp{});
+    rig.now += 1h;
+    rig.poll();
+    CHECK(rig.client->connected());
+    rig.until("a second ping", [&] { return rig.peer.all<PingReq>().size() == 2; });
+}
+#endif
+
+TEST_CASE("the pauses between attempts double up to the longest and start again after a good connection") {
+    Rig rig([](ClientOptions &options) {
+        options.first_pause = 500ms;
+        options.longest_pause = 3s;
+    });
+    for (const auto pause : {500ms, 1000ms, 2000ms, 3000ms, 3000ms}) {
+        CAPTURE(pause.count());
+        const auto before = rig.peer.accepted;
+        rig.until("an attempt", [&] { return rig.peer.accepted > before; });
+        rig.peer.leave();
+        rig.until_lost();
+        rig.now += pause - 1ms;
+        rig.poll();
+        CHECK(rig.client->state() == ClientState::waiting);
+        rig.now += 1ms;
+        rig.poll();
+        CHECK(rig.client->state() == ClientState::connecting);
+    }
+    rig.greet();
+    rig.peer.leave();
+    rig.until_lost();
+    rig.now += 3s;
+    rig.greet();
+    rig.now += 3s;
+    rig.poll();
+    REQUIRE(rig.client->connected());
+    rig.peer.leave();
+    rig.until_lost();
+    rig.now += 500ms;
+    rig.poll();
+    CHECK(rig.client->state() == ClientState::connecting);
+}
+
+TEST_CASE("a port where nobody listens is tried again until somebody does") {
+    Rig rig;
+    rig.peer.listener.close();
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        rig.now += 1min;
+        rig.poll();
+        rig.until_lost();
+        CHECK(rig.client->problem() == "no connection to the broker");
+    }
+    rig.peer.listener = tcp::Socket::listen(rig.options.port, 4);
+    rig.now += 1min;
+    rig.greet();
+    CHECK(rig.client->connected());
+}
+
+TEST_CASE("a broker that does not answer the connect is given up after the timeout") {
+    Rig rig;
+    rig.until("a connect", [&] { return !rig.peer.packets.empty(); });
+    rig.now += rig.options.reply_timeout - 1ms;
+    rig.poll();
+    CHECK(rig.client->state() == ClientState::connecting);
+    rig.now += 1ms;
+    rig.poll();
+    CHECK(rig.client->state() == ClientState::waiting);
+    CHECK(rig.client->problem() == "the broker does not answer the connect");
+}
+
+#if defined(__linux__)
+TEST_CASE("a connection that hangs before it is made is given up after the timeout") {
+    const tcp::Library library;
+    const auto full = tcp::Socket::listen(0, 0);
+    std::vector<tcp::Socket> waiting;
+    for (int i = 0; i < 4; ++i)
+        waiting.push_back(tcp::Socket::connect(*tcp::ipv4_address("localhost"), full.port()));
+    ClientOptions options;
+    options.port = full.port();
+    Client client(options);
+    Time now{};
+    for (int frame = 0; frame < 100; ++frame)
+        client.poll(now);
+    CHECK(client.state() == ClientState::connecting);
+    client.poll(now + options.reply_timeout);
+    CHECK(client.state() == ClientState::waiting);
+    CHECK(client.problem() == "the broker's computer does not answer");
+}
+#endif
+
+TEST_CASE("a refused connect says why and is tried again") {
+    Rig rig;
+    rig.until("a connect", [&] { return !rig.peer.packets.empty(); });
+    rig.peer.send(ConnAck{false, ConnectCode::not_authorized});
+    rig.until_lost();
+    CHECK(rig.client->problem() == "the broker does not allow this client");
+    CHECK(rig.client->connections() == 0);
+    rig.until("the old connection to end", [&] { return rig.peer.client_left; });
+    rig.now += rig.options.first_pause;
+    rig.greet();
+    CHECK(rig.client->connections() == 1);
+}
+
+TEST_CASE("a full backlog refuses the newest message and never cuts one") {
+    Rig rig([](ClientOptions &options) { options.max_backlog_bytes = 100'000; });
+    rig.greet();
+    rig.peer.reads = false;
+    std::vector<std::string> kept;
+    bool full = false;
+    for (int i = 0; i < 100'000 && !full; ++i) {
+        const auto payload = std::to_string(i) + std::string(10'000, '.');
+        full = !rig.client->publish({"bulk", payload, false});
+        if (!full)
+            kept.push_back(payload);
+        rig.poll();
+        CHECK(rig.client->backlog_bytes() <= 100'000);
+    }
+    REQUIRE(full);
+    CHECK(rig.client->dropped() == 1);
+    CHECK_FALSE(rig.client->publish({"bulk", std::string(100'000, '.'), false}));
+    CHECK(rig.client->dropped() == 2);
+    CHECK(rig.client->connected());
+
+    rig.peer.reads = true;
+    rig.until("an empty backlog", [&] { return rig.client->backlog_bytes() == 0; });
+    CHECK(rig.client->publish({"last", "", false}));
+    rig.until("the last message", [&] {
+        const auto *last = std::get_if<Publish>(&rig.peer.packets.back());
+        return last && last->topic == "last";
+    });
+    const auto messages = rig.peer.all<Publish>();
+    REQUIRE(messages.size() == kept.size() + 1);
+    for (std::size_t i = 0; i < kept.size(); ++i)
+        CHECK_MESSAGE(messages[i].payload == kept[i], "message ", i);
+}
+
+TEST_CASE("a broker that stops reading is dropped after the timeout") {
+    Rig rig([](ClientOptions &options) { options.max_backlog_bytes = 100'000; });
+    rig.greet();
+    rig.peer.reads = false;
+    while (rig.client->publish({"bulk", std::string(10'000, '.'), false}))
+        rig.poll();
+    rig.poll();
+    rig.poll();
+    REQUIRE(rig.client->connected());
+    rig.now += rig.options.reply_timeout;
+    rig.poll();
+    CHECK(rig.client->state() == ClientState::waiting);
+    CHECK(rig.client->problem() == "the broker stopped reading");
+    CHECK(rig.client->backlog_bytes() == 0);
+}
+
+TEST_CASE("a message above the packet limit is skipped and the next one arrives") {
+    for (const std::size_t payload : {std::size_t{1000}, std::size_t{3'000'000}}) {
+        CAPTURE(payload);
+        Rig rig([](ClientOptions &options) { options.max_packet_bytes = 1000; });
+        rig.greet();
+        auto stream = encode(Publish{.topic = "big", .payload = std::string(payload, '0')});
+        for (const auto &packet : {Publish{.topic = "small", .payload = "1"},
+                                   Publish{.topic = "fits", .payload = std::string(991, '2')}}) {
+            const auto bytes = encode(packet);
+            stream.insert(stream.end(), bytes.begin(), bytes.end());
+        }
+        std::size_t sent = 0;
+        rig.until("the small messages", [&] {
+            if (sent < stream.size())
+                sent += rig.peer.write(std::span(stream).subspan(sent));
+            return rig.arrived.size() >= 2;
+        });
+        CHECK(rig.arrived ==
+              std::vector<Message>{{"small", "1", false}, {"fits", std::string(991, '2'), false}});
+        CHECK(rig.client->oversized() == 1);
+        CHECK(rig.client->connected());
+        CHECK(rig.client->connections() == 1);
+    }
+}
+
+TEST_CASE("one poll takes in no more than its share of a flood") {
+    Rig rig;
+    rig.greet();
+    const auto packet = encode(Publish{.topic = "flood", .payload = std::string(1000, '.')});
+    Bytes stream;
+    for (int i = 0; i < 2000; ++i)
+        stream.insert(stream.end(), packet.begin(), packet.end());
+    std::size_t sent = 0;
+    rig.until("the whole flood", [&] {
+        if (sent < stream.size())
+            sent += rig.peer.write(std::span(stream).subspan(sent));
+        const auto before = rig.arrived.size();
+        rig.poll();
+        CHECK((rig.arrived.size() - before) * packet.size() <=
+              Client::max_bytes_per_poll + 16 * 1024 + packet.size());
+        return rig.arrived.size() == 2000;
+    });
+    CHECK(rig.client->connected());
+}
+
+TEST_CASE("a broker that breaks the protocol loses the connection, after the messages before it") {
+    struct Breach {
+        Bytes bytes;
+        std::string_view name;
+    };
+    const std::vector<Breach> breaches{
+        {{0x00, 0x00}, "a reserved type"},
+        {{0x30, 0xff, 0xff, 0xff, 0xff, 0x01}, "a length of five bytes"},
+        {encode(Publish{.topic = "x", .payload = "y", .qos = Qos::at_least_once, .packet_id = 1}), "QoS 1"},
+        {encode(PingReq{}), "a client's packet"},
+        {encode(ConnAck{}), "a second answer to the connect"},
+        {encode(SubAck{9, {Qos::at_most_once}}), "an answer to no subscription"}};
+    for (const auto &breach : breaches) {
+        CAPTURE(breach.name);
+        Rig rig;
+        rig.greet();
+        auto stream = encode(Publish{.topic = "good", .payload = ""});
+        stream.insert(stream.end(), breach.bytes.begin(), breach.bytes.end());
+        rig.peer.write(stream);
+        rig.until_lost();
+        CHECK(rig.arrived == std::vector<Message>{{"good", "", false}});
+        CHECK_FALSE(rig.client->problem().empty());
+    }
+    Rig rig;
+    rig.until("a connect", [&] { return !rig.peer.packets.empty(); });
+    rig.peer.send(Publish{.topic = "early", .payload = ""});
+    rig.until_lost();
+    CHECK(rig.arrived.empty());
+    CHECK(rig.client->problem() == "the broker did not answer the connect first");
+}
+
+TEST_CASE("messages that came just before the broker left are kept") {
+    Rig rig;
+    rig.greet();
+    rig.peer.send(Publish{.topic = "last", .payload = "words"});
+    rig.peer.leave();
+    rig.until_lost();
+    CHECK(rig.arrived == std::vector<Message>{{"last", "words", false}});
+}
+
+TEST_CASE("without a connection a message is refused and not kept") {
+    Rig rig;
+    CHECK_FALSE(rig.client->publish({"early", "", false}));
+    rig.greet();
+    CHECK(rig.client->publish({"now", "", false}));
+    rig.until("a message", [&] { return !rig.peer.all<Publish>().empty(); });
+    CHECK(rig.peer.all<Publish>().front().topic == "now");
+    CHECK(rig.client->dropped() == 0);
+}
+
+TEST_CASE("a disconnect sends the backlog and a goodbye, and ends the client") {
+    Rig rig;
+    rig.greet();
+    rig.client->publish({"plant/status", "gone", true});
+    CHECK(rig.client->disconnect());
+    CHECK(rig.client->state() == ClientState::closed);
+    rig.until("the client to leave", [&] { return rig.peer.client_left; });
+    REQUIRE(rig.peer.packets.size() == 3);
+    CHECK(std::holds_alternative<Publish>(rig.peer.packets[1]));
+    CHECK(std::holds_alternative<Disconnect>(rig.peer.packets[2]));
+    rig.now += 1h;
+    rig.poll();
+    CHECK(rig.client->state() == ClientState::closed);
+    CHECK_FALSE(rig.client->disconnect());
+    CHECK_FALSE(rig.client->publish({"late", "", false}));
+}
+
+TEST_CASE("a client that is only destroyed says no goodbye, so that its last will is sent") {
+    Rig rig;
+    rig.greet();
+    rig.client.reset();
+    while (!rig.peer.client_left)
+        rig.peer.step();
+    CHECK(rig.peer.packets.size() == 1);
+}
+
+TEST_CASE("time that runs back changes nothing") {
+    Rig rig;
+    rig.now += 1h;
+    rig.greet();
+    rig.now -= 1h;
+    rig.poll();
+    CHECK(rig.client->connected());
+    CHECK(rig.client->backlog_bytes() == 0);
+}
+
+TEST_CASE("options and topics that cannot work are refused at once") {
+    const auto refuses = [](const std::function<void(ClientOptions &)> &change) {
+        ClientOptions options;
+        change(options);
+        CHECK_THROWS_AS(Client{options}, std::invalid_argument);
+    };
+    for (const auto *host : {"", "broker.example", "127.0.0", "::1", "127.0.0.1 "}) {
+        CAPTURE(host);
+        refuses([&](ClientOptions &options) { options.host = host; });
+    }
+    refuses([](ClientOptions &options) { options.port = 0; });
+    refuses([](ClientOptions &options) { options.max_packet_bytes = 0; });
+    refuses([](ClientOptions &options) { options.max_backlog_bytes = 0; });
+    refuses([](ClientOptions &options) { options.keep_alive = 0s; });
+    refuses([](ClientOptions &options) { options.keep_alive = 65'536s; });
+    refuses([](ClientOptions &options) { options.reply_timeout = 0ms; });
+    refuses([](ClientOptions &options) { options.first_pause = 0ms; });
+    refuses([](ClientOptions &options) { options.longest_pause = 1ms; });
+    refuses([](ClientOptions &options) { options.longest_pause = std::chrono::milliseconds::max(); });
+    refuses([](ClientOptions &options) { options.will = Will{"a/#", "", {}, false}; });
+
+    Client client{ClientOptions{}};
+    CHECK_THROWS_AS(client.publish({"a/+", "", false}), std::invalid_argument);
+    CHECK_THROWS_AS(client.subscribe("a#"), std::invalid_argument);
+}
+
+#endif

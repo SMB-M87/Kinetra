@@ -101,6 +101,7 @@ target_include_directories(kinetra_film PUBLIC
 set_target_properties(kinetra_film PROPERTIES CXX_EXTENSIONS OFF)
 
 add_library(kinetra_network
+    src/network/mqtt_client.cpp
     src/network/mqtt_memory.cpp
     src/network/mqtt_packet.cpp
     src/network/mqtt_topic.cpp
@@ -415,6 +416,8 @@ if(BUILD_TESTING)
         SOURCES tests/film_tests.cpp LIBRARIES Kinetra::Film)
     kinetra_add_doctest(kinetra_mqtt_packet_tests PREFIX kinetra_mqtt_packet
         SOURCES tests/mqtt_packet_tests.cpp LIBRARIES Kinetra::Network)
+    kinetra_add_doctest(kinetra_mqtt_client_tests PREFIX kinetra_mqtt_client
+        SOURCES tests/mqtt_client_tests.cpp LIBRARIES Kinetra::Network)
     kinetra_add_doctest(kinetra_mqtt_memory_tests PREFIX kinetra_mqtt_memory
         SOURCES tests/mqtt_memory_tests.cpp LIBRARIES Kinetra::Network)
     kinetra_add_doctest(kinetra_tests PREFIX kinetra_behavior
