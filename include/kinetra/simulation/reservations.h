@@ -119,6 +119,7 @@ class ReservationTable {
                                            detail::QueryMemory &memory) const;
     void candidates(const ConvexShape &shape, float margin, Vec2 from, Vec2 to,
                     const ReservationFilter &filter, std::vector<std::size_t> &result) const;
+    bool in_conflict(std::size_t one, std::size_t other) const;
     void overlapping(Aabb area, const ReservationFilter &filter, std::vector<std::size_t> &result) const;
     std::size_t share(const PlanningShape &shape);
     void size_cells(Aabb first);

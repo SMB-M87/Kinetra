@@ -485,6 +485,14 @@ bool ReservationTable::conflicts(const PlanningShape &shape, const TrajectorySeg
     return false;
 }
 
+bool ReservationTable::in_conflict(std::size_t one, std::size_t other) const {
+    const auto [first, second] = std::minmax(one, other);
+    const PlanningShape &a = shapes_[entries_[first].shape].shape, &b = shapes_[entries_[second].shape].shape;
+    const double gap = double(settings_.clearance) + a.margin + b.margin;
+    return pair_distance(a, motion_of(reservations_[first].segment), b,
+                         motion_of(reservations_[second].segment), settings_.geometry) < gap;
+}
+
 std::vector<ReservationConflict> ReservationTable::conflicts() const {
     std::vector<Aabb> bounds;
     bounds.reserve(entries_.size());
@@ -493,13 +501,8 @@ std::vector<ReservationConflict> ReservationTable::conflicts() const {
     OverlapSweep sweep;
     std::vector<ReservationConflict> result;
     for (const OverlapPair &pair : sweep.pairs(bounds)) {
-        const Reservation &a = reservations_[pair.first], &b = reservations_[pair.second];
-        if (a.owner == b.owner)
-            continue;
-        const PlanningShape &sa = shapes_[entries_[pair.first].shape].shape,
-                            &sb = shapes_[entries_[pair.second].shape].shape;
-        const double gap = double(settings_.clearance) + sa.margin + sb.margin;
-        if (pair_distance(sa, motion_of(a.segment), sb, motion_of(b.segment), settings_.geometry) < gap)
+        if (reservations_[pair.first].owner != reservations_[pair.second].owner &&
+            in_conflict(pair.first, pair.second))
             result.push_back({pair.first, pair.second});
     }
     return result;
@@ -512,17 +515,11 @@ std::vector<std::size_t> ReservationTable::conflicting_owners(std::size_t owner,
         const Reservation &mine = reservations_[own];
         if (mine.owner != owner || mine.segment.end < filter.ended_before)
             continue;
-        const PlanningShape &shape = shapes_[entries_[own].shape].shape;
         overlapping(entries_[own].bounds, filter, near);
         for (const std::size_t i : near) {
-            const Reservation &theirs = reservations_[i];
-            if (theirs.owner == owner || std::ranges::find(result, theirs.owner) != result.end())
-                continue;
-            const PlanningShape &other = shapes_[entries_[i].shape].shape;
-            const double gap = double(settings_.clearance) + other.margin + shape.margin;
-            if (pair_distance(other, motion_of(theirs.segment), shape, motion_of(mine.segment),
-                              settings_.geometry) < gap)
-                result.push_back(theirs.owner);
+            const std::size_t theirs = reservations_[i].owner;
+            if (theirs != owner && std::ranges::find(result, theirs) == result.end() && in_conflict(own, i))
+                result.push_back(theirs);
         }
     }
     std::ranges::sort(result);
