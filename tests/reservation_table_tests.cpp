@@ -597,3 +597,295 @@ TEST_CASE("a refused reservation leaves the table as it was, however far away it
     CHECK_THROWS_AS(table.blocked_departures(shape, {0, 0}, {endless, 0}, 1), std::invalid_argument);
     CHECK(table.conflicts(shape, good));
 }
+
+TEST_CASE("standing discs are found by distance alone, wherever they stand and whatever came first") {
+    ReservationSettings settings;
+    settings.clearance = 0.25f;
+    const double pad = settings.time_tolerance;
+    int met = 0, missed = 0;
+    for (const float first : {0.0f, 0.001f, 0.5f, 300.0f}) {
+        CAPTURE(first);
+        std::mt19937 random(7);
+        struct Stand {
+            Vec2 at;
+            float radius;
+            double start, end;
+        };
+        std::vector<Stand> stands{{{-0.5f, 0.5f}, first, 0, 1}};
+        const auto place = [&] {
+            const float x = 0.5f * float(uniform_index(random, 33) - 16);
+            const float y = 0.5f * float(uniform_index(random, 33) - 16);
+            return Vec2{x, y};
+        };
+        ReservationTable table(settings);
+        const auto reserve = [&](std::size_t owner) {
+            const Stand &stand = stands[owner];
+            const TrajectorySegment segment{stand.at, stand.at, stand.start, stand.end};
+            table.reserve(owner, disc(stand.radius), {&segment, 1});
+        };
+        reserve(0);
+        for (std::size_t owner = 1; owner < 60; ++owner) {
+            const Vec2 at = place();
+            const float radius = 0.2f + 0.3f * float(uniform_index(random, 3));
+            const double start = 3.0 * double(owner);
+            stands.push_back({at, radius, start, start + 1 + 3.0 * uniform_index(random, 20)});
+            reserve(owner);
+        }
+        const auto meet = [&](const Stand &a, const Stand &b) {
+            const double apart = std::hypot(double(a.at.x) - b.at.x, double(a.at.y) - b.at.y);
+            const double reach = double(a.radius) + b.radius + settings.clearance;
+            REQUIRE(std::abs(apart - reach) > 1e-3);
+            return apart < reach;
+        };
+        for (int question = 0; question < 200; ++question) {
+            CAPTURE(question);
+            const Stand asked{place(), 0.33f, 0, 0};
+            std::vector<TimeInterval> held;
+            for (const Stand &stand : stands)
+                if (meet(asked, stand)) {
+                    if (!held.empty() && stand.start <= held.back().end)
+                        held.back().end = std::max(held.back().end, stand.end);
+                    else
+                        held.push_back({stand.start, stand.end});
+                }
+            const auto safe = table.safe_intervals(disc(asked.radius), asked.at);
+            REQUIRE(safe.size() == held.size() + 1);
+            for (std::size_t i = 0; i < held.size(); ++i) {
+                CHECK(std::abs(safe[i].end - held[i].begin) <= pad);
+                CHECK(std::abs(safe[i + 1].begin - held[i].end) <= pad);
+            }
+            ++(held.empty() ? missed : met);
+        }
+        for (std::size_t owner = 0; owner < stands.size(); ++owner) {
+            CAPTURE(owner);
+            const Stand &mine = stands[owner];
+            std::vector<std::size_t> expected;
+            for (std::size_t other = 0; other < stands.size(); ++other)
+                if (other != owner && meet(mine, stands[other]) && stands[other].start <= mine.end &&
+                    mine.start <= stands[other].end)
+                    expected.push_back(other);
+            check_same(table.conflicting_owners(owner), expected);
+        }
+    }
+    CHECK(met > 200);
+    CHECK(missed > 50);
+}
+
+TEST_CASE("a fleet replans one by one on a kept table without ever releasing before it asks") {
+    Roadmap roadmap;
+    for (int y = 0; y < 6; ++y)
+        for (int x = 0; x < 6; ++x)
+            roadmap.add_node({float(x) - 3, float(y) - 3});
+    for (std::size_t node = 0; node < 36; ++node) {
+        if (node % 6 != 5)
+            roadmap.add_edge(node, node + 1);
+        if (node < 30)
+            roadmap.add_edge(node, node + 6);
+    }
+    constexpr std::size_t fleet = 5;
+    const PlanningShape shape = disc(0.3f, 0.05f);
+    ReservationTable table;
+    std::array<std::size_t, fleet> stands{0, 5, 30, 35, 14};
+    for (std::size_t mover = 0; mover < fleet; ++mover) {
+        const Vec2 at = roadmap.position(stands[mover]);
+        const TrajectorySegment parked{at, at, 0, infinity};
+        table.reserve(mover, shape, {&parked, 1});
+    }
+    std::mt19937 random(3);
+    int planned = 0;
+    double now = 0;
+    for (int round = 0; round < 60; ++round) {
+        CAPTURE(round);
+        const std::size_t mover = std::size_t(round) % fleet;
+        std::vector<std::uint8_t> flags(fleet);
+        flags[mover] = 1;
+        RouteRequest request;
+        request.start = stands[mover];
+        request.goal = std::size_t(uniform_index(random, 36));
+        request.start_time = now;
+        request.shape = shape;
+        CHECK_FALSE(plan_route(roadmap, table, request));
+        request.filter = {.ignored_owners = flags, .ended_before = now};
+        const auto route = plan_route(roadmap, table, request);
+        if (route) {
+            const Vec2 goal = roadmap.position(request.goal);
+            std::vector<TrajectorySegment> segments = route->segments;
+            segments.push_back({goal, goal, route->arrival, infinity});
+            table.release(mover);
+            table.reserve(mover, shape, segments);
+            stands[mover] = request.goal;
+            now = std::max(now, route->arrival);
+            ++planned;
+        }
+        CHECK(table.conflicts().empty());
+        for (std::size_t each = 0; each < fleet; ++each)
+            CHECK(table.conflicting_owners(each).empty());
+    }
+    CHECK(planned > 30);
+}
+
+TEST_CASE("a route heeds a reservation that ends exactly at the filter's bound and not one ended before") {
+    Roadmap roadmap;
+    for (const Vec2 position : {Vec2{0, 0}, Vec2{2, 0}, Vec2{4, 0}})
+        roadmap.add_node(position);
+    roadmap.add_edge(0, 1);
+    roadmap.add_edge(1, 2);
+    ReservationTable table;
+    const TrajectorySegment stands{{2, 0}, {2, 0}, 0, 8};
+    table.reserve(0, disc(0.5f), {&stands, 1});
+    RouteRequest request;
+    request.goal = 2;
+    request.shape = disc(0.5f);
+    const auto arrival = [&](double ended_before) {
+        request.filter.ended_before = ended_before;
+        const auto route = plan_route(roadmap, table, request);
+        REQUIRE(route);
+        return route->arrival;
+    };
+    CHECK(std::abs(arrival(-infinity) - 11) < 0.01);
+    CHECK(arrival(8) == arrival(-infinity));
+    CHECK(arrival(std::nextafter(8.0, 9.0)) == 4);
+}
+
+TEST_CASE("a copied table and its original change apart") {
+    const PlanningShape shape = disc(0.4f, 0.1f);
+    const TrajectorySegment here{{-1, -1}, {-1, -1}, 0, 5}, there{{6, 6}, {6, 6}, 0, 5};
+    ReservationTable original;
+    original.reserve(1, shape, {&here, 1});
+    ReservationTable copy = original;
+    copy.release(1);
+    copy.reserve(2, disc(0.1f, 0.1f), {&there, 1});
+    CHECK(original.conflicts(shape, here));
+    CHECK_FALSE(original.conflicts(shape, there));
+    CHECK_FALSE(copy.conflicts(shape, here));
+    CHECK(copy.conflicts(shape, there));
+    REQUIRE(original.reservations().size() == 1u);
+    CHECK(original.reservations()[0].owner == 1u);
+    CHECK(original.shape(0).shape.radius == 0.4f);
+    CHECK(copy.shape(0).shape.radius == 0.1f);
+}
+
+TEST_CASE("a route takes as long late on the clock as at its start") {
+    const double late = 1073741824;
+    int waited = 0;
+    for (std::uint32_t seed = 0; seed < 120; ++seed) {
+        CAPTURE(seed);
+        Scene scene(seed);
+        scene.settings.time_tolerance = 1e-9;
+        std::vector<Claim> claims = scene.claims(10);
+        const ReservationTable early_table = table_of(scene.settings, claims);
+        for (Claim &claim : claims)
+            for (TrajectorySegment &segment : claim.segments) {
+                segment.start += late;
+                segment.end += late;
+            }
+        const ReservationTable late_table = table_of(scene.settings, claims);
+        RouteRequest request = scene.request();
+        const auto early = plan_route(scene.roadmap, early_table, request);
+        request.start_time += late;
+        const auto later = plan_route(scene.roadmap, late_table, request);
+        REQUIRE(early.has_value() == later.has_value());
+        if (!early)
+            continue;
+        CHECK(std::abs(later->arrival - late - early->arrival) < 1e-5);
+        waited +=
+            std::ranges::any_of(early->segments, [](const TrajectorySegment &s) { return s.from == s.to; });
+    }
+    CHECK(waited > 10);
+}
+
+TEST_CASE("a start and a goal added for one question leave no trace in the next") {
+    Roadmap roadmap;
+    for (int x = 0; x < 5; ++x)
+        roadmap.add_node({float(x), 0});
+    for (std::size_t x = 0; x < 4; ++x)
+        roadmap.add_edge(x, x + 1);
+    RouteRequest request;
+    request.goal = 4;
+    request.shape = disc(0.1f);
+    const ReservationTable table;
+    const auto before = plan_route(roadmap, table, request);
+    REQUIRE(before);
+    CHECK(before->arrival == 4);
+    RouteRequest between = request;
+    between.start = roadmap.add_node({0, 3});
+    between.goal = roadmap.add_node({4, 3});
+    roadmap.add_edge(between.start, 0);
+    roadmap.add_edge(between.start, 4);
+    roadmap.add_edge(4, between.goal);
+    roadmap.add_edge(between.start, between.goal);
+    const auto direct = plan_route(roadmap, table, between);
+    REQUIRE(direct);
+    CHECK(direct->arrival == 4);
+    roadmap.remove_last_node();
+    CHECK_THROWS_AS(plan_route(roadmap, table, between), std::invalid_argument);
+    roadmap.remove_last_node();
+    CHECK(roadmap.edge_count() == 4u);
+    CHECK_THROWS_AS(roadmap.add_edge(0, between.start), std::invalid_argument);
+    check_same(plan_route(roadmap, table, request), before);
+}
+
+TEST_CASE("two owners are in conflict whichever of them is asked, down to the last bit of their distance") {
+    std::mt19937 random(5);
+    int at_the_edge = 0, first_disagrees = 0, second_disagrees = 0;
+    for (int scene = 0; scene < 400; ++scene) {
+        const auto shape = [&] {
+            std::vector<Vec2> points;
+            for (int left = uniform_index(random, 5); left >= 0; --left) {
+                const float x = uniform_between(random, -1, 1);
+                const float y = uniform_between(random, -1, 1);
+                points.push_back({x, y});
+            }
+            const float radius = uniform_between(random, 0, 0.3f);
+            const float margin = uniform_between(random, 0.05f, 0.3f);
+            return PlanningShape{convex_hull(points, radius), margin};
+        };
+        const PlanningShape first = shape(), second = shape();
+        const float height = uniform_between(random, -0.5f, 0.5f);
+        const TrajectorySegment stands{{0, 0}, {0, 0}, 0, 1};
+        const auto table_at = [&](float x) {
+            const TrajectorySegment beside{{x, height}, {x, height}, 0, 1};
+            ReservationTable table;
+            table.reserve(0, first, {&stands, 1});
+            table.reserve(1, second, {&beside, 1});
+            return table;
+        };
+        float meets = 0, clear = 20;
+        if (table_at(meets).conflicts().empty())
+            continue;
+        for (float middle = 10; middle > meets && middle < clear; middle = meets + (clear - meets) / 2)
+            (table_at(middle).conflicts().empty() ? clear : meets) = middle;
+        ++at_the_edge;
+        float x = meets;
+        for (int step = 0; step < 4; ++step)
+            x = std::nextafter(x, 0.0f);
+        for (int step = 0; step < 9; ++step, x = std::nextafter(x, 20.0f)) {
+            const ReservationTable table = table_at(x);
+            const bool paired = !table.conflicts().empty();
+            first_disagrees += table.conflicting_owners(0).empty() == paired;
+            second_disagrees += table.conflicting_owners(1).empty() == paired;
+        }
+    }
+    CHECK(at_the_edge > 200);
+    CHECK(first_disagrees == 0);
+    CHECK(second_disagrees == 0);
+}
+
+TEST_CASE("what a table accepts never makes a later question throw") {
+    const PlanningShape shape = disc(0.2f);
+    const float far = 3e38f;
+    const TrajectorySegment east{{-far, 0}, {far, 0}, 0, 10}, west{{far, 0}, {-far, 0}, 0, 10};
+    ReservationTable table;
+    const auto accepted = [&](std::size_t owner, const TrajectorySegment &segment) {
+        try {
+            table.reserve(owner, shape, {&segment, 1});
+            return true;
+        } catch (const std::invalid_argument &) {
+            return false;
+        }
+    };
+    const std::size_t held = std::size_t(accepted(0, east)) + std::size_t(accepted(1, west));
+    CHECK(table.reservations().size() == held);
+    CHECK_NOTHROW(table.conflicts());
+    CHECK_NOTHROW(table.conflicting_owners(0));
+}
