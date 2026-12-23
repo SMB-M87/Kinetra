@@ -111,6 +111,8 @@ struct Broker::State {
         Packet packet;
         std::size_t bytes{};
         Time since{};
+        std::size_t passed_on_bytes{};
+        bool held_up{};
     };
 
     struct Session {
@@ -128,6 +130,7 @@ struct Broker::State {
         Duration behind_for{};
         bool crowded{};
         bool waits_for_others{};
+        bool waits_for_nobody{};
         bool nothing_waits{};
         bool all_taken{};
         bool answer_waits{};
@@ -147,7 +150,8 @@ struct Broker::State {
     bool take_packets(Session &session);
     bool must_wait(const Session &session, const Connect &connect) const;
     bool must_wait(Session &session);
-    bool receivers_must_catch_up(const Publish &publish, std::size_t bytes);
+    bool receivers_must_catch_up(const Publish &publish, Held &held);
+    void hear_out(Session &session);
     bool must_catch_up(Session &receiver, std::size_t bytes);
     void handle(Session &session, Packet packet);
     void greet(Session &session, Connect &connect);
@@ -324,20 +328,43 @@ bool Broker::State::must_wait(Session &session) {
     session.answer_waits = !answer_fits(session, session.held->packet, session.held->bytes);
     if (session.answer_waits || session.waits_for_others)
         return true;
-    if (const auto *publish = std::get_if<Publish>(&session.held->packet);
-        publish && session.phase == Phase::connected)
-        session.waits_for_others = receivers_must_catch_up(*publish, session.held->bytes);
+    auto &held = *session.held;
+    if (const auto *publish = std::get_if<Publish>(&held.packet);
+        publish && session.phase == Phase::connected && !session.waits_for_nobody)
+        session.waits_for_others = receivers_must_catch_up(*publish, held);
+    if (held.held_up && !session.waits_for_others)
+        session.last_received = *now;
+    held.held_up = session.waits_for_others;
     return session.waits_for_others;
 }
 
-bool Broker::State::receivers_must_catch_up(const Publish &publish, std::size_t bytes) {
+bool Broker::State::receivers_must_catch_up(const Publish &publish, Held &held) {
     bool wait = false;
-    for (auto &receiver : sessions)
-        if (receiver->phase == Phase::connected && (receiver->crowded || !fits(*receiver, bytes)) &&
-            std::ranges::any_of(receiver->filters,
-                                [&](const std::string &filter) { return matches(filter, publish.topic); }))
-            wait = must_catch_up(*receiver, bytes) || wait;
+    for (auto &receiver : sessions) {
+        if (receiver->phase != Phase::connected || (!receiver->crowded && fits(*receiver, held.bytes)) ||
+            std::ranges::none_of(receiver->filters,
+                                 [&](const std::string &filter) { return matches(filter, publish.topic); }))
+            continue;
+        if (held.passed_on_bytes == 0)
+            held.passed_on_bytes = message_packet({publish.topic, publish.payload, false}).size();
+        wait = must_catch_up(*receiver, held.passed_on_bytes) || wait;
+    }
     return wait;
+}
+
+void Broker::State::hear_out(Session &session) {
+    const auto before = std::exchange(work, 0);
+    session.waits_for_nobody = true;
+    session.waits_for_others = false;
+    session.nothing_waits = false;
+    bool goes_on = true;
+    while (goes_on && session.phase == Phase::connected && work < max_work_per_poll) {
+        const auto spent = work;
+        read(session);
+        take_packets(session);
+        goes_on = work > spent;
+    }
+    work += before;
 }
 
 bool Broker::State::must_catch_up(Session &receiver, std::size_t bytes) {
@@ -396,7 +423,10 @@ void Broker::State::greet(Session &session, Connect &connect) {
         return refuse(session, ConnectCode::server_unavailable, "there are too many clients");
     }
     if (earlier) {
-        drop(*earlier, "another client took over its identifier");
+        if (earlier->held && earlier->held->held_up)
+            hear_out(*earlier);
+        if (earlier->phase == Phase::connected)
+            drop(*earlier, "another client took over its identifier");
         deliver_wills();
     }
     for (auto &other : sessions)
@@ -500,7 +530,8 @@ std::string_view Broker::State::overdue_reason(const Session &session) const {
         return "it was refused and did not leave";
     if (session.phase == Phase::greeting && session.nothing_waits && !session.held && waited_long)
         return "it did not send a connect in time";
-    if (session.phase == Phase::connected && session.nothing_waits && !session.waits_for_others &&
+    const bool held_up = session.held && session.held->held_up;
+    if (session.phase == Phase::connected && session.nothing_waits && !held_up &&
         session.longest_silence.count() > 0 && silence > session.longest_silence)
         return "it was silent for longer than one and a half times its keep-alive";
     return {};
@@ -526,11 +557,14 @@ void Broker::State::check_time(Session &session) {
 void Broker::State::write(Session &session) {
     if (session.phase == Phase::closed || session.ended || session.write_broken)
         return;
+    const auto half = options.max_backlog_bytes / 2;
+    const auto most =
+        session.crowded ? std::max(max_write_bytes, session.outgoing.size() - half) : max_write_bytes;
     std::size_t sent = 0;
-    while (sent < session.outgoing.size() && sent < max_write_bytes) {
+    while (sent < session.outgoing.size() && sent < most) {
         const auto rest = std::span<const std::uint8_t>(session.outgoing).subspan(sent);
         const auto part = session.socket.write(
-            {reinterpret_cast<const char *>(rest.data()), std::min(rest.size(), max_write_bytes - sent)});
+            {reinterpret_cast<const char *>(rest.data()), std::min(rest.size(), most - sent)});
         if (part.outcome == tcp::Outcome::would_block)
             break;
         if (part.outcome != tcp::Outcome::moved) {

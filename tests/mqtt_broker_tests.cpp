@@ -1504,6 +1504,81 @@ TEST_CASE("a message that is held up is not lost when its sender is silent meanw
     CHECK(pausing.messages().size() == sent);
 }
 
+TEST_CASE("the time a publisher is held up does not count as silence afterwards either") {
+    Rig rig;
+    auto &pausing = rig.listener("pausing", "bulk");
+    pausing.reads = false;
+    auto &sender = rig.guest(Connect{.client_id = "sender", .keep_alive_seconds = 1});
+    const auto sent = rig.send_until_held(sender, plain("bulk", std::string(50'000, 'x')));
+    for (int i = 0; i < 20; ++i) {
+        rig.now += 100ms;
+        rig.poll();
+    }
+    pausing.reads = true;
+    sender.reads = false;
+    rig.until("every message", [&] { return pausing.left || pausing.messages().size() >= sent; });
+    rig.now += 1400ms;
+    rig.rest();
+    CHECK(rig.broker.identifiers() == Names{"pausing", "sender"});
+    rig.now += 200ms;
+    rig.rest();
+    CHECK(rig.broker.identifiers() == Names{"pausing"});
+}
+
+TEST_CASE("a successor that stops waiting loses none of the messages that were held up") {
+    Rig rig({.catch_up_time = 1min});
+    rig.listener("hung", "bulk").reads = false;
+    auto &healthy = rig.listener("healthy");
+    auto &sender = rig.guest(with_will("sender"));
+    const auto sent = rig.send_until_held(sender, plain("bulk", std::string(50'000, 'x')));
+    sender.send(plain("news", "last"));
+    auto &successor = rig.visitor();
+    successor.send(Connect{.client_id = "sender"});
+    rig.rest();
+    CHECK(successor.packets.empty());
+    rig.now += BrokerOptions{}.reply_timeout / 2;
+    rig.until("the answer to the successor", [&] { return !successor.packets.empty(); });
+    CHECK(successor.packets.front() == Packet{ConnAck{}});
+    rig.settle(healthy);
+    const auto heard = healthy.messages();
+    REQUIRE(heard.size() == sent + 2);
+    CHECK(heard[sent] == plain("news", "last"));
+    CHECK(heard[sent + 1] == plain("will/sender", "gone"));
+}
+
+TEST_CASE("a goodbye behind a message that was held up counts, also when a successor stops waiting") {
+    Rig rig({.catch_up_time = 1min});
+    rig.listener("hung", "bulk").reads = false;
+    auto &healthy = rig.listener("healthy");
+    auto &sender = rig.guest(with_will("sender"));
+    const auto sent = rig.send_until_held(sender, plain("bulk", std::string(50'000, 'x')));
+    sender.send(Disconnect{});
+    auto &successor = rig.visitor();
+    successor.send(Connect{.client_id = "sender"});
+    rig.rest();
+    rig.now += BrokerOptions{}.reply_timeout / 2;
+    rig.until("the answer to the successor", [&] { return !successor.packets.empty(); });
+    rig.settle(healthy);
+    CHECK(healthy.messages().size() == sent);
+    CHECK_FALSE(rig.broker.problem().starts_with("sender"));
+}
+
+TEST_CASE("a large backlog and few polls do not make a client that reads at once too slow") {
+    constexpr std::size_t mega = 1024 * 1024;
+    Rig rig({.max_packet_bytes = mega, .max_backlog_bytes = 6 * mega, .catch_up_time = 1s});
+    auto &reader = rig.listener("reader", "bulk");
+    reader.reads = false;
+    auto &sender = rig.guest("sender");
+    const auto sent = rig.send_until_held(sender, plain("bulk", std::string(100'000, 'x')));
+    reader.reads = true;
+    rig.until("every message", [&] {
+        rig.now += 100ms;
+        return reader.left || reader.messages().size() >= sent;
+    });
+    CHECK(reader.messages().size() == sent);
+    CHECK(rig.broker.dropped() == 0);
+}
+
 TEST_CASE("without time to catch up a full backlog drops its receiver at once") {
     Rig rig({.catch_up_time = 0ms});
     rig.listener("hung", "bulk").reads = false;
