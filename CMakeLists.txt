@@ -33,6 +33,7 @@ add_library(kinetra_simulation
     src/simulation/distance_field.cpp
     src/simulation/geometry.cpp
     src/simulation/graph.cpp
+    src/simulation/grid_areas.cpp
     src/simulation/heading_body.cpp
     src/simulation/occupancy_raster.cpp
     src/simulation/make_way.cpp
@@ -382,6 +383,8 @@ if(BUILD_TESTING)
         SOURCES tests/pursuit_game_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_distance_field_tests PREFIX kinetra_distance_field
         SOURCES tests/distance_field_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_grid_areas_tests PREFIX kinetra_grid_areas
+        SOURCES tests/grid_areas_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_slot_tracking_tests PREFIX kinetra_slot_tracking
         SOURCES tests/slot_tracking_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_reservations_tests PREFIX kinetra_reservations
