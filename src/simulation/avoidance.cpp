@@ -785,6 +785,7 @@ AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
     };
     Problem unturned = problem;
     unturned.preferred = preferred;
+    std::vector<bool> reached(hard.size());
     const auto settled_with = [&](const std::vector<bool> &held) {
         std::vector<detail::HardConstraint> limits;
         std::vector<Plane> all;
@@ -797,7 +798,8 @@ AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
             const auto of = std::find_if(hard.begin(), hard.end(), [&](const auto &constraint) {
                 return constraint.id == soft.ids[j];
             });
-            if (of == hard.end() || held[static_cast<std::size_t>(of - hard.begin())])
+            const auto i = static_cast<std::size_t>(of - hard.begin());
+            if (of == hard.end() || !reached[i] || held[i])
                 all.push_back(soft.planes[j]);
         }
         return settle(limits, std::move(all), unturned);
@@ -814,6 +816,7 @@ AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
         const double left = slack(i, settled.result);
         if (left <= settings.velocity_tolerance ||
             (!settled.kept && slack(i, settled.aim) <= settings.velocity_tolerance)) {
+            reached[i] = true;
             if (dot_precise(settled.planes[i].normal, preferred) < -settings.velocity_tolerance)
                 holds[i] = true;
             else

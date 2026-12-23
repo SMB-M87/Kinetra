@@ -869,6 +869,18 @@ TEST_CASE("A neighbor with an ORCA plane of its own is named where it holds an a
     CHECK(stopped_by(moving, {below}).empty());
 }
 
+TEST_CASE(
+    "A wall that stops an agent is named while a neighbor beyond its hard constraint pushes the agent") {
+    const auto settings = guaranteed_settings(1);
+    const auto agent = circle(1, {}, {0.5f, 0});
+    const auto other = circle(4, {0.919239f, 0.919239f}, {});
+    const auto wall_below = hard_only_wall(9, {0, -0.852f}, {4, 0.25f}, 0);
+    const auto held = avoid_collisions(agent, {2, 0}, std::vector{other, wall_below}, dt, settings);
+    const auto pushed = avoid_collisions(agent, {2, 0}, std::vector{other}, dt, settings);
+    CHECK(length(pushed.velocity - held.velocity) > 0.1f);
+    CHECK(held.bound_by == std::vector<std::uint64_t>{9});
+}
+
 TEST_CASE("A neighbor that starts too close is named while the agent presses against it") {
     const auto settings = guaranteed_settings(1);
     auto close = wall(7, {1.05f, 0}, {0.5f, 2});
