@@ -120,7 +120,7 @@ bool too_close(const PlanningShape &a, const SegmentMotion &ma, const PlanningSh
         high = low;
     const ShapeDistance apart = swept_distance(a.shape, ma.at(low) - mb.at(low), ma.at(high) - mb.at(high),
                                                b.shape, settings.geometry);
-    return apart.distance < double(settings.clearance) + a.margin + b.margin;
+    return apart.overlap || apart.distance < double(settings.clearance) + a.margin + b.margin;
 }
 
 std::vector<Point> corners_from_lowest(const ConvexShape &shape, double scale) {

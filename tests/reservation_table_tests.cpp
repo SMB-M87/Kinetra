@@ -1068,6 +1068,35 @@ TEST_CASE("many reservations of every size answer the same in every order of res
     CHECK(met > 60);
 }
 
+TEST_CASE("shapes that overlap or touch are in conflict without any clearance or margin") {
+    ReservationTable table;
+    const std::array<PlanningShape, 2> shapes{disc(0.5f), box(0.5f, 0.5f)};
+    for (const PlanningShape &shape : shapes) {
+        CAPTURE(shape.shape.count);
+        table.clear();
+        const auto stand = [&](std::size_t owner, Vec2 at, double start, double end) {
+            const TrajectorySegment segment{at, at, start, end};
+            table.reserve(owner, shape, {&segment, 1});
+        };
+        stand(0, {0, 0}, 0, 10);
+        stand(1, {0, 0}, 5, 15);
+        stand(2, {0.75f, 0}, 0, 10);
+        stand(3, {-1, 0}, 0, 10);
+        stand(4, {0, 1.001f}, 0, 10);
+        stand(5, {0, 0}, 11, 12);
+        const TrajectorySegment past{{-0.5f, -5}, {-0.5f, 5}, 0, 10};
+        table.reserve(6, shape, {&past, 1});
+        const std::vector<std::size_t> around_first{1, 2, 3, 6};
+        check_same(table.conflicting_owners(0), around_first);
+        check_same(owners_in_conflict(table, 0), around_first);
+        check_same(table.conflicting_owners(4), std::vector<std::size_t>{6});
+        CHECK(table.conflicts(shape, {{0, 0}, {0, 0}, 14, 20}));
+        CHECK(table.safe_intervals(shape, {0, 0}).size() == 2);
+        CHECK(!table.conflicts(shape, {{0, 0}, {0, 0}, 16, 20}));
+        CHECK(!table.conflicts(shape, {{0, -1.001f}, {0, -1.001f}, 11, 12}));
+    }
+}
+
 TEST_CASE(
     "of two equally late moves to a place the one offered first is kept, also when it is worked out last") {
     const PlanningShape shape = disc(0.2f);
