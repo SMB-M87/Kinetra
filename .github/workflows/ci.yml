@@ -543,7 +543,7 @@ jobs:
           if [ -n "$unfinished" ]; then
             slower="this change"
             [ -n "$LAB_PULL" ] && slower="this change or that Lab pull request"
-            next="The step was most likely stopped by its time limit, so perhaps no test failed: first look in its log for a test marked Failed. If there is none, re-run this job. If it stops again, compare the step's duration with other runs on main ($MAIN_RUNS): if those are clearly shorter, $slower slows the tests; if not, Lab main already runs close to the limit."
+            next="The step was most likely stopped by its time limit, so perhaps no test failed: first look in its log for a test marked Failed, Exception or Timeout. If there is none, re-run this job. If it stops again, compare the step's duration with other runs on main ($MAIN_RUNS): if those are clearly shorter, $slower slows the tests; if not, Lab main already runs close to the limit."
           elif [ "$BUILD" = success ] && [ -n "$LAB_PULL" ]; then
             next="If that Lab pull request has no preset dev-quick yet, merge Lab main into it first. $next"
           fi
