@@ -956,3 +956,168 @@ TEST_CASE("an owner the filter ignores can still be asked about, for what it hol
     CHECK(owners(itself_and_another, 12) == Owners{3});
     CHECK(owners(itself, 21).empty());
 }
+
+TEST_CASE("a route is the plain search's where every place has many neighbors and is reached many times") {
+    int found = 0, none = 0;
+    for (std::uint32_t seed = 0; seed < 12; ++seed) {
+        CAPTURE(seed);
+        Scene scene(seed);
+        scene.settings.clearance = 0.05f;
+        const std::size_t nodes = scene.roadmap.node_count();
+        for (std::size_t a = 0; a < nodes; ++a)
+            for (std::size_t b = a + 1; b < nodes; ++b)
+                if (length(scene.roadmap.position(b) - scene.roadmap.position(a)) < 2.3f)
+                    scene.roadmap.add_edge(a, b);
+        std::vector<Claim> claims;
+        for (std::size_t owner = 0; owner < 8; ++owner) {
+            Claim claim{owner, disc(0.2f), {}};
+            std::size_t at = scene.node();
+            double now = 1;
+            while (now < 25) {
+                const auto near = scene.roadmap.neighbors(at);
+                const std::size_t next =
+                    uniform_index(scene.random, 3) == 0
+                        ? at
+                        : near[std::size_t(uniform_index(scene.random, int(near.size())))];
+                const double end = now + 0.5 + scene.time(3);
+                claim.segments.push_back(
+                    {scene.roadmap.position(at), scene.roadmap.position(next), now, end});
+                at = next;
+                now = end;
+            }
+            claims.push_back(claim);
+        }
+        RouteRequest request = scene.request();
+        request.shape = disc(0.2f);
+        request.start_time = 0;
+        const Vec2 goal = scene.roadmap.position(request.goal);
+        const TrajectorySegment taken{goal, goal, 12, seed % 2 == 0 ? 14 : infinity};
+        claims.push_back({claims.size(), disc(0.2f), {taken}});
+        const ReservationTable table = table_of(scene.settings, claims);
+        const std::vector<float> margins = scene.margins();
+        for (const bool by_node : {false, true}) {
+            CAPTURE(by_node);
+            request.node_margins = by_node ? std::span(margins) : std::span<const float>{};
+            const auto route = plan_route(scene.roadmap, table, request);
+            check_same(route, EagerSearch(scene.roadmap, table, request).run());
+            ++(route ? found : none);
+        }
+    }
+    CHECK(found > 8);
+    CHECK(none > 8);
+}
+
+TEST_CASE("many reservations of every size answer the same in every order of reserving") {
+    std::mt19937 random(11);
+    const auto spot = [&] {
+        const float x = uniform_between(random, -100, 100);
+        return Vec2{x, uniform_between(random, -100, 100)};
+    };
+    std::vector<Claim> claims;
+    for (std::size_t owner = 0; owner < 900; ++owner) {
+        const std::array<float, 6> lengths{0, 0.25f, 2, 9, 20, 150};
+        const float along = lengths[std::size_t(uniform_index(random, owner % 9 == 0 ? 6 : 5))];
+        const Vec2 from = spot();
+        const Vec2 to = from + Vec2{along, uniform_index(random, 2) == 0 ? along : -along};
+        const double start = uniform_between(random, 0, 50);
+        claims.push_back({owner, disc(owner % 2 == 0 ? 0.4f : 0.05f), {{from, to, start, start + 5}}});
+    }
+    claims.push_back({claims.size(), disc(0.4f), {{{3e6f, 0}, {3e6f, 0}, 0, 9}}});
+    std::vector<ReservationTable> alone;
+    for (const Claim &claim : claims)
+        alone.push_back(table_of({}, {&claim, 1}));
+
+    std::vector<ReservationTable> tables{table_of({}, claims)};
+    std::ranges::reverse(claims);
+    tables.push_back(table_of({}, claims));
+    for (const float first : {0.0f, 0.001f, 4000.0f}) {
+        std::ranges::shuffle(claims, random);
+        ReservationTable table;
+        const TrajectorySegment before{{0, 0}, {first, first}, 0, 1};
+        table.reserve(claims.size(), disc(0.01f), {&before, 1});
+        for (const Claim &claim : claims)
+            table.reserve(claim.owner, claim.shape, claim.segments);
+        table.release(claims.size());
+        tables.push_back(table);
+    }
+
+    int met = 0;
+    for (int question = 0; question < 120; ++question) {
+        CAPTURE(question);
+        const std::array<Vec2, 5> steps{Vec2{0, 0}, Vec2{0.5f, 0}, Vec2{-3, 3}, Vec2{20, -20}, Vec2{0, 160}};
+        const Vec2 from = question == 0 ? Vec2{3e6f, 0.5f} : spot();
+        const Vec2 to = from + steps[std::size_t(question) % steps.size()];
+        const PlanningShape shape = disc(0.3f);
+        const double duration = from == to ? 0 : 4;
+        std::vector<TimeInterval> expected;
+        for (const ReservationTable &one : alone)
+            for (const TimeInterval &blocked : one.blocked_departures(shape, from, to, duration))
+                expected.push_back(blocked);
+        std::ranges::sort(expected, {},
+                          [](const TimeInterval &blocked) { return std::pair{blocked.begin, blocked.end}; });
+        std::vector<TimeInterval> joined;
+        for (const TimeInterval &blocked : expected) {
+            if (joined.empty() || joined.back().end < blocked.begin)
+                joined.push_back(blocked);
+            joined.back().end = std::max(joined.back().end, blocked.end);
+        }
+        met += !joined.empty();
+        for (const ReservationTable &table : tables)
+            check_same(table.blocked_departures(shape, from, to, duration), joined);
+    }
+    CHECK(met > 60);
+}
+
+TEST_CASE(
+    "of two equally late moves to a place the one offered first is kept, also when it is worked out last") {
+    const PlanningShape shape = disc(0.2f);
+    ReservationTable table;
+    for (const float x : {-1.0f, 1.0f}) {
+        const TrajectorySegment stands{{x, 0}, {x, 0}, 0, 20};
+        table.reserve(table.reservations().size(), shape, {&stands, 1});
+    }
+    Roadmap roadmap;
+    const std::size_t start = roadmap.add_node({-0.25f, 4}), right = roadmap.add_node({2, 0});
+    const std::size_t left = roadmap.add_node({-2, 0}), middle = roadmap.add_node({0, 0});
+    const std::size_t goal = roadmap.add_node({3, -3});
+    roadmap.add_edge(start, right);
+    roadmap.add_edge(start, left);
+    roadmap.add_edge(right, middle);
+    roadmap.add_edge(left, middle);
+    roadmap.add_edge(middle, goal);
+    RouteRequest request;
+    request.start = start;
+    request.goal = goal;
+    request.shape = shape;
+    const auto route = plan_route(roadmap, table, request);
+    REQUIRE(route);
+    check_same(route->nodes, std::vector<std::size_t>{start, right, middle, goal});
+    check_same(route, EagerSearch(roadmap, table, request).run());
+}
+
+TEST_CASE("a mover leaves at the very first and the very last instant of a blocked departure") {
+    const PlanningShape shape = disc(0.2f);
+    ReservationTable table;
+    const TrajectorySegment passes{{1, -5}, {1, 5}, 0, 10};
+    table.reserve(0, shape, {&passes, 1});
+    Roadmap roadmap;
+    roadmap.add_node({0, 0});
+    roadmap.add_node({2, 0});
+    roadmap.add_edge(0, 1);
+    const auto blocked = table.blocked_departures(shape, {0, 0}, {2, 0}, 2);
+    REQUIRE(blocked.size() == 1);
+    const auto departure = [&](double start_time) {
+        RouteRequest request;
+        request.goal = 1;
+        request.start_time = start_time;
+        request.shape = shape;
+        const auto route = plan_route(roadmap, table, request);
+        REQUIRE(route);
+        return route->segments.back().start;
+    };
+    const auto [begin, end] = blocked[0];
+    CHECK(departure(begin) == begin);
+    CHECK(departure(std::nextafter(begin, end)) == end);
+    CHECK(departure(std::nextafter(end, begin)) == end);
+    CHECK(departure(end) == end);
+}

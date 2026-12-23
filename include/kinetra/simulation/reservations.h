@@ -14,6 +14,7 @@
 namespace kinetra {
 namespace detail {
 struct QueryMemory;
+struct Departures;
 class SafeIntervalSearch;
 }
 
@@ -100,7 +101,17 @@ class ReservationTable {
     struct Entry {
         std::size_t shape, id;
         Aabb bounds;
+        std::size_t level, place;
         CellRange cells;
+    };
+    struct Held {
+        Aabb bounds;
+        std::size_t id;
+    };
+    struct Level {
+        double cells_per_length{};
+        std::unordered_map<std::uint64_t, std::vector<Held>> cells;
+        std::vector<Held> all;
     };
     struct SharedShape {
         PlanningShape shape;
@@ -117,7 +128,7 @@ class ReservationTable {
                                std::vector<TimeInterval> &safe) const;
     void find_blocked(const Move &move, const ReservationFilter &filter, detail::QueryMemory &memory) const;
     double first_departure(const Move &move, double departure, double last, const ReservationFilter &filter,
-                           detail::QueryMemory &memory) const;
+                           detail::Departures &known, detail::QueryMemory &memory) const;
     std::optional<TimeInterval> blocked_by(std::size_t index, const Move &move,
                                            detail::QueryMemory &memory) const;
     void candidates(const ConvexShape &shape, float margin, Vec2 from, Vec2 to,
@@ -125,10 +136,10 @@ class ReservationTable {
     bool in_conflict(std::size_t one, std::size_t other) const;
     void overlapping(Aabb area, const ReservationFilter &filter, std::vector<std::size_t> &result) const;
     std::size_t share(const PlanningShape &shape);
-    void size_cells(Aabb first);
     std::size_t next_id();
-    CellRange cells(Aabb bounds) const;
-    void link(const Entry &entry);
+    std::size_t level_for(Aabb bounds);
+    static CellRange cells(double cells_per_length, Aabb bounds);
+    void link(Entry &entry);
     void unlink(const Entry &entry);
 
     ReservationSettings settings_;
@@ -136,9 +147,7 @@ class ReservationTable {
     std::vector<Entry> entries_;
     std::vector<SharedShape> shapes_;
     std::vector<std::size_t> index_of_, free_ids_;
-    double cell_size_{};
-    std::unordered_map<std::uint64_t, std::vector<std::size_t>> cells_;
-    std::vector<std::size_t> wide_;
+    std::vector<Level> levels_;
 };
 
 struct RouteRequest {
