@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 using kinetra::Input;
@@ -104,6 +105,18 @@ TEST_CASE("a press dragged onto a button does not press it") {
     screen.device.release_button(MouseButton::left);
     screen.frame(run);
     CHECK_FALSE(pressed);
+}
+
+TEST_CASE("a frame takes a theme that outlives it and refuses a temporary one") {
+    using kinetra::Runtime;
+    using ui::Frame;
+    using ui::FrameState;
+    using ui::Theme;
+    static_assert(std::is_constructible_v<Frame, const Input &, const Theme &, float, FrameState &>);
+    static_assert(std::is_constructible_v<Frame, const Input &, Theme &, float, FrameState &, Runtime *>);
+    static_assert(!std::is_constructible_v<Frame, const Input &, Theme, float, FrameState &>);
+    static_assert(!std::is_constructible_v<Frame, const Input &, const Theme, float, FrameState &>);
+    static_assert(!std::is_constructible_v<Frame, const Input &, Theme, float, FrameState &, Runtime *>);
 }
 
 TEST_CASE("two buttons with the same label and card keep apart ids") {

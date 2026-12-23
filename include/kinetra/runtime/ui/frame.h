@@ -51,6 +51,7 @@ class Frame {
         if (point.started || !point.held)
             state_.active = 0;
     }
+    Frame(const Input &, const Theme &&, float, FrameState &, Runtime * = nullptr) = delete;
     Frame(const Frame &) = delete;
     Frame &operator=(const Frame &) = delete;
 
