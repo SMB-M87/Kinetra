@@ -1000,6 +1000,7 @@ class Stepper {
                 seen->seconds = next->seconds;
             }
             const bool onward = dot(next->normal - stand, high - low) >= 0;
+            const bool settled = !between && next->normal == stand;
             if (between || !onward) {
                 between = true;
                 (onward ? low : high) = stand;
@@ -1007,6 +1008,8 @@ class Stepper {
                 low = stand;
                 high = next->normal;
             }
+            if (settled)
+                break;
         }
         seen->normal = between ? normalized(low + high) : high;
         return seen;
@@ -1247,24 +1250,33 @@ class Stepper {
         return axle_contact(at, axle, lean);
     }
 
-    float swept_share(Vec3 from, Vec3 to, float radius) const {
+    struct Swept {
+        Vec3 from{}, to{};
+        float share{1};
+    };
+
+    float swept_share(std::size_t ball, Vec3 from, Vec3 to) {
+        const float radius = ball < wheel_count ? set_.wheel_radius : set_.weight_radius;
         const float whole = length(to - from);
         if (whole <= (1 - swept_part) * radius)
             return 1;
+        Swept &last = swept_[ball];
+        if (last.from == from && last.to == to)
+            return last.share;
         const auto hit = scene_.sweep(from, to, radius * swept_part);
-        return hit ? std::min(1.f, hit->distance / whole) : 1;
+        last = {from, to, hit ? std::min(1.f, hit->distance / whole) : 1};
+        return last.share;
     }
 
-    float axle_share(const Place &start, const Place &end, std::size_t axle, float lean) const {
+    float axle_share(const Place &start, const Place &end, std::size_t axle, float lean) {
         const auto from = wheel_centers(start, axle, state_.axle_lean[axle]);
         const auto to = wheel_centers(end, axle, lean);
-        return std::min(swept_share(from[0], to[0], set_.wheel_radius),
-                        swept_share(from[1], to[1], set_.wheel_radius));
+        return std::min(swept_share(2 * axle, from[0], to[0]), swept_share(2 * axle + 1, from[1], to[1]));
     }
 
-    float free_share(const Place &start, const Place &end, std::array<float, axle_count> &leans) const {
+    float free_share(const Place &start, const Place &end, std::array<float, axle_count> &leans) {
         float share =
-            std::min(swept_share(start.position, end.position, set_.weight_radius), board_share(start, end));
+            std::min(swept_share(wheel_count, start.position, end.position), board_share(start, end));
         for (std::size_t axle = 0; axle < axle_count; ++axle) {
             const float turned = axle_share(start, end, axle, leans[axle]), kept = state_.axle_lean[axle];
             if (turned < 1 && leans[axle] != kept && axle_share(start, end, axle, kept) == 1)
@@ -1620,6 +1632,7 @@ class Stepper {
     std::array<float, axle_count> lean_load_{}, shift_{};
     std::array<float, wheel_count> loads_{}, side_loads_{};
     float weight_load_{}, board_load_{};
+    std::array<Swept, wheel_count + 1> swept_{};
     mutable std::array<std::optional<Plane>, most_sights> planes_{};
     mutable std::array<std::array<std::optional<Sight>, most_sights>, bar_count> sights_{};
     Contacts last_;
