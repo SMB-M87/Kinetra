@@ -42,7 +42,8 @@ struct GrownShapes {
 namespace {
 using detail::GrownShape;
 constexpr double infinity = std::numeric_limits<double>::infinity();
-constexpr double max_query_cells = 50000;
+constexpr double max_cell_coordinate = 1e9;
+constexpr std::int64_t most_cells_per_entry = 64;
 
 double dot(Point a, Point b) {
     return a.x * b.x + a.y * b.y;
@@ -304,7 +305,77 @@ ReservationTable::ReservationTable(const ReservationSettings &settings) : settin
 const PlanningShape &ReservationTable::shape(std::size_t index) const {
     if (index >= entries_.size())
         throw std::out_of_range("ReservationTable::shape: index out of range");
-    return shapes_[entries_[index].shape];
+    return shapes_[entries_[index].shape].shape;
+}
+
+std::size_t ReservationTable::share(const PlanningShape &shape) {
+    std::size_t unused = shapes_.size();
+    for (std::size_t s = 0; s < shapes_.size(); ++s) {
+        const PlanningShape &known = shapes_[s].shape;
+        if (shapes_[s].users == 0)
+            unused = s;
+        else if (known.margin == shape.margin && known.shape.radius == shape.shape.radius &&
+                 std::ranges::equal(known.shape.core(), shape.shape.core()))
+            return s;
+    }
+    if (unused == shapes_.size())
+        shapes_.emplace_back();
+    shapes_[unused] = {shape, 0};
+    return unused;
+}
+
+ReservationTable::CellRange ReservationTable::cells(Aabb bounds) const {
+    const double x0 = std::floor(bounds.min.x / cell_size_), y0 = std::floor(bounds.min.y / cell_size_);
+    const double x1 = std::floor(bounds.max.x / cell_size_), y1 = std::floor(bounds.max.y / cell_size_);
+    const bool on_grid = x0 > -max_cell_coordinate && y0 > -max_cell_coordinate && x1 < max_cell_coordinate &&
+                         y1 < max_cell_coordinate;
+    if (!on_grid || (x1 - x0 + 1) * (y1 - y0 + 1) > double(most_cells_per_entry))
+        return {};
+    return {std::int64_t(x0), std::int64_t(y0), std::int64_t(x1), std::int64_t(y1)};
+}
+
+namespace {
+std::uint64_t cell_key(std::int64_t x, std::int64_t y) {
+    return (std::uint64_t(std::uint32_t(x)) << 32) | std::uint32_t(y);
+}
+
+void drop(std::vector<std::size_t> &ids, std::size_t id) {
+    *std::ranges::find(ids, id) = ids.back();
+    ids.pop_back();
+}
+}
+
+void ReservationTable::size_cells(Aabb first) {
+    const double extent = std::max(double(first.max.x) - first.min.x, double(first.max.y) - first.min.y);
+    cell_size_ = extent > 0 ? extent : 1;
+    cells_.clear();
+}
+
+std::size_t ReservationTable::next_id() {
+    if (free_ids_.empty()) {
+        index_of_.push_back(entries_.size());
+        return index_of_.size() - 1;
+    }
+    const std::size_t id = free_ids_.back();
+    free_ids_.pop_back();
+    index_of_[id] = entries_.size();
+    return id;
+}
+
+void ReservationTable::link(const Entry &entry) {
+    if (entry.cells.count() == 0)
+        wide_.push_back(entry.id);
+    for (std::int64_t y = entry.cells.min_y; y <= entry.cells.max_y; ++y)
+        for (std::int64_t x = entry.cells.min_x; x <= entry.cells.max_x; ++x)
+            cells_[cell_key(x, y)].push_back(entry.id);
+}
+
+void ReservationTable::unlink(const Entry &entry) {
+    if (entry.cells.count() == 0)
+        drop(wide_, entry.id);
+    for (std::int64_t y = entry.cells.min_y; y <= entry.cells.max_y; ++y)
+        for (std::int64_t x = entry.cells.min_x; x <= entry.cells.max_x; ++x)
+            drop(cells_[cell_key(x, y)], entry.id);
 }
 
 void ReservationTable::reserve(std::size_t owner, const PlanningShape &shape,
@@ -315,87 +386,90 @@ void ReservationTable::reserve(std::size_t owner, const PlanningShape &shape,
     if (segments.empty())
         return;
     const float grow = shape.margin + (settings_.clearance + settings_.geometry.touching_distance) / 2;
-    shapes_.push_back(shape);
-    shape_owner_.push_back(owner);
+    const std::size_t shared = share(shape);
+    shapes_[shared].users += segments.size();
     for (const TrajectorySegment &segment : segments) {
+        const Aabb bounds = swept_bounds(shape.shape, segment.from, segment.to, grow);
+        if (entries_.empty())
+            size_cells(bounds);
+        entries_.push_back({shared, next_id(), bounds, cells(bounds)});
         reservations_.push_back({owner, segment});
-        entries_.push_back({shapes_.size() - 1, swept_bounds(shape.shape, segment.from, segment.to, grow)});
+        link(entries_.back());
     }
-    rebuild();
 }
 
 void ReservationTable::release(std::size_t owner) {
-    std::vector<std::size_t> new_shape(shapes_.size());
-    std::size_t kept_shapes = 0;
-    for (std::size_t s = 0; s < shapes_.size(); ++s) {
-        new_shape[s] = kept_shapes;
-        if (shape_owner_[s] != owner) {
-            shapes_[kept_shapes] = shapes_[s];
-            shape_owner_[kept_shapes] = shape_owner_[s];
-            ++kept_shapes;
-        }
-    }
-    shapes_.resize(kept_shapes);
-    shape_owner_.resize(kept_shapes);
     std::size_t kept = 0;
     for (std::size_t r = 0; r < reservations_.size(); ++r) {
-        if (reservations_[r].owner == owner)
+        if (reservations_[r].owner == owner) {
+            unlink(entries_[r]);
+            --shapes_[entries_[r].shape].users;
+            free_ids_.push_back(entries_[r].id);
             continue;
-        reservations_[kept] = reservations_[r];
-        entries_[kept] = {new_shape[entries_[r].shape], entries_[r].bounds};
+        }
+        if (kept != r) {
+            reservations_[kept] = reservations_[r];
+            entries_[kept] = entries_[r];
+            index_of_[entries_[kept].id] = kept;
+        }
         ++kept;
     }
     reservations_.resize(kept);
     entries_.resize(kept);
-    rebuild();
 }
 
 void ReservationTable::clear() {
     reservations_.clear();
     entries_.clear();
     shapes_.clear();
-    shape_owner_.clear();
-    rebuild();
-}
-
-void ReservationTable::rebuild() {
-    std::vector<Aabb> bounds;
-    bounds.reserve(entries_.size());
-    float cell = 0;
-    for (const Entry &entry : entries_) {
-        bounds.push_back(entry.bounds);
-        cell = std::max(
-            {cell, entry.bounds.max.x - entry.bounds.min.x, entry.bounds.max.y - entry.bounds.min.y});
-    }
-    cell_size_ = cell > 0 ? cell : 1;
-    index_ = SpatialGrid(cell_size_);
-    index_.rebuild(bounds);
+    index_of_.clear();
+    free_ids_.clear();
+    cells_.clear();
+    wide_.clear();
 }
 
 void ReservationTable::candidates(const ConvexShape &shape, float margin, Vec2 from, Vec2 to,
-                                  std::vector<std::size_t> &result) const {
+                                  const ReservationFilter &filter, std::vector<std::size_t> &result) const {
     const float grow = margin + (settings_.clearance + settings_.geometry.touching_distance) / 2;
     const Aabb area = swept_bounds(shape, from, to, grow);
-    const double cells = (double(area.max.x - area.min.x) / cell_size_ + 2) *
-                         (double(area.max.y - area.min.y) / cell_size_ + 2);
-    if (cells <= max_query_cells) {
-        index_.query(area, result);
+    const auto add = [&](std::size_t index) {
+        if (entries_[index].bounds.overlaps(area) && filter.admits(reservations_[index]))
+            result.push_back(index);
+    };
+    result.clear();
+    if (entries_.empty())
+        return;
+    const CellRange asked = cells(area);
+    if (asked.count() == 0) {
+        for (std::size_t i = 0; i < entries_.size(); ++i)
+            add(i);
         return;
     }
-    result.clear();
-    for (std::size_t i = 0; i < entries_.size(); ++i)
-        if (entries_[i].bounds.overlaps(area))
-            result.push_back(i);
+    for (const std::size_t id : wide_)
+        add(index_of_[id]);
+    for (std::int64_t y = asked.min_y; y <= asked.max_y; ++y)
+        for (std::int64_t x = asked.min_x; x <= asked.max_x; ++x) {
+            const auto found = cells_.find(cell_key(x, y));
+            if (found == cells_.end())
+                continue;
+            for (const std::size_t id : found->second) {
+                const std::size_t index = index_of_[id];
+                const CellRange &own = entries_[index].cells;
+                if (x == std::max(own.min_x, asked.min_x) && y == std::max(own.min_y, asked.min_y))
+                    add(index);
+            }
+        }
 }
 
-bool ReservationTable::conflicts(const PlanningShape &shape, const TrajectorySegment &segment) const {
+bool ReservationTable::conflicts(const PlanningShape &shape, const TrajectorySegment &segment,
+                                 const ReservationFilter &filter) const {
     validate(shape);
     validate(segment);
     std::vector<std::size_t> near;
-    candidates(shape.shape, shape.margin, segment.from, segment.to, near);
+    candidates(shape.shape, shape.margin, segment.from, segment.to, filter, near);
     const SegmentMotion motion = motion_of(segment);
     for (std::size_t i : near) {
-        const PlanningShape &other = shapes_[entries_[i].shape];
+        const PlanningShape &other = shapes_[entries_[i].shape].shape;
         const double gap = double(settings_.clearance) + shape.margin + other.margin;
         if (pair_distance(shape, motion, other, motion_of(reservations_[i].segment), settings_.geometry) <
             gap)
@@ -415,8 +489,8 @@ std::vector<ReservationConflict> ReservationTable::conflicts() const {
         const Reservation &a = reservations_[pair.first], &b = reservations_[pair.second];
         if (a.owner == b.owner)
             continue;
-        const PlanningShape &sa = shapes_[entries_[pair.first].shape],
-                            &sb = shapes_[entries_[pair.second].shape];
+        const PlanningShape &sa = shapes_[entries_[pair.first].shape].shape,
+                            &sb = shapes_[entries_[pair.second].shape].shape;
         const double gap = double(settings_.clearance) + sa.margin + sb.margin;
         if (pair_distance(sa, motion_of(a.segment), sb, motion_of(b.segment), settings_.geometry) < gap)
             result.push_back({pair.first, pair.second});
@@ -425,15 +499,17 @@ std::vector<ReservationConflict> ReservationTable::conflicts() const {
 }
 
 std::vector<TimeInterval> ReservationTable::blocked_departures(const PlanningShape &shape, Vec2 from, Vec2 to,
-                                                               double duration) const {
+                                                               double duration,
+                                                               const ReservationFilter &filter) const {
     validate(shape);
     detail::GrownShapes grown;
-    return blocked_departures(shape.shape, shape.margin, from, to, duration, -infinity, grown);
+    return blocked_departures(shape.shape, shape.margin, from, to, duration, -infinity, filter, grown);
 }
 
 std::vector<TimeInterval> ReservationTable::blocked_departures(const ConvexShape &shape, float margin,
                                                                Vec2 from, Vec2 to, double duration,
                                                                double earliest,
+                                                               const ReservationFilter &filter,
                                                                detail::GrownShapes &grown) const {
     if (!finite(from) || !finite(to))
         throw std::invalid_argument("ReservationTable::blocked_departures: points must be finite");
@@ -442,14 +518,14 @@ std::vector<TimeInterval> ReservationTable::blocked_departures(const ConvexShape
             "ReservationTable::blocked_departures: duration must be finite, nonnegative "
             "and positive for a move");
     std::vector<std::size_t> near;
-    candidates(shape, margin, from, to, near);
+    candidates(shape, margin, from, to, filter, near);
     const Point start = point(from);
     const Point velocity = from == to ? Point{0, 0} : (point(to) - start) * (1 / duration);
     std::vector<TimeInterval> blocked;
     for (std::size_t i : near) {
         if (reservations_[i].segment.end + settings_.time_tolerance < earliest)
             continue;
-        const PlanningShape &other = shapes_[entries_[i].shape];
+        const PlanningShape &other = shapes_[entries_[i].shape].shape;
         const double gap =
             double(settings_.clearance) + margin + other.margin + settings_.geometry.touching_distance;
         const auto [sum, added] = grown.of_reserved.try_emplace(entries_[i].shape);
@@ -462,17 +538,20 @@ std::vector<TimeInterval> ReservationTable::blocked_departures(const ConvexShape
     return merged(std::move(blocked));
 }
 
-std::vector<TimeInterval> ReservationTable::safe_intervals(const PlanningShape &shape, Vec2 position) const {
+std::vector<TimeInterval> ReservationTable::safe_intervals(const PlanningShape &shape, Vec2 position,
+                                                           const ReservationFilter &filter) const {
     validate(shape);
     detail::GrownShapes grown;
-    return safe_intervals(shape.shape, shape.margin, position, grown);
+    return safe_intervals(shape.shape, shape.margin, position, filter, grown);
 }
 
 std::vector<TimeInterval> ReservationTable::safe_intervals(const ConvexShape &shape, float margin,
-                                                           Vec2 position, detail::GrownShapes &grown) const {
+                                                           Vec2 position, const ReservationFilter &filter,
+                                                           detail::GrownShapes &grown) const {
     std::vector<TimeInterval> safe;
     double time = -infinity;
-    for (const TimeInterval &blocked : blocked_departures(shape, margin, position, position, 0, -infinity, grown)) {
+    for (const TimeInterval &blocked :
+         blocked_departures(shape, margin, position, position, 0, -infinity, filter, grown)) {
         if (blocked.begin > time)
             safe.push_back({time, blocked.begin});
         time = std::max(time, blocked.end);
@@ -563,7 +642,7 @@ class SafeIntervalSearch {
 const std::vector<TimeInterval> &SafeIntervalSearch::intervals(std::size_t node) {
     if (!intervals_[node]) {
         intervals_[node] = table_.safe_intervals(request_.shape.shape, margin(node), roadmap_.position(node),
-                                                 grown(margin(node)));
+                                                 request_.filter, grown(margin(node)));
         best_[node].assign(intervals_[node]->size(), no_record);
     }
     return *intervals_[node];
@@ -580,7 +659,7 @@ const std::vector<TimeInterval> &SafeIntervalSearch::blocked(std::size_t node, s
         const float smaller = std::min(margin(node), margin(next));
         edge.departures = table_.blocked_departures(request_.shape.shape, smaller, roadmap_.position(node),
                                                     roadmap_.position(next), travel(node, next), from,
-                                                    grown(smaller));
+                                                    request_.filter, grown(smaller));
         edge.from = from;
     }
     return edge.departures;
@@ -591,8 +670,8 @@ void SafeIntervalSearch::offer(std::size_t index) {
     const auto neighbors = roadmap_.neighbors(record.node);
     for (std::size_t slot = 0; slot < neighbors.size(); ++slot) {
         const std::size_t next = neighbors[slot];
-        const Open open = reached(next, 0, record.arrival, travel(record.node, next), moves_.size(),
-                                  Known::distance);
+        const Open open =
+            reached(next, 0, record.arrival, travel(record.node, next), moves_.size(), Known::distance);
         if (intervals_[next] && intervals_[next]->size() == 1 && settled(next, 0, open.arrival))
             continue;
         moves_.push_back({index, slot});
@@ -696,7 +775,8 @@ std::optional<PlannedRoute> SafeIntervalSearch::run() {
                 }
                 open = *exact;
             }
-            reached = settle({open.node, open.interval, open.arrival, moves_[open.move].parent, open.departure});
+            reached =
+                settle({open.node, open.interval, open.arrival, moves_[open.move].parent, open.departure});
         }
     }
 }
