@@ -286,11 +286,11 @@ TEST_CASE("a low board within five metres of another has a full shadow") {
     LitScene scene = plain_day({0, 1, 1});
     scene.fixed = {ground()};
     for (const float apart : {2.f, 5.f})
-        for (const float height : {0.08f, 0.15f, 0.3f, 0.6f}) {
+        for (const float up : {0.08f, 0.15f, 0.3f, 0.6f}) {
             CAPTURE(apart);
-            CAPTURE(height);
-            scene.moving = {{deck, {grey}, {{0, 0, height}, {}}}, {deck, {grey}, {{apart, 0, height}, {}}}};
-            const Vec3 under{0, -height - 0.01f, 0};
+            CAPTURE(up);
+            scene.moving = {{deck, {grey}, {{0, 0, up}, {}}}, {deck, {grey}, {{apart, 0, up}, {}}}};
+            const Vec3 under{0, -up - 0.01f, 0};
             const EyeView view = eye_at({0, -2, 0.5f}, under);
             stage.picture(without_shadows(scene), view);
             const int sunny = stage.at(view, under);
@@ -1453,15 +1453,15 @@ TEST_CASE("a low board near the eye keeps its shadow, however far the other ride
     const auto deck = low_board();
     for (const int riders : {2, 8})
         for (const float apart : {2.f, 5.f, 15.f, 30.f, 60.f})
-            for (const float height : {0.08f, 0.15f, 0.3f, 0.6f}) {
+            for (const float up : {0.08f, 0.15f, 0.3f, 0.6f}) {
                 CAPTURE(riders);
                 CAPTURE(apart);
-                CAPTURE(height);
+                CAPTURE(up);
                 std::vector<Vec3> places = in_rows(riders, apart);
                 for (Vec3 &place : places)
-                    place.z = height;
+                    place.z = up;
                 LitScene scene = boards_at(places, deck, {0, 1, 1});
-                const Vec3 under{0, -height - 0.01f, 0};
+                const Vec3 under{0, -up - 0.01f, 0};
                 const EyeView view = eye_at({0, -2, 0.5f}, under);
                 stage.picture(without_shadows(scene), view);
                 const int sunny = stage.at(view, under);
