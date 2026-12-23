@@ -1270,6 +1270,8 @@ TEST_CASE("a ray along the seam between two touching solids is stopped where it 
                     REQUIRE(swept);
                     CHECK(std::abs(seen->distance - whole) <= 4 * rounding);
                     CHECK(std::abs(swept->distance - whole) <= 4 * rounding);
+                    if (pair == 0)
+                        CHECK(dot(seen->surface.normal, rotated(Vec3{0, 0, 1}, turn)) > 0.999f);
                     CHECK(std::abs(seen->surface.distance) <= 2 * rounding);
                     CHECK(!scene.cast({from, top - from}, whole - 4 * rounding));
                     CHECK(!scene.cast({top, from - top}));
@@ -1347,11 +1349,21 @@ struct PlacedSolids {
         const Vec3 start = to_world(place, from);
         return {start, to_world(place, to) - start};
     }
-    void check_stop(Vec3 from, Vec3 to) const {
+    void check_surface(const SceneHit &hit, Vec3 normal) const {
+        const Vec3 up = rotated(normal, place.rotation);
+        const float rounding = rounding_of(solids, hit.center);
+        CHECK(dot(hit.surface.normal, up) > 0.999f);
+        CHECK(std::abs(hit.surface.distance) <= 2 * rounding);
+        const SurfacePoint above = nearest_surface(solids[hit.solid.slot], hit.center + up * (8 * rounding));
+        CHECK(dot(above.normal, up) > 0.9f);
+        CHECK(std::abs(above.distance - 8 * rounding) <= 4 * rounding);
+    }
+    void check_stop(Vec3 from, Vec3 to, Vec3 normal = {0, 0, 1}) const {
         const Ray3 way = ray(from, to);
         const auto hit = scene_of(solids).cast(way);
         REQUIRE(hit);
         CHECK(std::abs(hit->distance - length(way.direction)) <= 4 * rounding_of(solids, way.origin));
+        check_surface(*hit, normal);
     }
 };
 
@@ -1477,7 +1489,7 @@ TEST_CASE("a ray along the foot of a wall of blocks goes on to the wall at its e
         }
         CHECK(!scene_of(corner.solids).cast(corner.ray({0, -4, 0}, {0, 4, 0})));
         corner.add(box_block({1, 0.5f, 1}), {0, 2.5f, 0});
-        corner.check_stop({0, -4, 0}, {0, 2, 0});
+        corner.check_stop({0, -4, 0}, {0, 2, 0}, {0, -1, 0});
     });
 }
 
@@ -1503,6 +1515,104 @@ TEST_CASE("a seam opens when one of its solids is removed and answers alike in e
         scene.insert(seam.solids[1]);
         CHECK(scene.cast(way));
     });
+}
+
+TEST_CASE("a slanted ray into a seam of a flat floor meets the floor, not a side of a block") {
+    for (const float slant : {0.f, 1.f, 2.f, 3.f, 10.f}) {
+        CAPTURE(slant);
+        at_many_places(71, [&](std::mt19937 &random, const PlacedSolids &empty) {
+            PlacedSolids two = empty, three = empty, four = empty;
+            two.add(box_block({1, 1, 1}), {-1, 0, -1});
+            two.add(box_block({1, 1, 1}), {1, 0, -1});
+            three.add(box_block({2, 1, 1}), {0, 1, -1});
+            for (const float x : {-1.f, 1.f}) {
+                three.add(box_block({1, 1, 1}), {x, -1, -1});
+                for (const float y : {-1.f, 1.f})
+                    four.add(box_block({1, 1, 1}), {x, y, -1});
+            }
+            const float y = uniform_between(random, -0.6f, 0.6f), above = uniform_between(random, 0.3f, 1);
+            const float turn = uniform_between(random, -pi, pi);
+            const Vec3 aside = Vec3{std::cos(turn), std::sin(turn), 0} * (slant * above);
+            two.check_stop({0, y - slant * above, above}, {0, y, 0});
+            four.check_stop({slant * above, 0, above}, {0, 0, 0});
+            three.check_stop(aside + Vec3{0, 0, above}, {0, 0, 0});
+            const auto start = scene_of(two.solids).cast(two.ray({0, y, 0}, {0, y + slant, -1}));
+            REQUIRE(start);
+            CHECK(start->distance <= 4 * (1 + slant) * rounding_of(two.solids, start->center));
+            two.check_surface(*start, {0, 0, 1});
+        });
+    }
+}
+
+TEST_CASE("a slanted ray into the seam of two curves meets their arc, not a side") {
+    const Curve curve{{.radius = 2, .height = 2, .width = 1, .arc = arc_to_height(2, 2)}};
+    for (const float slant : {0.f, 1.f, 2.f, 3.f, 10.f}) {
+        CAPTURE(slant);
+        at_many_places(72, [&](std::mt19937 &random, PlacedSolids curves) {
+            curves.add(curve, {0, -0.5f, 0});
+            curves.add(curve, {0, 0.5f, 0});
+            const float x = uniform_between(random, 0.3f, 1.6f), z = 2 - std::sqrt(4 - x * x);
+            const Vec3 up{-x / 2, 0, (2 - z) / 2}, along{up.z, 0, -up.x}, end{x, 0, z};
+            const Vec3 start = end + (up - along * slant) * (0.1f / (1 + slant * slant));
+            const Ray3 way = curves.ray(start, end);
+            const auto hit = scene_of(curves.solids).cast(way);
+            REQUIRE(hit);
+            const float rounding = rounding_of(curves.solids, way.origin);
+            CHECK(std::abs(hit->distance - length(way.direction)) <= 4 * (1 + slant) * rounding);
+            curves.check_surface(*hit, up);
+        });
+    }
+}
+
+TEST_CASE("a ray that starts on or just above two joined curves is stopped at their seam higher up") {
+    struct Start {
+        float above, far;
+    };
+    std::mt19937 random{73};
+    for (const float height : {1.f, 2.f})
+        for (const Start start : {Start{0, 0}, Start{0, 10}, Start{0, 30}, Start{3e-4f, 10}, Start{3e-4f, 30},
+                                  Start{1e-3f, 30}, Start{3e-3f, 100}})
+            for (int i = 0; i < 400; ++i) {
+                CAPTURE(height);
+                CAPTURE(start.above);
+                CAPTURE(start.far);
+                CAPTURE(i);
+                const Curve curve{
+                    {.radius = 2, .height = height, .width = 1, .arc = arc_to_height(2, height)}};
+                const Vec3 at = random_direction(random) * start.far;
+                PlacedSolids curves{{at, i % 2 ? random_rotation(random) : Quaternion{}}};
+                curves.add(curve, {0, -0.5f, 0});
+                curves.add(curve, {0, 0.5f, 0});
+                const auto on = [](float x) { return Vec3{x, 0, 2 - std::sqrt(4 - x * x)}; };
+                const Vec3 low = on(curve.run() * uniform_between(random, 0.1f, 0.4f));
+                const Vec3 high = on(curve.run() * uniform_between(random, 0.6f, 0.95f));
+                const auto up = [](Vec3 point) { return (Vec3{0, 0, 2} - point) / 2; };
+                const Ray3 way = curves.ray(low + up(low) * start.above, high);
+                const auto hit = scene_of(curves.solids).cast(way);
+                REQUIRE(hit);
+                const float into = -dot(normalized(high - low), up(high));
+                const float rounding = rounding_of(curves.solids, way.origin);
+                CHECK(std::abs(hit->distance - length(way.direction)) <= 2 * rounding / into);
+                curves.check_surface(*hit, up(high));
+            }
+}
+
+TEST_CASE("a steep ray through the line where two blocks touch only with an edge is stopped") {
+    for (const float degrees : {50.f, 65.f, 72.f, 75.f, 80.f, 85.f}) {
+        CAPTURE(degrees);
+        at_many_places(74, [&](std::mt19937 &random, PlacedSolids blocks) {
+            blocks.add(box_block({1, 1, 6}), {-1, -1, 0});
+            blocks.add(box_block({1, 1, 6}), {1, 1, 0});
+            const float z = uniform_between(random, -0.6f, 0.6f), before = uniform_between(random, 0.5f, 3);
+            const Vec3 along{std::cos(degrees * pi / 180), 0, std::sin(degrees * pi / 180)};
+            const Ray3 way = blocks.ray(Vec3{0, 0, z} - along * before, {0, 0, z});
+            const auto hit = scene_of(blocks.solids).cast(way);
+            REQUIRE(hit);
+            const float rounding = rounding_of(blocks.solids, way.origin);
+            CHECK(std::abs(hit->distance - before) <= 2 * rounding / along.x);
+            blocks.check_surface(*hit, {-1, 0, 0});
+        });
+    }
 }
 
 TEST_CASE("a ray that starts in a corner of touching solids and moves away goes on") {
@@ -1591,7 +1701,42 @@ TEST_CASE("a path in short steps is stopped at a seam as on one block") {
             REQUIRE(hit);
             const float rounding = rounding_of(seam.solids, hit->center);
             CHECK(std::abs(to_local(seam.place, hit->center).z) <= rounding);
+            seam.check_surface(*hit, {0, 0, 1});
         }
+}
+
+TEST_CASE("a path in short steps that leans across a seam does not sink into it") {
+    std::mt19937 random{70};
+    struct Steps {
+        float step, far;
+    };
+    for (const Steps steps : {Steps{1e-5f, 0}, Steps{1e-4f, 0}, Steps{1e-4f, 30}, Steps{1e-3f, 30}})
+        for (const float lean : {0.02f, 0.05f, 0.2f})
+            for (int i = 0; i < 400; ++i) {
+                CAPTURE(steps.step);
+                CAPTURE(steps.far);
+                CAPTURE(lean);
+                CAPTURE(i);
+                const Vec3 at = random_direction(random) * steps.far;
+                PlacedSolids seam{{at, i % 2 ? random_rotation(random) : Quaternion{}}};
+                seam.add(box_block({1, 1, 1}), {-1, 0, -1});
+                seam.add(box_block({1, 1, 1}), {1, 0, -1});
+                const SolidScene scene = scene_of(seam.solids);
+                const float y = uniform_between(random, -0.6f, 0.6f);
+                const float above = steps.step * uniform_between(random, 0, 5);
+                const float aside = lean * steps.step * uniform_between(random, -3, 1);
+                const auto along = [&](int step) {
+                    const float down = steps.step * static_cast<float>(step) - above;
+                    return to_world(seam.place, {aside + lean * down, y, -down});
+                };
+                std::optional<SceneHit> hit;
+                for (int k = 0; k < 60 && !hit; ++k)
+                    hit = scene.sweep(along(k), along(k + 1), 0);
+                REQUIRE(hit);
+                const float rounding = rounding_of(seam.solids, hit->center);
+                CHECK(std::abs(to_local(seam.place, hit->center).z) <= 1.5f * rounding);
+                CHECK(dot(hit->surface.normal, rotated(Vec3{0, 0, 1}, seam.place.rotation)) > 0.999f);
+            }
 }
 
 TEST_CASE("a slanted ray that ends just inside a seam is stopped where it goes in") {
@@ -1635,7 +1780,8 @@ TEST_CASE("a slanted ray is stopped at the seam of two curves close to their toe
                 curves.add(curve, {0, 1, 0});
                 const float along = toe * uniform_between(random, 1, 1.1f);
                 const float z = 2 - std::sqrt(4 - along * along);
-                curves.check_stop({along - 0.3f * slant, 0, z + 0.3f}, {along, 0, z});
+                curves.check_stop({along - 0.3f * slant, 0, z + 0.3f}, {along, 0, z},
+                                  {-along / 2, 0, (2 - z) / 2});
             });
         }
 }
@@ -1675,7 +1821,7 @@ TEST_CASE("a ray along a line between stacks goes on while one side of it is ope
         const float start = uniform_between(random, -1, 0.5f);
         CHECK(!scene_of(stacks.solids).cast(stacks.ray({0, 0, start}, {0, 0, 5})));
         stacks.add(box_block({0.5f, 0.5f, 0.5f}), {-0.5f, -0.5f, 1.5f});
-        stacks.check_stop({0, 0, start}, {0, 0, 1});
+        stacks.check_stop({0, 0, start}, {0, 0, 1}, {0, 0, -1});
     });
 }
 
@@ -1688,7 +1834,7 @@ TEST_CASE("a ray into a seam is stopped close beside the line where a third and 
             uniform_between(random, -10, 10) * promised_rounding * length(floor.place.position);
         floor.check_stop({0, beside, 1}, {0, beside, 0});
         floor.add(box_block({1, 2, 0.5f}), {1, 0, 0.5f});
-        floor.check_stop({3, beside, 0}, {2, beside, 0});
+        floor.check_stop({3, beside, 0}, {2, beside, 0}, {1, 0, 0});
     });
 }
 
