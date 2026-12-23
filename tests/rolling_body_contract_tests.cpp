@@ -703,7 +703,7 @@ TEST_CASE("solids nearby that a large and fast body never touches do not change 
     int touching = 0;
     std::size_t most_near = 0;
     std::vector<SceneSurface> near;
-    for (int ride = 0; ride < 40; ++ride) {
+    for (int ride = 0; ride < 60; ++ride) {
         CAPTURE(ride);
         const Vec3 place = random_vector(random, {-7, -7, 0.6f}, {7, 7, 1.5f});
         const Vec3 velocity = random_vector(random, {-15, -15, -12}, {15, 15, 2});
