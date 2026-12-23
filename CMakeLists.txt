@@ -382,7 +382,8 @@ if(BUILD_TESTING)
     kinetra_add_doctest(kinetra_slot_tracking_tests PREFIX kinetra_slot_tracking
         SOURCES tests/slot_tracking_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_reservations_tests PREFIX kinetra_reservations
-        SOURCES tests/reservations_tests.cpp LIBRARIES Kinetra::Simulation)
+        SOURCES tests/reservations_tests.cpp tests/reservation_table_tests.cpp
+        LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_weighted_navigation_tests PREFIX kinetra_weighted_navigation
         SOURCES tests/weighted_navigation_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_passing_coordinator_tests PREFIX kinetra_passing_coordinator
