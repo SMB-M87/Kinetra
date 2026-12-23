@@ -90,10 +90,7 @@ set_target_properties(kinetra_experiment PROPERTIES CXX_EXTENSIONS OFF)
 
 add_library(kinetra_control src/control/episodes.cpp src/control/record.cpp src/control/socket.cpp)
 add_library(Kinetra::Control ALIAS kinetra_control)
-target_link_libraries(kinetra_control PUBLIC Kinetra::Simulation PRIVATE Kinetra::Experiment)
-if(WIN32)
-    target_link_libraries(kinetra_control PRIVATE ws2_32)
-endif()
+target_link_libraries(kinetra_control PUBLIC Kinetra::Simulation PRIVATE Kinetra::Experiment Kinetra::Network)
 set_target_properties(kinetra_control PROPERTIES CXX_EXTENSIONS OFF)
 
 add_library(kinetra_film src/film/gif.cpp)
@@ -103,11 +100,14 @@ target_include_directories(kinetra_film PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include)
 set_target_properties(kinetra_film PROPERTIES CXX_EXTENSIONS OFF)
 
-add_library(kinetra_network src/network/mqtt_packet.cpp src/network/mqtt_topic.cpp)
+add_library(kinetra_network src/network/mqtt_packet.cpp src/network/mqtt_topic.cpp src/network/tcp.cpp)
 add_library(Kinetra::Network ALIAS kinetra_network)
 target_compile_features(kinetra_network PUBLIC cxx_std_20)
 target_include_directories(kinetra_network PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include)
+if(WIN32)
+    target_link_libraries(kinetra_network PRIVATE ws2_32)
+endif()
 set_target_properties(kinetra_network PROPERTIES CXX_EXTENSIONS OFF)
 
 if(KINETRA_BUILD_RUNTIME)
