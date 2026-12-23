@@ -100,6 +100,9 @@ void Runtime::draw(const LitScene &scene, const EyeCamera &eye) {
     require_light(scene.light);
     require(scene.shadows.fixed_pixels >= 0 && scene.shadows.moving_pixels >= 0,
             "Shadows need a map of 0 pixels or more");
+    require(std::isfinite(scene.resolution.scale), "A lit scene needs a finite scale");
+    require(scene.resolution.samples == 1 || scene.resolution.samples == 4,
+            "A lit scene takes 1 or 4 samples of each pixel");
     require_pieces(scene.fixed, scene);
     require_pieces(scene.moving, scene);
     if (renderer_.opacity() > 0)
