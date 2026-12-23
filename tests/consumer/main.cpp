@@ -2,6 +2,8 @@
 #include <kinetra/experiment/runner.h>
 #include <kinetra/experiment/statistics.h>
 #include <kinetra/film/gif.h>
+#include <kinetra/network/mqtt_packet.h>
+#include <kinetra/network/mqtt_topic.h>
 #include <kinetra/simulation/avoidance.h>
 #include <kinetra/simulation/box_route.h>
 #include <kinetra/simulation/broad_phase.h>
@@ -501,6 +503,10 @@ int main() {
     gif.finish();
     if (gif.frames() != 1 || !film.str().starts_with("GIF89a"))
         return 71;
+    const auto message = kinetra::mqtt::encode(kinetra::mqtt::Publish{.topic = "a/b", .payload = "c"});
+    if (kinetra::mqtt::decode(message, 64).status != kinetra::mqtt::DecodeStatus::complete ||
+        !kinetra::mqtt::topic_matches("a/+", "a/b"))
+        return 72;
     kinetra::Navigation navigation;
     navigation.rebuild({{-2, -2}, {2, 2}}, {});
     return navigation.path({}, {1, 1}).empty() ? 1 : 0;
