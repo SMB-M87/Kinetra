@@ -24,7 +24,7 @@ const auto surface = kinetra::nearest_surface(crate, {4, 0, 3});
 
 Here `surface.distance` is 2 and `surface.normal` points straight up. The distance is negative inside the solid, so a ball with radius `r` touches it when the distance to its center is at most `r`. The normal has length one and points out of the solid, also from the inside. `on_surface(point)` gives the place on the surface itself.
 
-The distance never promises more room than there is, apart from rounding. A ball may therefore move that far in any direction, less its own radius, and then ask again. For many solids, or a ball that must not pass a thin rail, a [scene](Engine-math-physics-solid-scene) does the asking.
+Move the point by 10 centimeters, and the distance falls by at most 10 centimeters, apart from rounding. So one answer also says something about places nearby: a ball may move that far in any direction, less its own radius, before it has to ask again. For many solids, or a ball that must not pass a thin rail, a [scene](Engine-math-physics-solid-scene) does the asking.
 
 These shapes are for asking questions; to see one, [make a mesh of it](Engine-ui-camera-views-meshes). The physics `World` does not know them: its [bodies](Engine-math-physics-bodies) are flat, and what happens at a surface is up to the program that asks. The types are in [solid3.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/solid3.h).
 
@@ -90,5 +90,6 @@ A tube always has one: number 0, its middle line. A block has the ones you name 
 - A `Solid`'s rotation has length one.
 - `rounded_ridge` refuses a ridge that is too thin for its size and a radius below zero.
 - A point that is not finite is refused with `std::invalid_argument`. Every other point gets a finite distance and a normal of length one, even the center of a bowl or the middle line of a tube, where all directions are equally near.
+- The distance falls no faster than the point moves, outside a solid and inside it. A new shape must keep this rule: the [body on four wheels](Engine-math-physics-rolling-body#invariants-and-contracts) relies on it to leave out solids, and an answer that is too low breaks it just as one that is too high. The two tests of the rule in [solid3_tests.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/solid3_tests.cpp) are the place to add the shape.
 - A number that is not a slide edge of the solid throws `std::out_of_range`. An `along` past the end of an open line stops at that end; on a closed ring it goes around.
 - A query far above a large `Field` looks at all its cells, so rule out what is far away first. A [scene](Engine-math-physics-solid-scene) does that for you, with the box that `bounds(solid)` gives.
