@@ -22,7 +22,14 @@ if (ui::button(frame, rect, "RUN", "demo.run"))
 
 The call draws the button in `rect`, returns true on the frame it is pressed, and records that this rectangle is explained by the card `demo.run`. Because drawing and picking use the same rectangle in the same call, a button is always clicked exactly where you see it. There is nothing to register, move or delete: a button you do not call this frame is gone.
 
-This style is called *immediate mode*. Its center is the `ui::Frame` ([frame.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/ui/frame.h)). You make one per frame from that frame's input, a [theme](Engine-ui-theme), a scale and a small state, and then call the widgets in the order in which they lie on top of each other. The frame only refers to what you give it, so all of that must live at least as long as the frame. Do not write `ui::default_theme()` between the brackets: that theme is gone at the end of the line, and the widgets then read memory that no longer holds it. Keep it in a variable declared before the frame.
+This style is called *immediate mode*. Its center is the `ui::Frame` ([frame.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/ui/frame.h)). You make one per frame from that frame's input, a [theme](Engine-ui-theme), a scale and a small state, and then call the widgets in the order in which they lie on top of each other.
+
+The frame only refers to what you give it, so all of that must live at least as long as the frame. A theme made on the spot, such as `ui::default_theme()` between the brackets, would be gone at the end of the line, so the compiler refuses it. Give the theme a name before you make the frame:
+
+```cpp
+const ui::Theme theme = ui::default_theme();
+ui::Frame frame(input, theme, scale, state);
+```
 
 The last argument, the window, may be left out. Then the widgets draw nothing but still answer input and record their cards. That is how the tests click through whole screens without opening a window, with a [scripted input](Engine-runtime-scripted-input).
 
