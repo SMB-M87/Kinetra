@@ -1898,7 +1898,8 @@ ui::PictureCardLayout drawn_card(const LaunchMenu &menu, const Runtime &runtime,
     const auto layout = menu.layout(runtime.camera.viewport);
     const Input none = SyntheticInput().next_frame();
     ui::FrameState state;
-    const ui::Frame frame(none, ui::default_theme(), layout.scale, state);
+    const ui::Theme theme = ui::default_theme();
+    const ui::Frame frame(none, theme, layout.scale, state);
     return ui::picture_card_layout(frame, layout.card(slot));
 }
 }
