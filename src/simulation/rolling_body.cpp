@@ -48,16 +48,14 @@ constexpr float settle_rate = 20;
 constexpr float heading_speed = 0.5f;
 constexpr float landing_urgency = 5;
 constexpr std::size_t bar_count = 2;
-constexpr float bar_rounding = 0.2f;
+constexpr float bar_rounding = 0.4f;
 constexpr int bar_parts = 8;
 constexpr int bar_rounds = 14;
 constexpr int bar_halvings = 24;
-constexpr float bar_stride = 0.75f;
-constexpr int most_bar_strides = 8;
+constexpr float bar_stride = 0.5f;
+constexpr int bar_looks = 4;
 constexpr float golden_share = 0.381966f;
 constexpr float least_crossing = 0.05f;
-constexpr float least_turn = 1e-4f;
-constexpr float least_skew = 1e-3f;
 constexpr int bar_ways = 16;
 constexpr int bar_ends = 12;
 constexpr float bar_spread = 0.5f;
@@ -486,39 +484,42 @@ class Stepper {
         return {at.at({axle_x(0), aside, height}), at.at({axle_x(1), aside, height})};
     }
 
-    std::optional<Crossing> way_over(const Solid &solid, const Bar &bar, float part, Vec3 face) const {
-        const Vec3 along = normalized(bar.back - bar.front), from = bar.at(part);
-        const Vec3 level = across(up_, along), beside = cross(face, along);
-        const bool askew = length(beside) > least_crossing;
-        const Vec3 first = askew             ? normalized(beside)
-                           : level == Vec3{} ? any_perpendicular(along)
-                                             : normalized(level);
-        const Vec3 second = askew ? first : cross(along, first);
-        std::optional<Crossing> nearest;
-        for (const Vec3 way : {first, -first, second, -second}) {
-            const auto inside = [&](float moved) {
-                return !(nearest_surface(solid, from + way * moved).distance > 0);
-            };
-            float within = 0;
-            for (int i = 1; i <= bar_ways; ++i) {
-                float out = set_.wheelbase * static_cast<float>(i) / bar_ways;
-                if (inside(out)) {
-                    within = out;
-                    continue;
-                }
-                for (int halving = 0; halving < bar_ends; ++halving) {
-                    const float middle = (within + out) / 2;
-                    (inside(middle) ? within : out) = middle;
-                }
-                const bool free = std::ranges::none_of(near_, [&](const SceneSurface &other) {
-                    return nearest_surface(scene_.solid(other.solid), from + way * out).distance < 0;
-                });
-                if (free && (!nearest || out < nearest->depth))
-                    nearest = Crossing{from, way, out};
-                break;
+    std::optional<float> way_out(const Solid &solid, Vec3 from, Vec3 way) const {
+        const auto inside = [&](float moved) {
+            return !(nearest_surface(solid, from + way * moved).distance > 0);
+        };
+        float within = 0;
+        for (int i = 1; i <= bar_ways; ++i) {
+            float out = set_.wheelbase * static_cast<float>(i) / bar_ways;
+            if (inside(out)) {
+                within = out;
+                continue;
             }
+            for (int halving = 0; halving < bar_ends; ++halving) {
+                const float middle = (within + out) / 2;
+                (inside(middle) ? within : out) = middle;
+            }
+            const bool free = std::ranges::none_of(near_, [&](const SceneSurface &other) {
+                return nearest_surface(scene_.solid(other.solid), from + way * out).distance < 0;
+            });
+            return free ? std::optional{out} : std::nullopt;
         }
-        return nearest;
+        return std::nullopt;
+    }
+
+    std::optional<Crossing> crossing_along(const Solid &solid, const Bar &bar, float entry, float exit,
+                                           Vec3 way) const {
+        std::optional<Crossing> deepest;
+        for (int i = 0; i <= bar_looks; ++i) {
+            const float share = (static_cast<float>(i) + 0.5f) / (bar_looks + 1);
+            const Vec3 from = bar.at(entry + (exit - entry) * share);
+            const auto depth = way_out(solid, from, way);
+            if (!depth)
+                return std::nullopt;
+            if (!deepest || *depth > deepest->depth)
+                deepest = Crossing{from, way, *depth};
+        }
+        return deepest;
     }
 
     std::optional<Crossing> crossed_edge(const Solid &solid, const Bar &bar, float inside) const {
@@ -531,26 +532,25 @@ class Stepper {
             (outside(first) ? before : entered) = first;
             (outside(second) ? after : left) = second;
         }
-        const Vec3 from = bar.at(before), along = normalized(bar.back - bar.front);
-        const Vec3 in = nearest_surface(solid, from).normal;
+        const Vec3 along = normalized(bar.back - bar.front);
+        const Vec3 in = nearest_surface(solid, bar.at(before)).normal;
         const Vec3 out = nearest_surface(solid, bar.at(after)).normal;
-        const Vec3 line = cross(in, out), across_both = cross(along, line);
-        if (length(line) <= least_crossing)
-            return way_over(solid, bar, (before + after) / 2, in);
-        if (length(across_both) <= least_crossing * length(line))
-            return std::nullopt;
-        const Vec3 edge = normalized(line);
-        const Vec3 normal =
-            dot(across_both, in + out) < 0 ? -normalized(across_both) : normalized(across_both);
-        const Vec3 on_face = cross(edge, in);
-        const float turn = dot(out, on_face), skew = dot(along, edge);
-        if (std::abs(turn) <= least_turn || 1 - skew * skew <= least_skew)
-            return std::nullopt;
-        const Vec3 to_edge = on_face * (dot(out, bar.at(after) - from) / turn);
-        const float depth = dot(to_edge, normal);
-        if (!(depth > 0))
-            return std::nullopt;
-        return Crossing{from + along * (dot(to_edge, along) / (1 - skew * skew)), normal, depth};
+        const Vec3 line = cross(in, out), over = cross(along, line);
+        if (length(line) > least_crossing && length(over) > least_crossing * length(line))
+            return crossing_along(solid, bar, before, after,
+                                  dot(over, in + out) < 0 ? -normalized(over) : normalized(over));
+        const Vec3 level = across(up_, along), beside = cross(in, along);
+        const bool askew = length(beside) > least_crossing;
+        const Vec3 first = askew             ? normalized(beside)
+                           : level == Vec3{} ? any_perpendicular(along)
+                                             : normalized(level);
+        const Vec3 second = askew ? cross(in, first) : cross(along, first);
+        std::optional<Crossing> nearest;
+        for (const Vec3 way : {first, -first, second, -second})
+            if (const auto found = crossing_along(solid, bar, before, after, way);
+                found && (!nearest || found->depth < nearest->depth))
+                nearest = found;
+        return nearest;
     }
 
     struct BarTouch {
@@ -767,15 +767,14 @@ class Stepper {
         if (before > travel)
             return 1;
         const float deepest = (1 - swept_part) * set_.wheel_radius;
-        const int strides =
-            std::min(most_bar_strides, 1 + static_cast<int>(travel / (bar_stride * set_.wheel_radius)));
+        const int strides = 1 + static_cast<int>(travel / (bar_stride * set_.wheel_radius));
         for (int i = 1; i <= strides; ++i) {
             const float part = static_cast<float>(i) / static_cast<float>(strides);
             const Place at{lerp(start.position, end.position, part),
                            slerp(start.rotation, end.rotation, part), lerp(start.weight, end.weight, part)};
             const float after = board_gap(at, travel, touching);
             if (after < -deepest) {
-                const float free = std::max(0.f, before);
+                const float free = std::clamp(before, 0.f, travel);
                 return (static_cast<float>(i - 1) + free / (free - after)) / static_cast<float>(strides);
             }
             before = after;
@@ -1093,10 +1092,14 @@ class Stepper {
         }
         if (held == 1 && set_.settle_help > 0)
             settle(push, at, lifted, seconds);
-        const auto board = std::ranges::find(contacts, Hold::board, &Contact::hold);
+        const Vec3 up = at.up();
+        const Contact *board = nullptr;
+        for (const Contact &contact : contacts)
+            if (contact.hold == Hold::board && (!board || dot(contact.normal, up) > dot(board->normal, up)))
+                board = &contact;
         if (held > 0)
             balance(push, at, contacts, seconds);
-        else if (board != contacts.end())
+        else if (board)
             balance_on_board(push, at, *board, seconds);
         else if (std::ranges::none_of(contacts, [](const Contact &contact) { return !contact.guided(); }))
             fly(push, at, seconds);

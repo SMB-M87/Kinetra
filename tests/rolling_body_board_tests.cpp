@@ -305,7 +305,68 @@ TEST_CASE("a body set down with a wall between its axles is lifted onto it and g
         }
 }
 
-TEST_CASE("a board does not stop a body on plain ground, on a curve or over the crest of a bank") {
+TEST_CASE("a board never passes a thin rail under it, however fast it falls and whatever the step") {
+    const RollingSettings settings;
+    for (const float radius : {0.006f, 0.01f, 0.03f}) {
+        SolidScene scene;
+        scene.insert(floor_block());
+        scene.insert(tube_between({0, -2, wall_top - radius}, {0, 2, wall_top - radius}, radius));
+        for (const float seconds : {1.f / 30, 1.f / 60, 1.f / 120})
+            for (const float speed : {2.f, 6.f, 12.f, 20.f})
+                for (const float aside : {-0.06f, 0.f, 0.05f}) {
+                    CAPTURE(radius);
+                    CAPTURE(seconds);
+                    CAPTURE(speed);
+                    CAPTURE(aside);
+                    RollingBody body =
+                        rider_at(settings, {aside, 0, wall_top + 0.2f}, {}, 0.6f, {0, 0, -speed});
+                    float lowest = 1;
+                    for (float time = 0; time < 0.25f; time += seconds) {
+                        body.step(scene, holding(0.6f), seconds);
+                        const Pose pose = body.state().pose();
+                        const float ahead = body.state().forward().x;
+                        if (std::abs(ahead) < 0.2f)
+                            continue;
+                        const float along = -pose.position.x / ahead;
+                        if (std::abs(along) < settings.wheelbase / 2)
+                            lowest = std::min(lowest, to_world(pose, {along, 0, settings.board_height}).z -
+                                                          (wall_top - 2 * radius));
+                    }
+                    CHECK(lowest > -0.02f);
+                }
+    }
+}
+
+TEST_CASE("a body set down a little into a wall or a rail is moved no further than it takes") {
+    const RollingSettings settings;
+    const float core = settings.board_height + 0.4f * wheel_radius;
+    const std::vector<std::vector<Solid>> scenes{
+        {floor_block(), Solid{box_block({0.02f, 10, wall_top / 2}), Pose{{0, 0, wall_top / 2}, {}}}},
+        {floor_block(), Solid{box_block({0.02f, 0.3f, wall_top / 2}), Pose{{0, 0, wall_top / 2}, {}}}},
+        {floor_block(), tube_between({0, -2, wall_top - 0.03f}, {0, 2, wall_top - 0.03f}, 0.03f)}};
+    for (std::size_t which = 0; which < scenes.size(); ++which) {
+        const SolidScene scene = scene_of(scenes[which]);
+        for (const float under : {0.005f, 0.01f, 0.02f})
+            for (const float pitch : {0.f, 0.15f, 0.3f})
+                for (const float yaw : {0.f, 0.4f}) {
+                    CAPTURE(which);
+                    CAPTURE(under);
+                    CAPTURE(pitch);
+                    CAPTURE(yaw);
+                    RollingBody body =
+                        rider_at(settings, {0.02f, 0.05f, wall_top - under - core},
+                                 yawed(yaw) * rotation_about({0, 1, 0}, pitch), 0.6f, {0, 1, 0});
+                    REQUIRE(depth(scenes[which], body) < 0);
+                    const Vec3 before = body.state().position;
+                    body.step(scene, {}, step);
+                    CHECK(length(body.state().position - before) < under + 0.03f);
+                    CHECK(underside_in_a_solid(scenes[which], body) < 0.3f * wheel_radius);
+                    CHECK(length(body.state().velocity) < 1.001f);
+                }
+    }
+}
+
+TEST_CASE("a board does not stop a body on plain ground, up a bank or over its crest") {
     std::vector<Solid> solids{floor_block()};
     solids.emplace_back(Block{std::array{Vec3{0, -5, 0}, Vec3{2, -5, 0}, Vec3{2, 5, 0}, Vec3{0, 5, 0},
                                          Vec3{2, -5, 0.8f}, Vec3{2, 5, 0.8f}}},
