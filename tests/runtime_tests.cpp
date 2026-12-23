@@ -2281,6 +2281,34 @@ TEST_CASE("the menu draws an application's name in its accent") {
     CHECK_MESSAGE(inked(runtime, name(1), {1, 0, 1}) == 0, "a name without an accent drew in one");
 }
 
+TEST_CASE("the menu's cards and rows end a long name in dots inside the card") {
+    const std::string name = "WAREHOUSE NORTH WITH TWO AISLE";
+    REQUIRE(name.size() == 30);
+    LaunchChoice longest{name, "", {name, name}, 0};
+    longest.accent = Color{1, 0, 1};
+    const Color heading = ui::default_theme().style(ui::TextRole::heading).color;
+    for (const auto &[width, height] : {std::array{1280, 720}, std::array{390, 844}}) {
+        CAPTURE(width);
+        Runtime runtime("Long names", width, height);
+        runtime.reader().read_back(true);
+        LaunchMenu menu({longest, longest});
+        for (const Color color : {Color{1, 0, 1}, heading}) {
+            menu.draw(runtime);
+            menu.draw(runtime);
+            for (const std::size_t slot : {std::size_t{0}, std::size_t{1}}) {
+                CAPTURE(slot);
+                const ui::Rect card = menu.layout(runtime.camera.viewport).card(slot);
+                const ui::Rect row = drawn_card(menu, runtime, slot).name;
+                CHECK(inked(runtime, {row.corner, row.corner + row.size}, color) > 0);
+                CHECK_MESSAGE(inked(runtime, {{row.right() + 1, row.top()}, {card.right() - 4, row.bottom()}},
+                                    color) == 0,
+                              "the name runs out of its card");
+            }
+            menu.show_configurations({0, 0});
+        }
+    }
+}
+
 TEST_CASE("the drawn top bar shows EXIT, and LAUNCHER on the configuration page") {
     LaunchMenu menu({{"SIZED", "TWO SIZES", {"SMALL", "LARGE"}, 0}});
     Runtime runtime("Launcher top bar", 640, 480);

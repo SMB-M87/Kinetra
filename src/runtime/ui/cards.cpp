@@ -6,6 +6,7 @@
 #include <kinetra/view/actions.h>
 
 #include <algorithm>
+#include <utility>
 
 namespace kinetra::ui {
 namespace {
@@ -58,6 +59,24 @@ void draw_picture(Frame &frame, Rect slot, const std::shared_ptr<const RgbaImage
                              size / runtime.camera.pixels_per_unit);
 }
 
+std::string ended_in_dots(const Theme &theme, TextRole role, std::string line, float width) {
+    constexpr std::string_view ellipsis = "...";
+    const auto trim = [&line] {
+        while (!line.empty() && line.back() == ' ')
+            line.pop_back();
+    };
+    trim();
+    while (!line.empty() && text_width(theme, role, line + std::string(ellipsis)) > width) {
+        while (!line.empty() && (static_cast<unsigned char>(line.back()) & 0xc0u) == 0x80u)
+            line.pop_back();
+        if (!line.empty())
+            line.pop_back();
+        trim();
+    }
+    line += ellipsis;
+    return line;
+}
+
 FrameStyle card_frame(const Theme &theme, bool lit, bool opaque) {
     FrameStyle style = panel_frame(theme);
     if (lit) {
@@ -98,22 +117,13 @@ std::vector<std::string> clipped_lines(const Theme &theme, TextRole role, std::s
     lines.resize(max_lines);
     if (max_lines == 0)
         return lines;
-    std::string &last = lines.back();
-    constexpr std::string_view ellipsis = "...";
-    const auto trim = [&last] {
-        while (!last.empty() && last.back() == ' ')
-            last.pop_back();
-    };
-    trim();
-    while (!last.empty() && text_width(theme, role, last + std::string(ellipsis)) > width) {
-        while (!last.empty() && (static_cast<unsigned char>(last.back()) & 0xc0u) == 0x80u)
-            last.pop_back();
-        if (!last.empty())
-            last.pop_back();
-        trim();
-    }
-    last += ellipsis;
+    lines.back() = ended_in_dots(theme, role, std::move(lines.back()), width);
     return lines;
+}
+
+std::string clipped_name(const Theme &theme, TextRole role, std::string_view name, float width) {
+    std::string line(name);
+    return text_width(theme, role, name) <= width ? line : ended_in_dots(theme, role, std::move(line), width);
 }
 
 PictureCardEvent picture_card(Frame &frame, Rect rect, const std::shared_ptr<const RgbaImage> &picture,
@@ -133,7 +143,8 @@ PictureCardEvent picture_card(Frame &frame, Rect rect, const std::shared_ptr<con
     draw_frame(*runtime, rect, card_frame(theme, event.lit, false), frame.scale());
     draw_picture(frame, layout.picture, picture);
     if (layout.name.bottom() <= rect.bottom() + 0.5f)
-        draw_text(*runtime, theme, TextRole::heading, name,
+        draw_text(*runtime, theme, TextRole::heading,
+                  clipped_name(theme, TextRole::heading, name, panel_width(frame, layout.name.size.x)),
                   line_origin(frame, layout.name, TextRole::heading), frame.scale(),
                   name_color(theme, accent));
     const Rect summary_rect{layout.summary.corner,

@@ -80,6 +80,35 @@ TEST_CASE("a card's summary keeps at most two lines, the second ending in dots w
     CHECK(ui::clipped_lines(theme, ui::TextRole::small, story, width, 0).empty());
 }
 
+TEST_CASE("a card's name ends in dots only when it does not fit, and keeps as many letters as it can") {
+    constexpr auto role = ui::TextRole::heading;
+    ui::Theme pixel = theme;
+    pixel.font = ui::FontStyle::pixel;
+    for (const ui::Theme &each : {theme, pixel}) {
+        const auto width = [&](std::string_view text) { return ui::text_width(each, role, text); };
+        const std::string name = "WAREHOUSE NORTH WITH TWO AISLE";
+        CHECK_MESSAGE(ui::clipped_name(each, role, name, width(name)) == name, "a name that just fits");
+        CHECK_MESSAGE(ui::clipped_name(each, role, " A  B ", 1000) == " A  B ",
+                      "a name that fits is untouched");
+        CHECK(ui::clipped_name(each, role, "", 0).empty());
+        for (float room = width("W..."); room < width(name); room += 3) {
+            CAPTURE(room);
+            const std::string shown = ui::clipped_name(each, role, name, room);
+            REQUIRE(shown.ends_with("..."));
+            CHECK(width(shown) <= room);
+            const std::string kept = shown.substr(0, shown.size() - 3);
+            CHECK(name.starts_with(kept));
+            CHECK_FALSE(kept.ends_with(' '));
+            const std::size_t next = name.find_first_not_of(' ', kept.size());
+            REQUIRE(next != std::string::npos);
+            CHECK(width(name.substr(0, next + 1) + "...") > room);
+        }
+        CHECK(ui::clipped_name(each, role, "\u00c9\u00c9\u00c9\u00c9", width("\u00c9\u00c9...")) ==
+              "\u00c9\u00c9...");
+        CHECK(ui::clipped_name(each, role, name, 0) == "...");
+    }
+}
+
 TEST_CASE(
     "a picture card is lit under the pointer or when the caller lights it, and a press on it counts once") {
     Screen screen;
