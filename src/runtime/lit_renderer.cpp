@@ -7,6 +7,7 @@
 #include <glad/glad.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
@@ -33,16 +34,22 @@ enum Attribute : GLuint {
     mural_ahead,
 };
 
-constexpr GLuint air_binding = 0;
+constexpr GLuint air_binding = 0, parts_binding = 1;
 constexpr GLint mural_unit = 0, fixed_map_unit = 1, moving_map_unit = 2;
 
 struct Air {
     Mat4 scene;
     Vec4 eye, across, above, ahead;
     Vec4 toward_sun, sun, sky, ground, zenith, horizon, haze;
-    Mat4 fixed_shadow, moving_shadow;
-    Vec4 shadow_texels;
+    Mat4 fixed_shadow;
+    Vec4 fixed_texel;
     Vec4 detail;
+};
+
+struct Parts {
+    std::array<Mat4, ShadowParts::most> from_sun;
+    std::array<Vec4, ShadowParts::most> around, tile;
+    Vec4 seen_across, seen_above, division;
 };
 
 constexpr const char *air_shader = R"(precision highp float;
@@ -50,8 +57,8 @@ layout(std140) uniform Air {
     mat4 scene;
     vec4 eye, across, above, ahead;
     vec4 toward_sun, sun, sky, ground, zenith, horizon, haze;
-    mat4 fixed_shadow, moving_shadow;
-    vec4 shadow_texels;
+    mat4 fixed_shadow;
+    vec4 fixed_texel;
     vec4 detail;
 };
 vec3 linear(vec3 c) { return pow(c, vec3(2.2)); }
@@ -71,16 +78,48 @@ vec3 turned(vec3 v, vec4 turn) {
 }
 )";
 
+static_assert(ShadowParts::most == 9, "The shader names the number of parts");
+constexpr const char *parts_shader = R"(precision highp float;
+layout(std140) uniform Parts {
+    mat4 from_sun[9];
+    vec4 around[9], tile[9];
+    vec4 seen_across, seen_above, division;
+};
+bool within(vec2 seen, float radius, vec4 square) {
+    vec4 inside = vec4(seen - radius - square.xy, square.zw - seen - radius);
+    return min(min(inside.x, inside.y), min(inside.z, inside.w)) >= 0.0;
+}
+int part_of(vec3 at, float radius) {
+    vec2 seen = vec2(dot(seen_across.xyz, at), dot(seen_above.xyz, at));
+    int part = -1;
+    if (within(seen, radius, around[0])) part = 0;
+    if (within(seen, radius, around[1])) part = 1;
+    if (within(seen, radius, around[2])) part = 2;
+    if (within(seen, radius, around[3])) part = 3;
+    if (within(seen, radius, around[4])) part = 4;
+    if (within(seen, radius, around[5])) part = 5;
+    if (within(seen, radius, around[6])) part = 6;
+    if (within(seen, radius, around[7])) part = 7;
+    if (within(seen, radius, around[8])) part = 8;
+    return part;
+}
+)";
+
 constexpr const char *caster_vertex_shader = R"(
 layout(location=0) in vec3 position;
 layout(location=5) in vec4 turn;
 layout(location=6) in vec4 place;
-uniform mat4 from_sun;
+uniform vec4 ball;
 out float depth;
 void main() {
-    vec4 spot = from_sun * vec4(turned(position, turn) + place.xyz, 1);
+    int part = division.x > 1.0 ? part_of(turned(ball.xyz, turn) + place.xyz, ball.w) : 0;
+    depth = 0.0;
+    gl_Position = vec4(2, 2, 2, 1);
+    if (part < 0)
+        return;
+    vec4 spot = from_sun[part] * vec4(turned(position, turn) + place.xyz, 1);
     depth = spot.z * 0.5 + 0.5;
-    gl_Position = vec4(spot.xy, 0, 1);
+    gl_Position = vec4(spot.xy * division.y + tile[part].xy, 0, 1);
 }
 )";
 
@@ -138,10 +177,12 @@ void main() {
 
 constexpr const char *shadowed_shader = R"(
 uniform highp sampler2DShadow fixed_map, moving_map;
-float unblocked(highp sampler2DShadow map, mat4 from_sun, float texel, vec3 at, vec3 outward, float slope) {
+vec3 lifted(vec3 at, vec3 outward, float slope, float texel) {
     const float toward_light = 1.5, lift_on_slope = 2.2;
-    vec3 lifted = at + texel * (outward * lift_on_slope * slope + toward_sun.xyz * toward_light);
-    vec3 spot = (from_sun * vec4(lifted, 1)).xyz * 0.5 + 0.5;
+    return at + texel * (outward * lift_on_slope * slope + toward_sun.xyz * toward_light);
+}
+float unblocked(highp sampler2DShadow map, vec3 spot) {
+    spot = spot * 0.5 + 0.5;
     spot.z = clamp(spot.z, 0.0, 1.0);
     vec2 aside = 0.5 / vec2(textureSize(map, 0));
     float open = textureLod(map, spot + vec3(-aside.x, -aside.y, 0), 0.0) +
@@ -150,12 +191,24 @@ float unblocked(highp sampler2DShadow map, mat4 from_sun, float texel, vec3 at, 
                  textureLod(map, spot + vec3(aside.x, aside.y, 0), 0.0);
     return open / 4.0;
 }
+float past_fixed(vec3 at, vec3 outward, float slope) {
+    if (fixed_texel.x <= 0.0)
+        return 1.0;
+    return unblocked(fixed_map, (fixed_shadow * vec4(lifted(at, outward, slope, fixed_texel.x), 1)).xyz);
+}
+float past_moving(vec3 at, vec3 outward, float slope) {
+    int part = part_of(at, 0.0);
+    if (part < 0)
+        return 1.0;
+    vec3 spot = (from_sun[part] * vec4(lifted(at, outward, slope, tile[part].z), 1)).xyz;
+    spot.xy = clamp(spot.xy, -1.0, 1.0) * division.y + tile[part].xy;
+    return unblocked(moving_map, spot);
+}
 float sun_reaching(vec3 at, vec3 outward, float straight) {
     if (straight <= 0.0)
         return 0.0;
     float slope = sqrt(max(1.0 - straight * straight, 0.0));
-    return min(unblocked(fixed_map, fixed_shadow, shadow_texels.x, at, outward, slope),
-               unblocked(moving_map, moving_shadow, shadow_texels.y, at, outward, slope));
+    return min(past_fixed(at, outward, slope), past_moving(at, outward, slope));
 }
 )";
 
@@ -235,7 +288,7 @@ float sun_strength(const Daylight &light) {
     return light.sun_strength * std::clamp(normalized(light.toward_sun).z / sunset, 0.f, 1.f);
 }
 
-Air air(const LitScene &scene, const EyeCamera &eye, const ShadowView &fixed, const ShadowView &moving) {
+Air air(const LitScene &scene, const EyeCamera &eye, const ShadowView &fixed) {
     const Daylight &light = scene.light;
     const Vec2 viewport = eye.viewport();
     const auto edge = [&](Vec2 pixel) {
@@ -260,8 +313,7 @@ Air air(const LitScene &scene, const EyeCamera &eye, const ShadowView &fixed, co
             four(horizon),
             {1 / begins, 1 / full, 0, 0},
             fixed.matrix,
-            moving.matrix,
-            {fixed.texel, moving.texel, 0, 0},
+            {fixed.texel, 0, 0, 0},
             {scene.fine_grain ? 1.f : 0.f, 0, 0, 0}};
 }
 
@@ -272,9 +324,28 @@ unsigned int air_program(const std::string &vertex, const std::string &fragment)
     return program;
 }
 
-unsigned int piece_program(const char *sun_reaching) {
+unsigned int piece_program(const std::string &sun_reaching) {
     return air_program(std::string(turned_shader) + piece_vertex_shader,
-                       std::string(surface_shader) + sun_reaching + piece_fragment_shader);
+                       surface_shader + sun_reaching + piece_fragment_shader);
+}
+
+void bind_parts_of(unsigned int program) {
+    glUniformBlockBinding(program, glGetUniformBlockIndex(program, "Parts"), parts_binding);
+}
+
+Parts shared(const ShadowParts &parts) {
+    Parts shared{};
+    shared.seen_across = four(parts.across);
+    shared.seen_above = four(parts.above);
+    shared.division = {static_cast<float>(parts.count), parts.share, 0, 0};
+    shared.around.fill({1, 1, -1, -1});
+    for (std::size_t i = 0; i < parts.count; ++i) {
+        const auto &[view, around, middle] = parts.part[i];
+        shared.from_sun[i] = view.matrix;
+        shared.around[i] = around;
+        shared.tile[i] = {middle.x, middle.y, view.texel, 0};
+    }
+    return shared;
 }
 
 void attribute(Attribute index, int components, std::size_t stride, std::size_t offset, GLuint divisor = 0) {
@@ -332,6 +403,7 @@ LitRenderer::LitRenderer(Log &log) : log_(log) {
     }
     glGenVertexArrays(1, &sky_vao_);
     glGenBuffers(1, &air_);
+    glGenBuffers(1, &parts_);
 }
 
 LitRenderer::~LitRenderer() {
@@ -339,6 +411,7 @@ LitRenderer::~LitRenderer() {
         destroy(set.shape);
     for (MovingShape &moving : moving_shapes_)
         destroy(moving);
+    glDeleteBuffers(1, &parts_);
     glDeleteBuffers(1, &air_);
     glDeleteVertexArrays(1, &sky_vao_);
     glDeleteProgram(caster_program_);
@@ -349,6 +422,7 @@ LitRenderer::~LitRenderer() {
 
 void LitRenderer::begin_frame() {
     murals_.free_released();
+    groups_before_ = std::exchange(groups_, {});
     std::erase_if(fixed_sets_, [](FixedSet &set) {
         if (std::exchange(set.drawn, false))
             return false;
@@ -383,8 +457,7 @@ void LitRenderer::prepare(const LitScene &scene, const EyeCamera &eye) {
         upload(moving.translucent_instances, moving.translucent);
     }
     cast_shadows(scene, eye.eye());
-    const Air shared = air(scene, eye, fixed_map_ ? fixed_map_->view() : ShadowView{},
-                           moving_map_ ? moving_map_->view() : ShadowView{});
+    const Air shared = air(scene, eye, fixed_map_ ? fixed_map_->view() : ShadowView{});
     glBindBuffer(GL_UNIFORM_BUFFER, air_);
     glBufferData(GL_UNIFORM_BUFFER, sizeof(Air), &shared, GL_STREAM_DRAW);
     glBindBuffer(GL_UNIFORM_BUFFER, 0);
@@ -562,7 +635,10 @@ void LitRenderer::cast_shadows(const LitScene &scene, Vec3 eye) {
     if (shadows_refused_ || sun_strength(scene.light) <= 0)
         return;
     const float sight = scene.light.haze.full;
-    CastersFromSun fixed(scene.light.toward_sun), moving(scene.light.toward_sun);
+    const CasterGroups before =
+        groups_.size() < groups_before_.size() ? groups_before_[groups_.size()] : CasterGroups{};
+    CastersFromSun fixed(scene.light.toward_sun);
+    MovingCasters moving(scene.light.toward_sun, before);
     if (fixed_ && fixed_pixels > 0)
         for (const auto &[low, high] : fixed_->extents)
             if (high.x - low.x <= sight && high.y - low.y <= sight)
@@ -574,8 +650,11 @@ void LitRenderer::cast_shadows(const LitScene &scene, Vec3 eye) {
         for (const MovingShape &shape : moving_shapes_)
             for (const Instance &instance : shape.opaque) {
                 const Vec3 center = instance.place + rotated(shape.center, instance.turn);
-                if (2 * shape.radius <= sight && length(center - eye) <= sight + shape.radius)
-                    moving.add(center, shape.radius);
+                const float away = length(center - eye);
+                if (2 * shape.radius <= sight && away <= sight + shape.radius)
+                    moving.add(center, shape.radius, away);
+                else
+                    moving.add_uncounted();
             }
     if (fixed.empty() && moving.empty())
         return;
@@ -587,19 +666,20 @@ void LitRenderer::cast_shadows(const LitScene &scene, Vec3 eye) {
             take_unused_map(*fixed_, view);
             keep_map(fixed_->shadow, pixels);
             if (!fixed_->shadow->shows(view)) {
-                open_map(*fixed_->shadow, view);
+                open_map(*fixed_->shadow, ShadowParts::whole(view));
                 draw_fixed();
             }
-            fixed_map_ = moving_map_ = fixed_->shadow.get();
+            fixed_map_ = fixed_->shadow.get();
         }
         if (!moving.empty()) {
             const int pixels = drawable_pixels(moving_pixels);
             keep_map(moving_shadow_, pixels);
-            open_map(*moving_shadow_, moving.steady_view(pixels));
-            draw_moving();
+            open_map(*moving_shadow_, moving.parts(pixels));
+            cast_moving();
             moving_map_ = moving_shadow_.get();
-            if (!fixed_map_)
-                fixed_map_ = moving_map_;
+            groups_.push_back(moving.groups());
+        } else {
+            show_parts({});
         }
     } catch (const std::runtime_error &refusal) {
         shadows_refused_ = true;
@@ -621,13 +701,15 @@ void LitRenderer::make_shadow_programs() {
         return;
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &most_pixels_);
     if (!shadowed_program_)
-        shadowed_program_ = piece_program(shadowed_shader);
+        shadowed_program_ = piece_program(std::string(parts_shader) + shadowed_shader);
     glUseProgram(shadowed_program_);
     glUniform1i(glGetUniformLocation(shadowed_program_, "fixed_map"), fixed_map_unit);
     glUniform1i(glGetUniformLocation(shadowed_program_, "moving_map"), moving_map_unit);
-    caster_program_ =
-        shader_program((std::string(turned_shader) + caster_vertex_shader).c_str(), caster_fragment_shader);
-    from_sun_ = glGetUniformLocation(caster_program_, "from_sun");
+    bind_parts_of(shadowed_program_);
+    caster_program_ = shader_program(
+        (std::string(turned_shader) + parts_shader + caster_vertex_shader).c_str(), caster_fragment_shader);
+    bind_parts_of(caster_program_);
+    ball_ = glGetUniformLocation(caster_program_, "ball");
 }
 
 int LitRenderer::drawable_pixels(int asked) const {
@@ -661,15 +743,24 @@ void LitRenderer::keep_map(std::unique_ptr<ShadowMap> &map, int pixels) {
     map = std::make_unique<ShadowMap>(pixels);
 }
 
-void LitRenderer::open_map(ShadowMap &map, const ShadowView &view) const {
-    map.open(view);
+void LitRenderer::show_parts(const ShadowParts &parts) const {
+    const Parts now = shared(parts);
+    glBindBuffer(GL_UNIFORM_BUFFER, parts_);
+    glBufferData(GL_UNIFORM_BUFFER, sizeof(Parts), &now, GL_STREAM_DRAW);
+    glBindBuffer(GL_UNIFORM_BUFFER, 0);
+}
+
+void LitRenderer::open_map(ShadowMap &map, const ShadowParts &parts) const {
+    map.open(parts.part[0].view);
+    show_parts(parts);
+    glBindBufferBase(GL_UNIFORM_BUFFER, parts_binding, parts_);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glUseProgram(caster_program_);
-    glUniformMatrix4fv(from_sun_, 1, GL_FALSE, view.matrix.columns.data());
 }
 
-void LitRenderer::bind_shadows(const ShadowMap *fixed, const ShadowMap *moving) {
+void LitRenderer::bind_shadows(const ShadowMap *fixed, const ShadowMap *moving, unsigned int parts) {
+    glBindBufferBase(GL_UNIFORM_BUFFER, parts_binding, parts);
     glActiveTexture(GL_TEXTURE0 + fixed_map_unit);
     glBindTexture(GL_TEXTURE_2D, fixed ? fixed->texture() : 0);
     glActiveTexture(GL_TEXTURE0 + moving_map_unit);
@@ -694,11 +785,18 @@ void LitRenderer::draw_moving() const {
         draw(moving, moving.opaque_instances, moving.opaque);
 }
 
+void LitRenderer::cast_moving() const {
+    for (const MovingShape &moving : moving_shapes_) {
+        glUniform4f(ball_, moving.center.x, moving.center.y, moving.center.z, moving.radius);
+        draw(moving, moving.opaque_instances, moving.opaque);
+    }
+}
+
 void LitRenderer::draw() {
-    const bool shadowed = fixed_map_ != nullptr;
+    const bool shadowed = fixed_map_ || moving_map_;
     const unsigned int piece_program = shadowed ? shadowed_program_ : program_;
     if (shadowed)
-        bind_shadows(fixed_map_, moving_map_);
+        bind_shadows(fixed_map_ ? fixed_map_ : moving_map_, moving_map_ ? moving_map_ : fixed_map_, parts_);
     glActiveTexture(GL_TEXTURE0 + mural_unit);
     glBindTexture(GL_TEXTURE_2D, mural_image_);
     glBindBufferBase(GL_UNIFORM_BUFFER, air_binding, air_);
@@ -714,7 +812,7 @@ void LitRenderer::draw() {
     glDrawArrays(GL_TRIANGLES, 0, 3);
     draw_translucent(piece_program);
     if (shadowed)
-        bind_shadows(nullptr, nullptr);
+        bind_shadows(nullptr, nullptr, 0);
     glActiveTexture(GL_TEXTURE0 + mural_unit);
     glBindTexture(GL_TEXTURE_2D, 0);
     glBindVertexArray(0);

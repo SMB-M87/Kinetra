@@ -4,16 +4,62 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace kinetra::detail {
 namespace {
-constexpr int empty_border = 1, spare_border = 3;
+constexpr int empty_border = 1, spare_of_map = 6, spare_of_part = 3;
+constexpr float to_join = 1.f / 8, to_stay = 1.f / 2;
+
+int texels_across(int pixels, int spare) {
+    return std::max(pixels - spare, 1);
+}
+
+float steady(float side) {
+    return std::exp2(std::ceil(std::log2(side)));
+}
+
+float reach(const CastersFromSun &casters, float texel) {
+    constexpr float lift_and_filter = 5, rounding = 1e-6f;
+    const auto [low, high] = casters.square();
+    const float farthest = std::max({std::abs(low.x), std::abs(low.y), std::abs(high.x), std::abs(high.y)});
+    return lift_and_filter * texel + rounding * farthest;
+}
 
 Vec4 row(Vec3 direction, float middle, float half) {
     return {direction.x / half, direction.y / half, direction.z / half, -middle / half};
 }
+
+Vec4 around(const CastersFromSun &casters, float texel) {
+    const float room = reach(casters, texel);
+    const auto [low, high] = casters.square();
+    return {low.x - room, low.y - room, high.x + room, high.y + room};
+}
+
+float map_texel(float side, int pixels) {
+    return steady(side) / static_cast<float>(texels_across(pixels, spare_of_map));
+}
+
+float part_texel(float side, int pixels, int across) {
+    const int in_map = texels_across(pixels, spare_of_map),
+              in_part = texels_across(pixels / across, spare_of_part);
+    return map_texel(side * static_cast<float>(in_map) / static_cast<float>(in_part), pixels);
+}
+
+int divisions(std::size_t groups) {
+    return groups <= 1 ? 1 : groups <= 4 ? 2 : 3;
+}
+}
+
+ShadowParts ShadowParts::whole(const ShadowView &view) {
+    constexpr float everywhere = std::numeric_limits<float>::max();
+    ShadowParts parts;
+    parts.part[0] = {view, {-everywhere, -everywhere, everywhere, everywhere}, {}};
+    parts.count = 1;
+    return parts;
 }
 
 CastersFromSun::CastersFromSun(Vec3 toward_sun) : toward_sun_(normalized(toward_sun)) {
@@ -26,7 +72,15 @@ CastersFromSun::CastersFromSun(Vec3 toward_sun) : toward_sun_(normalized(toward_
 void CastersFromSun::add(Vec3 center, float radius) {
     const Vec3 middle{dot(center, across_), dot(center, above_), dot(center, toward_sun_)};
     const Vec3 around{radius, radius, radius};
-    const Vec3 low = middle - around, high = middle + around;
+    cover(middle - around, middle + around);
+}
+
+void CastersFromSun::add(const CastersFromSun &others) {
+    if (!others.empty_)
+        cover(others.low_, others.high_);
+}
+
+void CastersFromSun::cover(Vec3 low, Vec3 high) {
     low_ = empty_ ? low : Vec3{std::min(low_.x, low.x), std::min(low_.y, low.y), std::min(low_.z, low.z)};
     high_ =
         empty_ ? high : Vec3{std::max(high_.x, high.x), std::max(high_.y, high.y), std::max(high_.z, high.z)};
@@ -38,16 +92,24 @@ float CastersFromSun::side() const {
     return std::max({high_.x - low_.x, high_.y - low_.y, smallest});
 }
 
+float CastersFromSun::gap(const Square &other) const {
+    return std::max(
+        {other.low.x - high_.x, low_.x - other.high.x, other.low.y - high_.y, low_.y - other.high.y});
+}
+
 ShadowView CastersFromSun::view(int pixels) const {
-    return view(pixels, side());
+    return view(pixels, side() / static_cast<float>(texels_across(pixels, spare_of_map)));
 }
 
 ShadowView CastersFromSun::steady_view(int pixels) const {
-    return view(pixels, std::exp2(std::ceil(std::log2(side()))));
+    return view(pixels, map_texel(side(), pixels));
 }
 
-ShadowView CastersFromSun::view(int pixels, float side) const {
-    const float texel = side / static_cast<float>(std::max(pixels - 2 * spare_border, 1));
+ShadowView CastersFromSun::part_view(int pixels, int across) const {
+    return view(pixels / across, part_texel(side(), pixels, across));
+}
+
+ShadowView CastersFromSun::view(int pixels, float texel) const {
     const float half = texel * static_cast<float>(pixels) / 2;
     const auto middle = [&](float low, float high) { return std::round((low + high) / 2 / texel) * texel; };
     constexpr float slack_texels = 4, slack_share = 0.01f;
@@ -57,6 +119,262 @@ ShadowView CastersFromSun::view(int pixels, float side) const {
                                       row(above_, middle(low_.y, high_.y), half),
                                       row(toward_sun_, (low_.z + high_.z) / 2, -half_deep), {0, 0, 0, 1}),
                       texel};
+}
+
+MovingCasters::MovingCasters(Vec3 toward_sun, const CasterGroups &before)
+    : none_(toward_sun), all_(none_), before_(before) {
+}
+
+void MovingCasters::add(Vec3 center, float radius, float from_eye) {
+    Group &group = groups_.emplace_back(Group{none_, std::max(from_eye - radius, radius)});
+    group.casters.add(center, radius);
+    all_.add(center, radius);
+    const Vec2 middle{dot(center, all_.across()), dot(center, all_.above())};
+    for (std::size_t i = 0; i < before_.squares.size(); ++i) {
+        const auto [low, high] = before_.squares[i];
+        if (middle.x >= low.x && middle.x <= high.x && middle.y >= low.y && middle.y <= high.y)
+            group.before = 1u << i;
+    }
+}
+
+void MovingCasters::make_room(Group &group) const {
+    group.room =
+        room_in_ > 0 ? reach(group.casters, part_texel(group.casters.side(), room_in_, divided_by_)) : 0;
+}
+
+void MovingCasters::make_room(int pixels, int across) {
+    room_in_ = pixels;
+    divided_by_ = across;
+    for (Group &group : groups_)
+        make_room(group);
+}
+
+void MovingCasters::join(Group &group, const Group &other) const {
+    group.casters.add(other.casters);
+    group.nearest = std::min(group.nearest, other.nearest);
+    group.before |= other.before;
+    group.last = group.last || other.last;
+    make_room(group);
+}
+
+float MovingCasters::together(const Group &a, const Group &b) {
+    const float share = joined_before(a, b) ? to_stay : to_join;
+    return share * std::min(a.casters.side(), b.casters.side()) + a.room + b.room;
+}
+
+float MovingCasters::rim(const Group &above, const Group &below) {
+    constexpr float to_stay_joined = 1.f / 4;
+    const float share = joined_before(above, below) ? to_stay_joined : 0;
+    return share * std::min(above.casters.side(), below.casters.side()) + above.room + below.room;
+}
+
+void MovingCasters::join_neighbours() {
+    for (bool joined = true; std::exchange(joined, false);) {
+        std::ranges::sort(groups_, {}, [](const Group &group) { return group.casters.square().low.x; });
+        float widest = 0, most_room = 0;
+        for (const Group &group : groups_) {
+            widest = std::max(widest, group.casters.side());
+            most_room = std::max(most_room, group.room);
+        }
+        const float farthest = to_stay * widest + 2 * most_room;
+        for (std::size_t i = 0; i < groups_.size(); ++i) {
+            Group &group = groups_[i];
+            for (std::size_t j = i + 1; !group.joined && j < groups_.size(); ++j) {
+                Group &other = groups_[j];
+                if (other.casters.square().low.x - group.casters.square().high.x > farthest)
+                    break;
+                if (other.joined || group.casters.gap(other.casters) > together(group, other))
+                    continue;
+                join(group, other);
+                joined = other.joined = true;
+            }
+        }
+        std::erase_if(groups_, [](const Group &group) { return group.joined; });
+    }
+}
+
+bool MovingCasters::hides(const Group &above, const Joint &below) const {
+    const float room = rim(above, below.group);
+    if (above.casters.gap(below.group.casters) > room)
+        return false;
+    return std::ranges::any_of(below.members, [&](std::size_t member) {
+        return above.casters.gap(groups_[member].casters) <= room &&
+               std::ranges::any_of(groups_[member].pieces, [&](const CastersFromSun::Square &piece) {
+                   return above.casters.gap(piece) <= room;
+               });
+    });
+}
+
+bool MovingCasters::hides(const Joint &above, const Group &below) {
+    const float room = rim(above.group, below);
+    return above.group.casters.gap(below.casters) <= room &&
+           std::ranges::any_of(below.pieces, [&](const CastersFromSun::Square &piece) {
+               return above.group.casters.gap(piece) <= room;
+           });
+}
+
+float MovingCasters::reluctance(const CastersFromSun &casters, float nearest, bool last) {
+    constexpr float joins_last = 1000;
+    return casters.side() / (nearest * nearest) * (last ? joins_last : 1.f);
+}
+
+float MovingCasters::favor(const Group &a, const Group &b) {
+    constexpr float for_joined = 0.8f;
+    return joined_before(a, b) ? for_joined : 1.f;
+}
+
+void MovingCasters::absorb(Joint &joint, float favor, float most) const {
+    const auto look = [&] {
+        joint.reluctance = favor * reluctance(joint.group.casters, joint.group.nearest, joint.group.last);
+    };
+    look();
+    std::vector<bool> member(groups_.size());
+    for (const std::size_t i : joint.members)
+        member[i] = true;
+    for (bool grown = true; std::exchange(grown, false);)
+        for (std::size_t i = 0; i < groups_.size() && joint.reluctance <= most; ++i) {
+            const Group &other = groups_[i];
+            const float side = joint.group.casters.side(), other_side = other.casters.side();
+            if (member[i] ||
+                !((side <= other_side && hides(joint, other)) || (other_side <= side && hides(other, joint))))
+                continue;
+            join(joint.group, other);
+            joint.members.push_back(i);
+            member[i] = grown = true;
+            look();
+        }
+}
+
+MovingCasters::Joint MovingCasters::joint(std::size_t a, std::size_t b, float most) const {
+    Joint joint{groups_[a], {a, b}, 0};
+    join(joint.group, groups_[b]);
+    absorb(joint, favor(groups_[a], groups_[b]), most);
+    return joint;
+}
+
+void MovingCasters::replace(const Joint &joint) {
+    Group group = joint.group;
+    group.pieces.clear();
+    for (const std::size_t member : joint.members) {
+        Group &joined = groups_[member];
+        group.pieces.insert(group.pieces.end(), joined.pieces.begin(), joined.pieces.end());
+        joined.joined = true;
+    }
+    std::erase_if(groups_, [](const Group &member) { return member.joined; });
+    groups_.push_back(std::move(group));
+}
+
+void MovingCasters::keep_near_eye_apart() {
+    constexpr std::size_t most_as_near = 4;
+    constexpr float as_near = 5.f / 4;
+    std::ranges::sort(groups_, {}, &Group::nearest);
+    Group rest{all_, 0, ~0u};
+    make_room(rest);
+    std::size_t apart = 1;
+    while (apart < most_as_near && groups_[apart].nearest <= as_near * groups_.front().nearest)
+        ++apart;
+    for (std::size_t i = 0; i < apart; ++i) {
+        groups_[i].last = true;
+        for (std::size_t j = apart; j < groups_.size() && apart + 1 < ShadowParts::most; ++j)
+            if (groups_[i].casters.gap(groups_[j].casters) <= rim(groups_[i], rest))
+                std::swap(groups_[apart++], groups_[j]);
+    }
+}
+
+void MovingCasters::join_farthest(std::size_t most) {
+    std::ranges::sort(groups_, {}, [](const Group &group) { return std::pair{!group.last, group.nearest}; });
+    Joint far{groups_[most - 1], {most - 1}, 0};
+    for (std::size_t i = most; i < groups_.size(); ++i) {
+        join(far.group, groups_[i]);
+        far.members.push_back(i);
+    }
+    absorb(far, 1, std::numeric_limits<float>::infinity());
+    replace(far);
+}
+
+void MovingCasters::join_finest_pair() {
+    Joint finest = joint(0, 1, std::numeric_limits<float>::infinity());
+    for (std::size_t i = 0; i < groups_.size(); ++i)
+        for (std::size_t j = i + 1; j < groups_.size(); ++j) {
+            const Group &a = groups_[i], &b = groups_[j];
+            CastersFromSun both = a.casters;
+            both.add(b.casters);
+            if (favor(a, b) * reluctance(both, std::min(a.nearest, b.nearest), a.last || b.last) >=
+                finest.reluctance)
+                continue;
+            if (Joint found = joint(i, j, finest.reluctance); found.reluctance < finest.reluctance)
+                finest = std::move(found);
+        }
+    replace(finest);
+}
+
+void MovingCasters::make_groups(int pixels) {
+    constexpr std::size_t most_compared = 20;
+    join_neighbours();
+    for (std::size_t before = 0; before != groups_.size();) {
+        before = groups_.size();
+        make_room(pixels, divisions(before));
+        join_neighbours();
+    }
+    too_many_ = groups_.size() > ShadowParts::most;
+    if (!too_many_)
+        return;
+    for (Group &group : groups_)
+        group.pieces = {group.casters.square()};
+    keep_near_eye_apart();
+    if (groups_.size() > most_compared)
+        join_farthest(most_compared);
+    while (groups_.size() > ShadowParts::most)
+        join_finest_pair();
+    std::ranges::sort(groups_, std::ranges::greater{},
+                      [](const Group &group) { return group.casters.side(); });
+}
+
+bool MovingCasters::fine_in_parts(int pixels) const {
+    constexpr float room_to_grow = 9.f / 8;
+    const float room = !before_.divided && !before_.squares.empty() ? room_to_grow : 1.f;
+    const float whole = map_texel(all_.side() / room, pixels);
+    return std::ranges::all_of(groups_, [&](const Group &group) {
+        return (too_many_ && !group.last) ||
+               part_texel(group.casters.side() * room, pixels, divisions(groups_.size())) <= whole;
+    });
+}
+
+ShadowParts MovingCasters::parts(int pixels) {
+    make_groups(pixels);
+    divided_ = groups_.size() > 1 && fine_in_parts(pixels);
+    if (!divided_) {
+        ShadowParts one = ShadowParts::whole(all_.steady_view(pixels));
+        one.across = all_.across();
+        one.above = all_.above();
+        if (!uncounted_)
+            one.part[0].around = around(all_, one.part[0].view.texel);
+        return one;
+    }
+    const int across = divisions(groups_.size());
+    ShadowParts parts;
+    parts.across = all_.across();
+    parts.above = all_.above();
+    parts.count = groups_.size();
+    parts.share = static_cast<float>(pixels / across) / static_cast<float>(pixels);
+    const auto middle = [&](std::size_t place) {
+        return static_cast<float>(2 * place + 1) * parts.share - 1;
+    };
+    for (std::size_t i = 0; i < groups_.size(); ++i) {
+        const CastersFromSun &casters = groups_[i].casters;
+        const ShadowView view = casters.part_view(pixels, across);
+        const auto row_length = static_cast<std::size_t>(across);
+        parts.part[i] = {view, around(casters, view.texel), {middle(i % row_length), middle(i / row_length)}};
+    }
+    return parts;
+}
+
+CasterGroups MovingCasters::groups() const {
+    CasterGroups groups;
+    for (const Group &group : groups_)
+        groups.squares.push_back(group.casters.square());
+    groups.divided = divided_;
+    return groups;
 }
 
 ShadowMap::ShadowMap(int pixels) : pixels_(pixels) {
