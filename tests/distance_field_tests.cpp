@@ -1243,6 +1243,68 @@ TEST_CASE("A column gives the times, directions and walks of the row it is a qua
     CHECK(unreachable > 50);
 }
 
+TEST_CASE("In a weighted column a cell's time is the sum of the crossings between it and the goal") {
+    WeightedGrid grid({0.5f, 12}, {0.5f, 2});
+    grid.weights(std::array{3.0f, 0.0f, 1.0f, 0.5f, 7.0f, 0.25f});
+    const DistanceField field(grid, grid.center(2));
+    const std::array expected{10.0, 2.0, 0.0, 3.0, 19.0, 21.5};
+    for (int id = 0; id < 6; ++id)
+        CHECK(field.time(id) == expected[std::size_t(id)]);
+}
+
+TEST_CASE("A blocked cell closes a column: beyond it nothing is reachable and a walk is empty") {
+    WeightedGrid grid({1, 7}, {1, 1});
+    grid.block(4);
+    const DistanceField field(grid, Vec2{0.5f, 1.5f});
+    for (int id = 0; id < 4; ++id)
+        CHECK(field.time(id) == std::abs(id - 1));
+    for (int id = 4; id < 7; ++id) {
+        CHECK_FALSE(field.reachable(id));
+        CHECK(field.direction(grid.center(id)) == Vec2{});
+        CHECK(walked(field, grid.center(id), 8, 0.5f).empty());
+    }
+    CHECK(field.direction({0.875f, 3.875f}) == Vec2{0, -1});
+    const auto route = walked(field, {0.875f, 3.875f}, 8, 0.5f);
+    REQUIRE_FALSE(route.empty());
+    CHECK(route.back() == Vec2{0.5f, 1.5f});
+}
+
+TEST_CASE("A column behaves as the same column between the walls of a wider grid, bit for bit") {
+    int steps = 0;
+    for (unsigned seed = 1; seed <= 16; ++seed) {
+        const Vec2 size = std::array{Vec2{1, 1}, Vec2{0.7f, 0.3f}, Vec2{0.25f, 2}}[seed % 3];
+        const int height = 20;
+        const WeightedGrid column = random_grid(1, height, size, seed % 2 == 0 ? 0.1 : 0.0, 5, seed + 2500);
+        WeightedGrid walled({3 * size.x, float(height) * size.y}, size);
+        std::vector<float> weights(std::size_t(3 * height));
+        for (int y = 0; y < height; ++y) {
+            weights[std::size_t(3 * y)] = column.weight(y);
+            walled.block(3 * y, column.blocked(y));
+            walled.block(3 * y + 1);
+        }
+        walled.weights(weights);
+        const std::vector<Vec2> goals = free_goals(column, 1 + int(seed % 3), seed + 2600);
+        const DistanceField narrow(column, std::span<const Vec2>(goals));
+        const DistanceField wide(walled, std::span<const Vec2>(goals));
+        const float step = std::min(size.x, size.y) / 2;
+        const float length = 2 * float(height) * size.y;
+        for (int y = 0; y < height; ++y) {
+            INFO("seed " << seed << ", row " << y);
+            CHECK(narrow.time(y) == wide.time(3 * y));
+            for (const Vec2 part : {Vec2{0.5f, 0.5f}, Vec2{0.0625f, 0.875f}, Vec2{0.9375f, 0.25f}}) {
+                const Vec2 start{part.x * size.x, (float(y) + part.y) * size.y};
+                CHECK(narrow.direction(start) == wide.direction(start));
+                const auto route = walked(narrow, start, length, step);
+                CHECK(same_bits(route, walked(wide, start, length, step)));
+                if (narrow.reachable(y) && distance(start, route.empty() ? start : route.back()) > 0)
+                    CHECK(std::ranges::find(goals, route.back()) != goals.end());
+                steps += int(route.size());
+            }
+        }
+    }
+    CHECK(steps > 5000);
+}
+
 TEST_CASE(
     "A walk within a step of a goal in any cell beside it is that goal alone, also at the grid's edges") {
     const WeightedGrid grid({4, 3}, {1, 1});
