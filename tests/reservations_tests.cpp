@@ -741,7 +741,7 @@ TEST_CASE("equal margins at every node give the route of the shape's own margin"
         const Roadmap roadmap = grid_roadmap(grid, {0.2f, 0.2f});
         if (roadmap.node_count() < 2)
             continue;
-        const auto node = [&] { return std::size_t(uniform_index(random, roadmap.node_count())); };
+        const auto node = [&] { return std::size_t(uniform_index(random, int(roadmap.node_count()))); };
         ReservationTable table(settings_with(0.05f));
         for (std::size_t owner = 0; owner < 8; ++owner) {
             const double start = uniform_between(random, 0, 5);
@@ -1033,9 +1033,13 @@ TEST_CASE("invalid shapes, segments, settings and requests are rejected") {
     request.speed = 0;
     CHECK_THROWS_AS(plan_route(roadmap, table, request), std::invalid_argument);
     request.speed = 1;
-    const std::vector<float> missing(roadmap.node_count() + 1, 0.0f), negative(roadmap.node_count(), -1.0f);
-    for (const auto &margins : {missing, negative}) {
-        request.node_margins = margins;
+    const std::vector<float> too_many(roadmap.node_count() + 1, 0.0f);
+    request.node_margins = too_many;
+    CHECK_THROWS_AS(plan_route(roadmap, table, request), std::invalid_argument);
+    for (const float margin :
+         {-1.0f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()}) {
+        const std::vector<float> refused(roadmap.node_count(), margin);
+        request.node_margins = refused;
         CHECK_THROWS_AS(plan_route(roadmap, table, request), std::invalid_argument);
     }
     request.node_margins = {};
