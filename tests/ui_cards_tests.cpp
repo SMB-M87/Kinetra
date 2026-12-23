@@ -4,7 +4,9 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -107,6 +109,30 @@ TEST_CASE("a card's name ends in dots only when it does not fit, and keeps as ma
               "\u00c9\u00c9...");
         CHECK(ui::clipped_name(each, role, name, 0) == "...");
     }
+}
+
+TEST_CASE("a name is never cut inside a character, and more room never shows less of it") {
+    constexpr auto role = ui::TextRole::heading;
+    const std::vector<std::string> characters{"H", "\u00c9", "\u6771", "\U0001f600",
+                                              "a", "\u20ac", "\u00df", "z"};
+    std::string name;
+    std::vector<std::string> prefixes{""};
+    for (const std::string &character : characters)
+        prefixes.push_back(name += character);
+    const float whole = ui::text_width(theme, role, name);
+    std::size_t before = 0;
+    for (float room = 0; room < whole; room += 0.5f) {
+        CAPTURE(room);
+        const std::string shown = ui::clipped_name(theme, role, name, room);
+        REQUIRE(shown.ends_with("..."));
+        const auto kept = std::ranges::find(prefixes, shown.substr(0, shown.size() - 3));
+        REQUIRE_MESSAGE(kept != prefixes.end(), "a character was cut in two");
+        const auto count = std::size_t(kept - prefixes.begin());
+        CHECK(count >= before);
+        before = count;
+    }
+    CHECK_MESSAGE(before > 4, "the widest room shows no character of four bytes");
+    CHECK(ui::clipped_name(theme, role, name, whole) == name);
 }
 
 TEST_CASE(
