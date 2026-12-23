@@ -39,12 +39,14 @@ TEST_CASE("the broker says on the web that it is not available") {
 #include <cerrno>
 #include <deque>
 #include <map>
+#include <set>
 #include <sys/socket.h>
 
 namespace {
 
 struct SendsTakenWhole {
     std::map<int, std::deque<std::string>> waiting{};
+    std::set<int> full{};
     int flags{};
     static inline SendsTakenWhole *active = nullptr;
 
@@ -55,7 +57,7 @@ struct SendsTakenWhole {
 
     void move_on() {
         for (auto &[connection, sends] : waiting)
-            while (!sends.empty()) {
+            while (!sends.empty() && !full.contains(connection)) {
                 auto &first = sends.front();
                 const auto moved = ::sendto(connection, first.data(), first.size(), flags, nullptr, 0);
                 if (moved < 0)
@@ -76,15 +78,19 @@ struct SendsTakenWhole {
         return true;
     }
 
-    std::size_t finish_first_sends() {
-        std::size_t finished = 0;
-        for (auto &[connection, sends] : waiting)
-            if (sends.size() > 1) {
-                sends[1].insert(0, sends[0]);
-                sends.pop_front();
-                ++finished;
-            }
-        return finished;
+    std::size_t keep_full() {
+        for (const auto &[connection, sends] : waiting)
+            if (sends.size() > 1)
+                full.insert(connection);
+        return full.size();
+    }
+
+    void finish_first_sends() {
+        for (const int connection : full) {
+            auto &sends = waiting[connection];
+            sends[1].insert(0, sends[0]);
+            sends.pop_front();
+        }
     }
 };
 
@@ -1452,7 +1458,8 @@ TEST_CASE("a receiver that hangs has not caught up when its connection takes one
         rig.listener("hung", "bulk").reads = false;
         auto &sender = rig.guest("sender");
         rig.send_until_held(sender, plain("bulk", std::string(50'000, 'x')));
-        REQUIRE(sends.finish_first_sends() == 1);
+        REQUIRE(sends.keep_full() == 1);
+        sends.finish_first_sends();
         CHECK_FALSE(rig.answers(sender));
         for (int i = 0; i < 25; ++i) {
             CHECK(rig.broker.identifiers() == Names{"hung", "sender"});
@@ -1530,6 +1537,7 @@ TEST_CASE("the time to catch up of a receiver that hangs runs before a publisher
     }
     rig.push(sender, plain("two", std::string(8 * mega - 100, 'x')));
     REQUIRE_FALSE(rig.answers(sender));
+    REQUIRE(sends.keep_full() == 2);
     for (int i = 0; i < 25; ++i) {
         CHECK(rig.broker.connected() == 4);
         rig.now += 100ms;
