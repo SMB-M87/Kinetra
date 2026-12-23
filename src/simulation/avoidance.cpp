@@ -546,6 +546,7 @@ AvoidanceSettings checked_settings(const AvoidanceAgent &agent, Vec2 preferred, 
 
 struct SoftConstraints {
     std::vector<Plane> planes;
+    std::vector<std::uint64_t> ids;
     Vec2 preferred;
 };
 SoftConstraints soft_constraints(const AvoidanceAgent &agent, Vec2 preferred,
@@ -578,8 +579,11 @@ SoftConstraints soft_constraints(const AvoidanceAgent &agent, Vec2 preferred,
     for (std::size_t i = 0; i < ordered.size(); ++i) {
         if (i && ordered[i]->id == ordered[i - 1]->id)
             throw std::invalid_argument("Avoidance neighbor IDs must be unique");
-        if (!ordered[i]->hard_only)
-            result.planes.push_back(constraint(agent, *ordered[i], dt, settings));
+        if (ordered[i]->hard_only)
+            continue;
+        result.planes.push_back(constraint(agent, *ordered[i], dt, settings));
+        if (settings.guarantee == AvoidanceGuarantee::hard)
+            result.ids.push_back(ordered[i]->id);
     }
     if (conflict)
         preferred -= perpendicular(normalized(preferred)) *
@@ -620,6 +624,10 @@ Vec2 solved(std::span<const Plane> planes, std::size_t fixed, Vec2 fallback, con
                           problem.line_tolerance, problem.predicates, fixed);
     if (solution)
         return *solution;
+    if (fixed > 0)
+        fallback = solve(planes.first(fixed), problem.preferred, problem.speed, problem.reachable, 0,
+                         problem.tolerance, problem.line_tolerance, problem.predicates)
+                       .value_or(fallback);
     double lower = 0, upper = 0;
     for (std::size_t i = fixed; i < planes.size(); ++i)
         upper = std::max(upper, planes[i].minimum - dot_precise(planes[i].normal, fallback));
@@ -658,13 +666,10 @@ bool within(std::span<const detail::HardConstraint> hard, const AvoidanceAgent &
     });
 }
 
-AvoidanceResult within_hard(const AvoidanceAgent &agent, Vec2 solution, Vec2 stop,
+AvoidanceResult scaled_back(const AvoidanceAgent &agent, Vec2 solution, Vec2 stop,
                             std::span<const detail::HardConstraint> hard, std::span<const Plane> soft,
                             float dt, const AvoidanceSettings &settings, const detail::StepModel &model) {
-    AvoidanceResult result = finished(agent, solution, soft, dt, settings);
-    if (within(hard, agent, result, model))
-        return result;
-    result = finished(agent, stop, soft, dt, settings);
+    AvoidanceResult result = finished(agent, stop, soft, dt, settings);
     double lower = 0, upper = 1;
     for (int iteration = 0; iteration < 24; ++iteration) {
         const double middle = (lower + upper) / 2;
@@ -678,6 +683,51 @@ AvoidanceResult within_hard(const AvoidanceAgent &agent, Vec2 solution, Vec2 sto
         }
     }
     return result;
+}
+
+constexpr int tightened_solves = 3;
+constexpr float position_epsilons = 0.5f;
+
+struct Tightened {
+    AvoidanceResult result;
+    double rounding{};
+};
+
+double rounding_speed(const Plane &plane, const AvoidanceAgent &agent, double tolerance,
+                      const detail::StepModel &model) {
+    const float along =
+        std::abs(plane.normal.x * agent.position.x) + std::abs(plane.normal.y * agent.position.y);
+    return rounding_guard(position_epsilons, along) / (model.share * model.dt) + tolerance;
+}
+
+std::optional<Tightened> tightened(const AvoidanceAgent &agent, AvoidanceResult aim, Vec2 stop,
+                                   std::span<const detail::HardConstraint> hard, std::span<Plane> planes,
+                                   const Problem &problem, float dt, const AvoidanceSettings &settings,
+                                   const detail::StepModel &model) {
+    const auto hard_planes = planes.first(hard.size()), soft = planes.subspan(hard.size());
+    double rounding = 0;
+    for (int attempt = 0; attempt < tightened_solves; ++attempt) {
+        const double speed = std::sqrt(dot_precise(aim.velocity, aim.velocity));
+        const double reach = model.dt / 2 + speed / (2 * model.braking);
+        double added = 0;
+        for (std::size_t i = 0; i < hard.size(); ++i) {
+            const double slack = detail::hard_slack(hard[i], agent, aim.velocity, aim.acceleration, model);
+            if (slack >= 0)
+                continue;
+            const double guard = rounding_speed(planes[i], agent, problem.tolerance, model);
+            planes[i].minimum = std::max(planes[i].minimum, dot_precise(planes[i].normal, aim.velocity)) -
+                                slack / reach + guard;
+            added = std::max(added, guard);
+        }
+        rounding += added;
+        if (!solve(hard_planes, problem.preferred, problem.speed, problem.reachable, 0, problem.tolerance,
+                   problem.line_tolerance, problem.predicates))
+            return {};
+        aim = finished(agent, solved(planes, hard.size(), stop, problem), soft, dt, settings);
+        if (within(hard, agent, aim, model))
+            return Tightened{aim, rounding};
+    }
+    return {};
 }
 
 AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
@@ -709,19 +759,111 @@ AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
             result.unguarded += constraint.guaranteed ? 0u : 1u;
         return result;
     }
-    const Vec2 solution = solved(planes, hard.size(), stop, problem);
-    AvoidanceResult result = within_hard(agent, solution, stop, hard, soft.planes, dt, settings, model);
+    struct Settled {
+        AvoidanceResult aim, result;
+        bool kept{};
+        std::vector<Plane> planes;
+        double rounding{};
+    };
+    const auto settle = [&](std::span<const detail::HardConstraint> limits, std::vector<Plane> all,
+                            const Problem &goal) {
+        const Vec2 solution = solved(all, limits.size(), stop, goal);
+        const AvoidanceResult aim = finished(agent, solution, soft.planes, dt, settings);
+        if (within(limits, agent, aim, model))
+            return Settled{aim, aim, true, std::move(all)};
+        auto closer = all;
+        if (const auto sliding = tightened(agent, aim, stop, limits, closer, goal, dt, settings, model))
+            return Settled{aim, sliding->result, false, std::move(closer), sliding->rounding};
+        return Settled{aim, scaled_back(agent, solution, stop, limits, soft.planes, dt, settings, model),
+                       false, std::move(all)};
+    };
+    const Settled settled = settle(hard, std::move(planes), problem);
+    AvoidanceResult result = settled.result;
+    const auto slack = [&](std::size_t i, const AvoidanceResult &at) {
+        return std::min(detail::hard_slack(hard[i], agent, at.velocity, at.acceleration, model) / dt,
+                        dot_precise(settled.planes[i].normal, at.velocity) - settled.planes[i].minimum);
+    };
+    Problem unturned = problem;
+    unturned.preferred = preferred;
+    std::vector<bool> reached(hard.size());
+    const auto settled_with = [&](const std::vector<bool> &held) {
+        std::vector<detail::HardConstraint> limits;
+        std::vector<Plane> all;
+        for (std::size_t i = 0; i < hard.size(); ++i)
+            if (held[i]) {
+                limits.push_back(hard[i]);
+                all.push_back(settled.planes[i]);
+            }
+        for (std::size_t j = 0; j < soft.planes.size(); ++j) {
+            const auto of = std::find_if(hard.begin(), hard.end(), [&](const auto &constraint) {
+                return constraint.id == soft.ids[j];
+            });
+            const auto i = static_cast<std::size_t>(of - hard.begin());
+            if (of == hard.end() || !reached[i] || held[i])
+                all.push_back(soft.planes[j]);
+        }
+        return settle(limits, std::move(all), unturned);
+    };
+    const auto apart = [&](const Settled &a, const Settled &b) {
+        return length(a.result.velocity - b.result.velocity) >
+               settings.velocity_tolerance + settled.rounding + a.rounding + b.rounding;
+    };
+    std::vector<std::size_t> beside;
+    std::vector<bool> holds(hard.size());
     double least = settings.velocity_tolerance;
     for (std::size_t i = 0; i < hard.size(); ++i) {
         result.unguarded += hard[i].guaranteed ? 0u : 1u;
-        const double slack =
-            std::min(detail::hard_slack(hard[i], agent, result.velocity, result.acceleration, model) / dt,
-                     dot_precise(planes[i].normal, result.velocity) - planes[i].minimum);
-        if (slack <= least) {
-            least = slack;
+        const double left = slack(i, settled.result);
+        if (left <= settings.velocity_tolerance ||
+            (!settled.kept && slack(i, settled.aim) <= settings.velocity_tolerance)) {
+            reached[i] = true;
+            if (dot_precise(settled.planes[i].normal, preferred) < -settings.velocity_tolerance)
+                holds[i] = true;
+            else
+                beside.push_back(i);
+        }
+        if (left <= least) {
+            least = left;
             result.binding = hard[i].id;
         }
     }
+    const auto changing = [&](std::vector<bool> held, const Settled &from) {
+        std::vector<std::size_t> found;
+        for (const auto i : beside) {
+            held[i] = !held[i];
+            if (apart(settled_with(held), from))
+                found.push_back(i);
+            held[i] = !held[i];
+        }
+        return found;
+    };
+    const Settled straight = beside.empty() || soft.preferred == preferred
+                                 ? settled
+                                 : settled_with(std::vector<bool>(hard.size(), true));
+    while (!beside.empty()) {
+        const Settled before = settled_with(holds);
+        if (!apart(before, straight))
+            break;
+        auto found = changing(holds, before);
+        if (found.empty()) {
+            auto together = holds;
+            for (const auto i : beside)
+                together[i] = true;
+            const Settled with_all = settled_with(together);
+            if (!apart(with_all, before))
+                break;
+            found = changing(together, with_all);
+            if (found.empty())
+                found = beside;
+        }
+        for (const auto i : found) {
+            holds[i] = true;
+            std::erase(beside, i);
+        }
+    }
+    for (std::size_t i = 0; i < hard.size(); ++i)
+        if (holds[i])
+            result.bound_by.push_back(hard[i].id);
     return result;
 }
 }

@@ -18,6 +18,8 @@ constexpr float solid_rounding = 4e-6f;
 constexpr float path_rounding = 1e-6f;
 constexpr float grazing = 1e-5f;
 constexpr float edge_doubt = 1e-3f;
+constexpr float strip_rounding = 1e-5f;
+constexpr float strip_room = 1e-15f;
 
 void require(bool valid, const char *message) {
     if (!valid)
@@ -112,6 +114,15 @@ Extent extent_of(const Solid &solid) {
     }
     const float rounding = solid_rounding * std::max({largest(box), largest(local), largest(pose.position)});
     return {grown(box, rounding), rounding};
+}
+
+Aabb area_along(Vec3 from, Vec3 direction, float reach, float room) {
+    const auto low = [&](float at, float along) {
+        const float ahead = along < 0 ? along * reach * (1 + strip_rounding) : 0;
+        return at + ahead - (room * (1 + strip_rounding) + std::abs(at) * strip_rounding + strip_room);
+    };
+    return {{low(from.x, direction.x), low(from.y, direction.y)},
+            {-low(-from.x, -direction.x), -low(-from.y, -direction.y)}};
 }
 
 float gap_to(const Aabb3 &box, Vec3 point) {
@@ -445,11 +456,132 @@ Aabb3 bounds(const Solid &solid) {
     return extent_of(solid).box;
 }
 
+void SolidScene::Strips::reserve(std::size_t solids) {
+    if (solids < fewest_solids)
+        return;
+    if (edges_.capacity() < 2 * solids)
+        edges_.reserve(4 * solids);
+    bits_.reserve(4 * count * words_for(solids));
+}
+
+bool SolidScene::Strips::outgrown(std::size_t solids) const {
+    return solids < fewest_solids || 4 * solids > 5 * drawn_for_ || 5 * solids < 4 * drawn_for_;
+}
+
+void SolidScene::Strips::draw_lines(std::span<const Placed> placed) noexcept {
+    const auto draw = [&](Lines &lines, float Vec3::*axis) {
+        edges_.clear();
+        for (const auto &each : placed)
+            for (const float edge : {each.bounds.min.*axis, each.bounds.max.*axis})
+                if (std::isfinite(edge))
+                    edges_.push_back(edge);
+        std::ranges::sort(edges_);
+        for (std::size_t i = 0; i < lines.size(); ++i)
+            lines[i] = edges_.empty() ? 0.f : edges_[(i + 1) * edges_.size() / count];
+    };
+    draw(lines_[0], &Vec3::x);
+    draw(lines_[1], &Vec3::y);
+    drawn_for_ = placed.size();
+}
+
+std::size_t SolidScene::Strips::strip_of(const Lines &lines, float at) {
+    std::size_t strip = 0;
+    for (std::size_t half = count / 2; half > 0; half /= 2)
+        strip += lines[strip + half - 1] <= at ? half : 0;
+    return strip;
+}
+
+void SolidScene::Strips::mark(const Aabb3 &box, std::size_t place) noexcept {
+    const bool known = finite(box.min) && finite(box.max);
+    const std::size_t word = place / word_bits;
+    const std::uint64_t bit = std::uint64_t{1} << (place % word_bits);
+    const auto mark_axis = [&](std::size_t axis, float low, float high) {
+        const std::size_t first = known ? strip_of(lines_[axis], low) : 0;
+        const std::size_t last = known ? strip_of(lines_[axis], high) : count - 1;
+        for (std::size_t strip = first; strip < count; ++strip)
+            row(2 * axis, strip)[word] |= bit;
+        for (std::size_t strip = 0; strip <= last; ++strip)
+            row(2 * axis + 1, strip)[word] |= bit;
+    };
+    mark_axis(0, box.min.x, box.max.x);
+    mark_axis(1, box.min.y, box.max.y);
+}
+
+void SolidScene::Strips::rebuild(std::span<const Placed> placed) noexcept {
+    drawn_for_ = 0;
+    if (placed.size() < fewest_solids)
+        return;
+    draw_lines(placed);
+    words_ = words_for(placed.size());
+    bits_.assign(4 * count * words_, 0);
+    for (std::size_t i = 0; i < placed.size(); ++i)
+        mark(placed[i].bounds, i);
+}
+
+void SolidScene::Strips::insert(std::span<const Placed> placed, std::size_t place) noexcept {
+    if (outgrown(placed.size()))
+        return rebuild(placed);
+    const std::size_t word = place / word_bits;
+    const std::uint64_t below = (std::uint64_t{1} << (place % word_bits)) - 1;
+    for (auto bits = bits_.begin(); bits != bits_.end(); bits += static_cast<std::ptrdiff_t>(words_)) {
+        const std::span words{bits, words_};
+        for (std::size_t i = words_ - 1; i > word; --i)
+            words[i] = words[i] << 1 | words[i - 1] >> (word_bits - 1);
+        words[word] = (words[word] & below) | (words[word] & ~below) << 1;
+    }
+    mark(placed[place].bounds, place);
+}
+
+void SolidScene::Strips::remove(std::span<const Placed> placed, std::size_t place) noexcept {
+    if (outgrown(placed.size()))
+        return rebuild(placed);
+    const std::size_t word = place / word_bits;
+    const std::uint64_t below = (std::uint64_t{1} << (place % word_bits)) - 1;
+    for (auto bits = bits_.begin(); bits != bits_.end(); bits += static_cast<std::ptrdiff_t>(words_)) {
+        const std::span words{bits, words_};
+        words[word] = (words[word] & below) | (words[word] >> 1 & ~below);
+        for (std::size_t i = word + 1; i < words_; ++i) {
+            words[i - 1] |= words[i] << (word_bits - 1);
+            words[i] >>= 1;
+        }
+    }
+}
+
+SolidScene::Strips::Rows SolidScene::Strips::rows_near(const Aabb &area) const {
+    const auto row = [&](std::size_t kind, float at) {
+        return bits_.data() + (kind * count + strip_of(lines_[kind / 2], at)) * words_;
+    };
+    return {row(0, area.max.x), row(1, area.min.x), row(2, area.max.y), row(3, area.min.y)};
+}
+
+template <class Area, class Visit>
+void SolidScene::Strips::visit(std::size_t solids, Area area, Visit visit) const {
+    if (solids < fewest_solids) {
+        for (std::size_t i = 0; i < solids; ++i)
+            visit(i);
+        return;
+    }
+    Rows rows = rows_near(area());
+    const auto near_in = [&](std::size_t word) {
+        return rows[0][word] & rows[1][word] & rows[2][word] & rows[3][word];
+    };
+    for (std::size_t word = 0; word * word_bits < solids; ++word)
+        for (std::uint64_t near = near_in(word); near != 0;) {
+            const bool narrower = visit(word * word_bits + static_cast<std::size_t>(std::countr_zero(near)));
+            near &= near - 1;
+            if (narrower) {
+                rows = rows_near(area());
+                near &= near_in(word);
+            }
+        }
+}
+
 SolidHandle SolidScene::insert(Solid solid) {
     const Extent extent = extent_of(solid);
     auto order = order_of(solid);
     placed_.reserve(placed_.size() + 1);
     free_.reserve(slots_.size() + 1);
+    strips_.reserve(placed_.size() + 1);
     if (free_.empty()) {
         slots_.emplace_back();
         free_.push_back(static_cast<std::uint32_t>(slots_.size() - 1));
@@ -463,7 +595,8 @@ SolidHandle SolidScene::insert(Solid solid) {
     const auto place = std::ranges::upper_bound(
         placed_, slot.order, std::ranges::less{},
         [&](const Placed &placed) -> const auto & { return slots_[placed.slot].order; });
-    placed_.insert(place, {extent.box, extent.rounding, index});
+    const auto inserted = placed_.insert(place, {extent.box, extent.rounding, index});
+    strips_.insert(placed_, static_cast<std::size_t>(inserted - placed_.begin()));
     return {index, slot.generation};
 }
 
@@ -474,7 +607,10 @@ bool SolidScene::contains(SolidHandle handle) const noexcept {
 
 void SolidScene::remove(SolidHandle handle) {
     require_known(contains(handle));
-    std::erase_if(placed_, [&](const Placed &placed) { return placed.slot == handle.slot; });
+    const auto found = std::ranges::find(placed_, handle.slot, &Placed::slot);
+    const auto place = static_cast<std::size_t>(found - placed_.begin());
+    placed_.erase(found);
+    strips_.remove(placed_, place);
     auto &slot = slots_[handle.slot];
     slot.solid.reset();
     slot.order.clear();
@@ -489,29 +625,40 @@ const Solid &SolidScene::solid(SolidHandle handle) const {
 void SolidScene::surfaces_within(Vec3 point, float reach, std::vector<SceneSurface> &found) const {
     require(finite(point) && !std::isnan(reach), "A search for surfaces needs a finite point and a reach");
     found.clear();
-    for (const auto &placed : placed_) {
-        if (gap_to(placed.bounds, point) > std::max(reach, 0.f))
-            continue;
-        const SurfacePoint surface = nearest_surface(*slots_[placed.slot].solid, point);
-        if (!(surface.distance <= reach))
-            continue;
-        const auto place =
-            std::ranges::upper_bound(found, surface.distance, std::ranges::less{},
-                                     [](const SceneSurface &other) { return other.surface.distance; });
-        found.insert(place, {handle_of(placed), surface});
-    }
+    const float room = std::max(reach, 0.f);
+    strips_.visit(
+        placed_.size(), [&] { return area_along(point, {}, 0, room); },
+        [&](std::size_t place) {
+            const Placed &placed = placed_[place];
+            if (gap_to(placed.bounds, point) > room)
+                return false;
+            const SurfacePoint surface = nearest_surface(*slots_[placed.slot].solid, point);
+            if (!(surface.distance <= reach))
+                return false;
+            const auto after =
+                std::ranges::upper_bound(found, surface.distance, std::ranges::less{},
+                                         [](const SceneSurface &other) { return other.surface.distance; });
+            found.insert(after, {handle_of(placed), surface});
+            return false;
+        });
 }
 
 std::optional<SceneSurface> SolidScene::nearest(Vec3 point, float reach) const {
     require(finite(point) && !std::isnan(reach), "A search for surfaces needs a finite point and a reach");
     std::optional<SceneSurface> best;
-    for (const auto &placed : placed_) {
-        if (gap_to(placed.bounds, point) > std::max(best ? best->surface.distance : reach, 0.f))
-            continue;
-        const SurfacePoint surface = nearest_surface(*slots_[placed.slot].solid, point);
-        if (surface.distance <= reach && (!best || surface.distance < best->surface.distance))
+    const auto room = [&] { return std::max(best ? best->surface.distance : reach, 0.f); };
+    strips_.visit(
+        placed_.size(), [&] { return area_along(point, {}, 0, room()); },
+        [&](std::size_t place) {
+            const Placed &placed = placed_[place];
+            if (gap_to(placed.bounds, point) > room())
+                return false;
+            const SurfacePoint surface = nearest_surface(*slots_[placed.slot].solid, point);
+            if (!(surface.distance <= reach) || (best && !(surface.distance < best->surface.distance)))
+                return false;
             best = SceneSurface{handle_of(placed), surface};
-    }
+            return true;
+        });
     return best;
 }
 
@@ -519,17 +666,22 @@ std::optional<SceneHit> SolidScene::first_hit(Vec3 from, Vec3 direction, float r
     const Placed *hit = nullptr;
     float nearest = reach;
     const float from_rounding = path_rounding * largest(from);
-    for (const auto &placed : placed_) {
-        const auto path = clipped({from, direction, 0, reach}, grown(placed.bounds, radius + from_rounding));
-        if (!path || (hit && path->start > nearest))
-            continue;
-        const float tolerance = std::max(placed.rounding, from_rounding);
-        const auto touch = touch_along(*slots_[placed.slot].solid, *path, radius, tolerance);
-        if (touch && (!hit || *touch < nearest)) {
+    strips_.visit(
+        placed_.size(), [&] { return area_along(from, direction, nearest, radius + from_rounding); },
+        [&](std::size_t place) {
+            const Placed &placed = placed_[place];
+            const auto path =
+                clipped({from, direction, 0, reach}, grown(placed.bounds, radius + from_rounding));
+            if (!path || (hit && path->start > nearest))
+                return false;
+            const float tolerance = std::max(placed.rounding, from_rounding);
+            const auto touch = touch_along(*slots_[placed.slot].solid, *path, radius, tolerance);
+            if (!touch || (hit && !(*touch < nearest)))
+                return false;
             hit = &placed;
             nearest = *touch;
-        }
-    }
+            return true;
+        });
     if (!hit)
         return std::nullopt;
     const Vec3 center = from + direction * nearest;

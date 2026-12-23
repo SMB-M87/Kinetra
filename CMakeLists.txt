@@ -252,6 +252,8 @@ if(BUILD_TESTING)
         SOURCES tests/cell_grid_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_dead_end_tests PREFIX kinetra_dead_end
         SOURCES tests/dead_end_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_schedule_tests PREFIX kinetra_schedule
+        SOURCES tests/schedule_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_flocking_tests PREFIX kinetra_flocking
         SOURCES tests/flocking_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_heading_body_tests PREFIX kinetra_heading_body
@@ -262,6 +264,8 @@ if(BUILD_TESTING)
         SOURCES tests/box_route_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_chunk_cache_tests PREFIX kinetra_chunk_cache
         SOURCES tests/chunk_cache_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_undo_history_tests PREFIX kinetra_undo_history
+        SOURCES tests/undo_history_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_presentation_tests PREFIX kinetra_presentation
         SOURCES tests/presentation_tests.cpp tests/slowdown_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_ui_layout_tests PREFIX kinetra_ui_layout
@@ -275,6 +279,8 @@ if(BUILD_TESTING)
         SOURCES tests/layer_set_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_label_stack_tests PREFIX kinetra_label_stack
         SOURCES tests/label_stack_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_edge_mark_tests PREFIX kinetra_edge_mark
+        SOURCES tests/edge_mark_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_scene_camera_tests PREFIX kinetra_scene_camera
         SOURCES tests/scene_camera_tests.cpp tests/solid_picker_tests.cpp
         LIBRARIES Kinetra::Simulation)

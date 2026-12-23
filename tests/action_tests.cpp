@@ -22,6 +22,15 @@ using kinetra::Vec2;
 
 namespace {
 enum class Play { fire, jump, count };
+enum class Edit { undo, redo, erase, count };
+
+Bindings<Edit> edit_bindings() {
+    Bindings<Edit> bindings;
+    bindings[Edit::undo] = {{{Key::control, Key::z}}, {}};
+    bindings[Edit::redo] = {{{Key::control, Key::y}}, {}};
+    bindings[Edit::erase] = {{{Key::del}}, {}};
+    return bindings;
+}
 
 Bindings<Play> play_bindings() {
     Bindings<Play> bindings;
@@ -101,6 +110,37 @@ TEST_CASE("a chord starts when its last key goes down, in either order") {
     Reader<> both;
     both.device.press(Key::control).press(Key::shift);
     CHECK(both.frame()[UiAction::debug_menu].started);
+}
+
+TEST_CASE("an editor's Ctrl+Z, Ctrl+Y and Delete each start their own action, once per press") {
+    Reader<Edit> reader{edit_bindings()};
+    const auto started = [&reader] {
+        const auto &actions = reader.frame();
+        return std::array{actions[Edit::undo].started, actions[Edit::redo].started,
+                          actions[Edit::erase].started};
+    };
+    const std::array none{false, false, false};
+    reader.device.tap(Key::z);
+    reader.device.tap(Key::y);
+    CHECK_MESSAGE(started() == none, "the letters alone are no undo or redo");
+    reader.device.press(Key::control);
+    CHECK(started() == none);
+    for (int press = 0; press < 2; ++press) {
+        reader.device.press(Key::z);
+        CHECK(started() == std::array{true, false, false});
+        CHECK_MESSAGE(started() == none, "a held Z undoes one step");
+        reader.device.release(Key::z);
+        CHECK(started() == none);
+    }
+    reader.device.tap(Key::y);
+    CHECK(started() == std::array{false, true, false});
+    reader.device.release(Key::control);
+    CHECK(started() == none);
+    reader.device.tap(Key::backspace);
+    CHECK_MESSAGE(started() == none, "Backspace is not Delete");
+    reader.device.tap(Key::del);
+    CHECK(started() == std::array{false, false, true});
+    CHECK(reader.last.device == Device::keyboard);
 }
 
 TEST_CASE("opposite direction keys cancel, and the arrows and WASD give the same direction") {

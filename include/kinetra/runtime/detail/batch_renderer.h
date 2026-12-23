@@ -36,6 +36,7 @@ class BatchRenderer {
     void end_scene();
     void free_released_meshes();
     void lit_scene(const LitScene &scene, const EyeCamera &eye, bool smooth, float opacity);
+    bool shadows_available() const;
     void scene_vertex(Vec3 point, Color color, BehindSolids behind);
     SolidRenderer &solids();
     void flush();

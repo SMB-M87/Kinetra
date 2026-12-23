@@ -61,6 +61,7 @@ class Renderer {
     void image(const std::shared_ptr<const RgbaImage> &image, Vec2 top_left, Vec2 size);
     bool text_available();
     void force_text_fallback(bool forced);
+    bool shadows_available() const;
     void glyphs(std::span<const GlyphQuad> quads, Color color, GlyphOutline outline = {});
     float opacity() const { return opacity_; }
     void smooth_edges(bool smooth) { smooth_edges_ = smooth; }
@@ -78,6 +79,7 @@ class Renderer {
 
     const Camera2D &camera() const;
     bool draws_on_floor() const;
+    void ring(Vec2 center, float radius, float width, std::span<const Vec2> directions, Color color);
     Vec2 clip_point(Vec2 world) const;
     void triangle(Vec2 a, Vec2 b, Vec2 c, Color color);
     void triangle(Vec2 a, Vec2 b, Vec2 c, Color ca, Color cb, Color cc);
