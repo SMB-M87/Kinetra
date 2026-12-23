@@ -57,12 +57,13 @@ A broker takes in whatever others send, so without limits one client could fill 
 | `max_packet_bytes` | 64 KiB | The sender is dropped |
 | `max_subscriptions`, per client | 64 | That subscription is refused; the others stand |
 | `max_retained`, `max_retained_bytes` | 1024, 512 KiB | The message is passed on but not kept |
-| `max_backlog_bytes`, per client | 1 MiB | The receiver is dropped |
+| `max_backlog_bytes`, per client | 1 MiB | The sender waits while the receiver catches up |
 | `reply_timeout` | 5 s | A client that sends no connect, or takes nothing in, is dropped |
+| `catch_up_time` | 2.5 s | A receiver that did not catch up is [dropped](#when-a-receiver-cannot-keep-up) |
 | `max_greeting` | 16 | More new connections wait their turn |
 | `max_work_per_poll` | 1 MiB | The rest waits for the next `poll`, and another client goes first |
 
-A client also names its own *keep-alive*: how often it promises to be heard. One that is silent for more than one and a half times that long is dropped. *Dropped* means that its connection closes and its last will goes out.
+A client also names its own *keep-alive*: how often it promises to be heard. One that is silent for more than one and a half times that long is dropped. *Dropped* means that its connection closes and its last will goes out. The keep-alive does not run while the broker itself holds a client up, as the next section describes.
 
 A retained message that is not kept also removes the older one on its topic. An old state that looks current is worse than none.
 
@@ -70,26 +71,37 @@ After a long standstill of the program every client looks late. So a client is d
 
 ## When a receiver cannot keep up
 
-Suppose one program sends faster than another reads. The two ends are treated differently.
+Suppose one program sends a burst of large messages, faster than another reads them. What the receiver's connection does not take yet waits in the broker, in that receiver's *backlog*. When the next message no longer fits, the broker holds it back and reads nothing more from its sender until the receiver has caught up.
 
 ```mermaid
 flowchart LR
-    Sender -->|"slowed down"| Broker["Broker:<br/>1 MiB of work per poll"]
+    Sender -->|"waits while the backlog is full"| Broker["Broker:<br/>1 MiB of work per poll"]
     Broker --> Backlog["Backlog of<br/>one receiver"]
-    Backlog -->|"dropped when full"| Receiver
+    Backlog -->|"dropped if it does not catch up in time"| Receiver
 ```
 
-*Takeaway:* a fast sender is slowed down, a slow receiver is dropped, and the other receivers get everything.
+*Takeaway:* a sender goes at the pace of its slowest receiver, and a receiver that does not catch up in time is dropped.
 
-The broker takes in a limited amount per `poll` and leaves the rest waiting in the connection, so the sender simply gets on more slowly. A receiver whose backlog is full is dropped, and what was in the backlog is lost. Leaving out single messages without a word would be worse: the receiver would go on with a wrong picture.
+**Caught up** means that the backlog is down to half. The receiver gets `catch_up_time` for that, counted from when it stopped taking anything in or when the first message had to wait for it. With the defaults, count on a receiver that reads at least 320 kB/s. One poll counts for at most a tenth of the time, so a long frame does not drop a good reader; a host that polls less often than that makes the wait longer.
 
-The receiver sees its connection close, and the hosting program sees it in `dropped()` and `problem()`. **The sender gets no sign of it**, also not with QoS 1.
+**Too late** means dropped, and what was in the backlog is lost. Leaving out single messages without a word would be worse: the receiver would go on with a wrong picture. The receiver sees its connection close, and the hosting program sees it in `dropped()` and `problem()`. **The sender gets no sign of it**, also not with QoS 1.
 
-**On Windows this can hit a receiver that does read on every poll.** In a burst of large messages one `poll` can take in more than Windows moves to the receiver before the next, and the backlog fills. It was seen with messages of 400 kB sent in a tight loop and a backlog of 2 MiB: the receiver was dropped after 12 of 40. How large a burst is safe is not measured. Small messages a few times per second are far away from it. If you send megabytes within a few frames, spread them out or raise `max_backlog_bytes`.
+What the wait costs:
+
+- **Everything from that sender waits,** so the other receivers of its messages wait too. Other senders and their receivers go on.
+- **A receiver that hangs** costs a sender at most `catch_up_time`. Several that hang together cost that time once; one after another, each costs its own. With few, small messages `reply_timeout` drops it before its backlog is full.
+- **A receiver that is slow but keeps reading** costs time for as long as the sender is faster.
+- **The sender's ping waits in the same line.** Our own `Client` gives up after 5 seconds without an answer and connects again. At 320 kB/s that takes about 1.6 MB in front of the ping.
+
+`Client::publish` itself never waits. The messages stay in [the client's own backlog](Engine-network#when-there-is-too-much), and once that is full `publish` returns `false`.
+
+If you would rather lose a slow receiver than wait for it, set `catch_up_time` lower; at 0 it is dropped at once. A last will has no sender left to slow down, so it never waits: a receiver without room for it is dropped.
 
 ## Taking over a name
 
 A program that restarts comes back under the same name, perhaps before the broker noticed that the old one left. The newcomer then takes the place of the old connection. First the broker reads what the old one had still sent, a goodbye included, so its last messages count and its will does not go out by mistake. It waits for that at most half of `reply_timeout`, so that the newcomer hears its answer before it gives up.
+
+The old connection may be [waiting for a slow receiver](#when-a-receiver-cannot-keep-up) at that moment. When the newcomer's time is over, the broker passes on what the old one had sent, up to 1 MiB, without waiting any longer; a receiver whose backlog is still full is dropped. Until then other new connections wait as well. On a broker that already has `max_clients`, a newcomer can wait equally long for its refusal.
 
 ## What to know before you use it
 
