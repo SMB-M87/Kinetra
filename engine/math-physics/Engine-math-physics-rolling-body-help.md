@@ -18,7 +18,7 @@ By default nobody helps the [body](Engine-math-physics-rolling-body): balancing 
 
 | Setting | Acts | What it does | A good start |
 | --- | --- | --- | --- |
-| `balance_help` | with an axle on the ground | keeps the board upright sideways, beyond what the load on its wheels allows | 200 to 300 |
+| `balance_help` | with an axle on the ground, or with the body [on its board](Engine-math-physics-rolling-body-board#balance-on-the-board) | keeps the board upright sideways, beyond what the load on its wheels allows | 200 to 300 |
 | `settle_help` | while exactly one axle is held | turns the lifted axle down to the ground | 1000 |
 | `landing_help` | in the air, touching nothing | turns the board toward the surface it will land on, and toward its course, and slows its own spin | 150 |
 
@@ -58,5 +58,5 @@ What does add energy is a push, a moved weight, a wanted spin and `balance_help`
 
 - With `settle_help`, a body that rolls off a drop of 0.2 meters at 1 meter per second or slower ends standing still: the turn used up its speed. Without it, the body falls.
 - It makes a fall from standing slower. A body tilted 25 degrees on one axle takes 1.3 seconds to fall instead of 0.5.
-- Even with all three helps on, a slow body whose weight leans back can tip off a low ledge. At 1.0 to 3.4 meters per second almost none falls off a ledge of 0.30 meters, but more than half do at 0.35.
-- In a steep half pipe without a deck behind its lip, a body can come down with the edge between its axles and stay there, standing still. Switching the help off does not free it. With a deck this hardly happens.
+- Even with all three helps on, a slow body whose weight leans back can tip off a low ledge. At 1.0 to 3.4 meters per second almost none falls off a ledge of 0.30 meters, but about a third do at 0.35, and a few end at rest on the edge, on their board.
+- In a steep half pipe without a deck behind its lip, a body can come down with the edge between its axles and stay there, lying on its board. Switching the help off does not free it. With a deck this hardly happens.
