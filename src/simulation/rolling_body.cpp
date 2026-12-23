@@ -48,11 +48,11 @@ constexpr float settle_rate = 20;
 constexpr float heading_speed = 0.5f;
 constexpr float landing_urgency = 5;
 constexpr std::size_t bar_count = 2;
-constexpr float bar_rounding = 0.4f;
+constexpr float bar_rounding = 0.3f;
 constexpr int bar_parts = 8;
 constexpr int bar_rounds = 14;
 constexpr int bar_halvings = 24;
-constexpr float bar_stride = 0.5f;
+constexpr float bar_stride = 0.25f;
 constexpr int bar_looks = 4;
 constexpr float golden_share = 0.381966f;
 constexpr float least_crossing = 0.05f;
@@ -812,7 +812,8 @@ class Stepper {
             const float after = board_gap(at, travel, touching);
             if (after < -deepest) {
                 const float free = std::clamp(before, 0.f, travel);
-                return (static_cast<float>(i - 1) + free / (free - after)) / static_cast<float>(strides);
+                return (static_cast<float>(i - 1) + (free + deepest / 2) / (free - after)) /
+                       static_cast<float>(strides);
             }
             before = after;
         }
