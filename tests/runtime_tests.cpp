@@ -2372,6 +2372,40 @@ TEST_CASE("a long name stays in its card and in the grown card when the text fal
     }
 }
 
+TEST_CASE(
+    "a card's summary and the grown card's hint stay inside when the text falls back to the bitmap font") {
+    const ui::Theme theme = ui::default_theme();
+    const std::string narrow(200, 'I');
+    const ui::Rect card{{20, 20}, {220, 240}};
+    ui::CardOverlayLayout grown;
+    grown.panel = {{300, 20}, {220, 240}};
+    grown.start = {{310, 220}, {60, 28}};
+    grown.hint = {{380, 220}, {130, 28}};
+    Runtime runtime("Summary in the bitmap font", 640, 300);
+    runtime.reader().read_back(true);
+    const Input none = SyntheticInput().next_frame();
+    ui::FrameState state;
+    ui::Rect summary;
+    for (const bool fallback : {false, true}) {
+        CAPTURE(fallback);
+        runtime.renderer().force_text_fallback(fallback);
+        for (int frame_count = 0; frame_count < 2; ++frame_count) {
+            runtime.begin({0, 0, 0, 1});
+            ui::Frame frame(none, theme, 1, state, &runtime);
+            summary = ui::picture_card_layout(frame, card).summary;
+            ui::picture_card(frame, card, nullptr, "CARD", narrow, {0, 0, 0, 0}, false, "test.card");
+            ui::card_overlay(frame, grown, nullptr, "GROWN", "", {0, 0, 0, 0}, narrow, "test.grown");
+            runtime.end();
+        }
+        for (const ui::Rect part : {summary, grown.hint}) {
+            CAPTURE(part.left());
+            CHECK(inked(runtime, {part.corner, part.corner + part.size}, theme.colors.dim) > 0);
+            CHECK(inked(runtime, {{part.right() + 1, part.top()}, {part.right() + 40, part.bottom()}},
+                        theme.colors.dim) == 0);
+        }
+    }
+}
+
 TEST_CASE("a picture drawn on a pixel canvas shows upright and unmirrored on its card") {
     PixelCanvas canvas(32, 18, {0, 0, 1});
     canvas.rectangle({{0, 0}, {16, 9}}, {1, 0, 0});

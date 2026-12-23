@@ -33,6 +33,12 @@ Color name_color(const Theme &theme, Color accent) {
     return accent.a > 0 ? accent : theme.style(TextRole::heading).color;
 }
 
+Theme measuring_theme(Runtime &runtime, Theme theme) {
+    if (!runtime.renderer().text_available())
+        theme.font = FontStyle::pixel;
+    return theme;
+}
+
 void draw_lines(Frame &frame, Rect rect, TextRole role, const std::vector<std::string> &lines, Color color) {
     Runtime &runtime = *frame.runtime();
     const float height = text_height(frame.theme(), role) * frame.scale();
@@ -139,18 +145,19 @@ PictureCardEvent picture_card(Frame &frame, Rect rect, const std::shared_ptr<con
     if (!runtime)
         return event;
     const Theme &theme = frame.theme();
+    const Theme measuring = measuring_theme(*runtime, theme);
     const PictureCardLayout layout = picture_card_layout(frame, rect);
     draw_frame(*runtime, rect, card_frame(theme, event.lit, false), frame.scale());
     draw_picture(frame, layout.picture, picture);
     if (layout.name.bottom() <= rect.bottom() + 0.5f)
         draw_text(*runtime, theme, TextRole::heading,
-                  clipped_name(theme, TextRole::heading, name, panel_width(frame, layout.name.size.x)),
+                  clipped_name(measuring, TextRole::heading, name, panel_width(frame, layout.name.size.x)),
                   line_origin(frame, layout.name, TextRole::heading), frame.scale(),
                   name_color(theme, accent));
     const Rect summary_rect{layout.summary.corner,
                             {layout.summary.size.x, std::max(0.f, rect.bottom() - layout.summary.top())}};
     draw_lines(frame, summary_rect, TextRole::small,
-               clipped_lines(theme, TextRole::small, summary, panel_width(frame, layout.summary.size.x),
+               clipped_lines(measuring, TextRole::small, summary, panel_width(frame, layout.summary.size.x),
                              summary_lines),
                theme.colors.dim);
     return event;
@@ -206,10 +213,11 @@ bool card_overlay(Frame &frame, const CardOverlayLayout &layout,
     frame.explain(layout.panel, card);
     if (Runtime *runtime = frame.runtime()) {
         const Theme &theme = frame.theme();
+        const Theme measuring = measuring_theme(*runtime, theme);
         draw_frame(*runtime, layout.panel, card_frame(theme, true, true), frame.scale());
         draw_picture(frame, layout.picture, picture);
         draw_text(*runtime, theme, TextRole::title,
-                  clipped_name(theme, TextRole::title, name, panel_width(frame, layout.title.size.x)),
+                  clipped_name(measuring, TextRole::title, name, panel_width(frame, layout.title.size.x)),
                   line_origin(frame, layout.title, TextRole::title), frame.scale(),
                   name_color(theme, accent));
         const Rect text_rect{layout.text.corner,
@@ -218,7 +226,7 @@ bool card_overlay(Frame &frame, const CardOverlayLayout &layout,
                    wrap_text(theme, TextRole::body, text, panel_width(frame, layout.text.size.x)),
                    theme.style(TextRole::body).color);
         const auto hint_lines =
-            clipped_lines(theme, TextRole::small, hint, panel_width(frame, layout.hint.size.x), 1);
+            clipped_lines(measuring, TextRole::small, hint, panel_width(frame, layout.hint.size.x), 1);
         if (!hint_lines.empty() && layout.hint.size.x > 0)
             draw_text(*runtime, theme, TextRole::small, hint_lines.front(),
                       line_origin(frame, layout.hint, TextRole::small), frame.scale(), theme.colors.dim);
