@@ -540,6 +540,31 @@ TEST_CASE("a query hands over every word after its name and its data reads back 
     CHECK(read.size() == 4);
 }
 
+TEST_CASE("a direct query gets the same words, answers what execute would write, and is never recorded") {
+    Run run;
+    std::vector<std::string> given, executed;
+    auto target = run.target();
+    target.executed = [&executed](std::string_view line) { executed.emplace_back(line); };
+    target.commands.push_back(
+        {.name = "observe",
+         .query = [&given](std::span<const std::string_view> words) -> kinetra::ControlValue {
+             given.assign(words.begin(), words.end());
+             if (words.size() > 3)
+                 throw std::out_of_range("usage: observe [<a> <b> <c>]");
+             return kinetra::ControlObject{{"count", words.size()},
+                                           {"share", 0.1},
+                                           {"rows", kinetra::ControlArray{-2, "caf\xC3\xA9", nullptr}}};
+         }});
+    kinetra::ControlInterpreter control(std::move(target));
+    const auto data = control.query("  observe  near\tfar 3 ");
+    CHECK(given == std::vector<std::string>{"near", "far", "3"});
+    CHECK(data.at("count").integer() == 3);
+    CHECK(data == kinetra::parse_json(answer(control, "observe near far 3")).at("data"));
+    CHECK_THROWS_WITH_AS(control.query("observe 1 2 3 4"), "usage: observe [<a> <b> <c>]", std::out_of_range);
+    CHECK(control.query("observe").at("count").integer() == 0);
+    CHECK(executed.empty());
+}
+
 TEST_CASE("an outcome answer reads back with its reason and its numbers in the order given") {
     Run run;
     kinetra::ControlOutcome now{.ended = true,

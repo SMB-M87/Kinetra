@@ -3,12 +3,21 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace kinetra {
+
+std::unique_ptr<EpisodeRun> EpisodeRun::branch(std::uint64_t) const {
+    throw std::runtime_error("this episode's run makes no branches");
+}
 
 ControlValue EpisodeChannel::ask(std::string_view line) {
     auto answer = parse_json(execute(line));
@@ -18,6 +27,13 @@ ControlValue EpisodeChannel::ask(std::string_view line) {
 }
 
 namespace {
+
+void check(const ControlTarget &target) {
+    if (!target.time || !target.tick || !target.outcome)
+        throw std::invalid_argument("an episode needs a time control, a tick and an outcome");
+}
+
+std::unique_ptr<EpisodeChannel> branch_channel(const EpisodeRun &run, std::uint64_t seed, std::uint64_t dice);
 
 class Channel final : public EpisodeChannel {
   public:
@@ -43,9 +59,13 @@ class Channel final : public EpisodeChannel {
         }
         return answer.value_or(std::string{});
     }
+    ControlValue query(std::string_view line) const override { return interpreter_.query(line); }
 
     std::uint64_t seed() const override { return seed_; }
     std::uint64_t tick() const override { return target_.tick(); }
+    std::unique_ptr<EpisodeChannel> branch(std::uint64_t dice) const override {
+        return branch_channel(run_, seed_, dice);
+    }
 
   private:
     EpisodeRun &run_;
@@ -54,6 +74,40 @@ class Channel final : public EpisodeChannel {
     RunRecorder *recorder_;
     std::uint64_t seed_;
 };
+
+class BranchChannel final : public EpisodeChannel {
+  public:
+    BranchChannel(std::unique_ptr<EpisodeRun> run, std::uint64_t seed)
+        : run_(std::move(run)), target_(run_->target()), interpreter_(target_),
+          channel_(*run_, target_, interpreter_, nullptr, seed) {
+        check(target_);
+        target_.time->set_paused(true);
+    }
+    BranchChannel(const BranchChannel &) = delete;
+    BranchChannel &operator=(const BranchChannel &) = delete;
+
+    std::string execute(std::string_view line) override { return channel_.execute(line); }
+    ControlValue query(std::string_view line) const override { return channel_.query(line); }
+    std::uint64_t seed() const override { return channel_.seed(); }
+    std::uint64_t tick() const override { return channel_.tick(); }
+    std::unique_ptr<EpisodeChannel> branch(std::uint64_t dice) const override {
+        return channel_.branch(dice);
+    }
+
+  private:
+    std::unique_ptr<EpisodeRun> run_;
+    ControlTarget target_;
+    ControlInterpreter interpreter_;
+    Channel channel_;
+};
+
+std::unique_ptr<EpisodeChannel> branch_channel(const EpisodeRun &run, std::uint64_t seed,
+                                               std::uint64_t dice) {
+    auto branch = run.branch(dice);
+    if (!branch)
+        throw std::runtime_error("this episode's run made no branch");
+    return std::make_unique<BranchChannel>(std::move(branch), seed);
+}
 
 void check(const EpisodeSettings &settings) {
     if (settings.tick_cap == 0)
@@ -75,8 +129,7 @@ EpisodeResult run_episode(const EpisodeFactory &factory, const EpisodePolicyFact
     if (!run)
         throw std::invalid_argument("the episode factory made no run");
     auto target = run->target();
-    if (!target.time || !target.tick || !target.outcome)
-        throw std::invalid_argument("an episode needs a time control, a tick and an outcome");
+    check(target);
     auto decide = policy(seed);
     if (!decide)
         throw std::invalid_argument("the policy factory made no policy");
