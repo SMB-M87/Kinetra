@@ -82,7 +82,8 @@ class ReservationTable {
     std::vector<TimeInterval> safe_intervals(const ConvexShape &shape, float margin, Vec2 position,
                                              detail::GrownShapes &grown) const;
     std::vector<TimeInterval> blocked_departures(const ConvexShape &shape, float margin, Vec2 from, Vec2 to,
-                                                 double duration, detail::GrownShapes &grown) const;
+                                                 double duration, double earliest,
+                                                 detail::GrownShapes &grown) const;
     void candidates(const ConvexShape &shape, float margin, Vec2 from, Vec2 to,
                     std::vector<std::size_t> &result) const;
 
