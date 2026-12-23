@@ -108,6 +108,7 @@ A contact tells what was touched *during* the step. A step that pushes the body 
 
 - The same start, controls and scene give the same ride, bit for bit, under the [conditions for that](Engine-simulation-determinism). Use one fixed step; 1/120 second is what most tests use.
 - `RollingState` is a plain value: a copy goes on exactly as the original. `store` and `restored` write and read it as text, and `fingerprint` compares two rides. Save the settings yourself.
+- A wheel or the weight asks a solid for its distance only when that solid can be in reach. A wheel that was 50 centimeters away and moved 10 is still at least 40 away. This saves time and never changes a ride, as long as every shape keeps [the rule for its distance](Engine-math-physics-solids#invariants-and-contracts).
 - A state may start inside a solid. The first step moves the body out, by meters if it is that deep, and takes any height gained from its speed. From the lower half of a floor it leaves through the underside and falls.
 - A state holds handles of solids. After loading, build the scene again in the same order.
 - `step` throws `std::invalid_argument` for a time that is not above zero, a brake outside 0 to 1, or a control that is not finite. The body then stays as it was.
@@ -122,4 +123,5 @@ A contact tells what was touched *during* the step. A step that pushes the body 
 - A moved weight can pass its target by a few millimeters before it settles.
 - On a curved surface the `load` of a wheel can, rarely, be zero in the step in which it hits. The motion is right.
 - Very rarely, a body that hangs over a narrow ledge is clamped there: it stands still while it reports speed, until its weight moves.
+- Keep each solid well under a kilometer. In a larger one that is tilted, rounding can exceed the margin with which the body leaves solids out, and it may miss a touch.
 - Solids do not move: the body pushes nothing away.
