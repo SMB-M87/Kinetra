@@ -196,6 +196,25 @@ TEST_CASE("a circle that ends before the canvas draws nothing, however far away 
         }
 }
 
+TEST_CASE("a circle too large to see as round still ends at its own edge") {
+    constexpr float far = 1 << 30;
+    const Rows left(2, std::string(128, '#') + std::string(128, '.'));
+    const Rows right(2, std::string(128, '.') + std::string(128, '#'));
+    const auto wide = [](float x, float radius) {
+        return on_canvas(256, 2, [&](PixelCanvas &canvas) { canvas.circle({x, 0}, radius, white); });
+    };
+    CHECK(wide(-far, far + 128) == left);
+    CHECK(wide(far, far - 128) == right);
+    const auto tall = [](float y, float radius) {
+        return on_canvas(2, 256, [&](PixelCanvas &canvas) { canvas.circle({0, y}, radius, white); });
+    };
+    Rows top(128, "##"), bottom(128, "..");
+    top.insert(top.end(), 128, "..");
+    bottom.insert(bottom.end(), 128, "##");
+    CHECK(tall(-far, far + 128) == top);
+    CHECK(tall(far, far - 128) == bottom);
+}
+
 TEST_CASE("rectangles that share edges between two pixels leave no gap and do not overlap") {
     const std::array<float, 5> columns{0, 1.25f, 2.5f, 4.75f, 6}, rows{0, 0.75f, 1.5f, 2.25f, 4};
     const auto tiled = [&](bool backwards) {

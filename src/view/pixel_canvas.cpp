@@ -7,7 +7,6 @@
 namespace kinetra {
 namespace {
 constexpr std::size_t channels = 4;
-constexpr double farthest_half_pixel = 1 << 30;
 
 void require_finite(ui::Rect area) {
     if (!finite(area.corner) || !finite(area.size))
@@ -27,17 +26,12 @@ std::size_t checked_bytes(int width, int height) {
     return static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * channels;
 }
 
-int clipped(float edge, int size) {
-    return static_cast<int>(std::clamp(edge, 0.f, static_cast<float>(size)));
+int clipped(double edge, int size) {
+    return static_cast<int>(std::clamp(edge, 0., static_cast<double>(size)));
 }
 
-std::int64_t half_pixels(float length) {
-    return std::llround(
-        std::clamp(2 * static_cast<double>(length), -farthest_half_pixel, farthest_half_pixel));
-}
-
-int clipped(std::int64_t edge, int size) {
-    return static_cast<int>(std::clamp<std::int64_t>(edge, 0, size));
+double half_pixels(float length) {
+    return std::round(2 * static_cast<double>(length));
 }
 }
 
@@ -81,18 +75,19 @@ void PixelCanvas::outline(ui::Rect area, float width, Color color) {
 void PixelCanvas::circle(Vec2 center, float radius, Color color) {
     if (!finite(center) || !std::isfinite(radius))
         throw std::invalid_argument("A circle on a pixel canvas needs a finite center and radius");
-    const std::int64_t middle_x = half_pixels(center.x), middle_y = half_pixels(center.y),
-                       reach = half_pixels(radius);
+    const double middle_x = half_pixels(center.x), middle_y = half_pixels(center.y),
+                 reach = half_pixels(radius);
     if (reach <= 0)
         return;
-    const int left = clipped((middle_x - reach) / 2, width_);
-    const int right = clipped((middle_x + reach + 1) / 2, width_);
+    const double left_edge = middle_x - reach, right_edge = middle_x + reach;
+    const int left = clipped(left_edge / 2, width_);
+    const int right = clipped((right_edge + 1) / 2, width_);
     const int bottom = clipped((middle_y + reach + 1) / 2, height_);
     for (int y = clipped((middle_y - reach) / 2, height_); y < bottom; ++y) {
-        const std::int64_t down = 2 * std::int64_t{y} + 1 - middle_y;
+        const double down = 2. * y + 1 - middle_y;
         const auto inside = [&](int x) {
-            const std::int64_t across = 2 * std::int64_t{x} + 1 - middle_x;
-            return across * across + down * down <= reach * reach;
+            const double across = 2. * x + 1;
+            return (across - left_edge) * (right_edge - across) >= down * down;
         };
         int first = left, last = right;
         while (first < last && !inside(first))
