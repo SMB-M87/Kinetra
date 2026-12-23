@@ -21,11 +21,19 @@ struct Offset {
 double no_shortcut(int, int) {
     return std::numeric_limits<double>::infinity();
 }
+int place_along(float position, float cell_size, int count) {
+    if (position < 0)
+        return -1;
+    if (position >= static_cast<float>(count) * cell_size)
+        return count;
+    return std::min(count - 1, int(position / cell_size));
+}
 }
 
 WeightedGrid::WeightedGrid(Vec2 dimension, Vec2 size) : cell_size_(size) {
     if (!finite(dimension) || !finite(size) || size.x <= 0 || size.y <= 0 || dimension.x < size.x ||
-        dimension.y < size.y || dimension.x / size.x > 100000 || dimension.y / size.y > 100000)
+        dimension.y < size.y || std::floor(dimension.x / size.x) > 100000 ||
+        std::floor(dimension.y / size.y) > 100000)
         throw std::invalid_argument("Invalid weighted grid dimensions");
     width_ = int(std::floor(dimension.x / size.x));
     height_ = int(std::floor(dimension.y / size.y));
@@ -34,13 +42,38 @@ WeightedGrid::WeightedGrid(Vec2 dimension, Vec2 size) : cell_size_(size) {
     blocked_.resize(slot(width_ * height_));
     weights_.resize(blocked_.size());
 }
+int WeightedGrid::id_at(int column, int row) const {
+    return column < 0 || row < 0 || column >= width_ || row >= height_ ? -1 : row * width_ + column;
+}
 int WeightedGrid::cell(Vec2 p) const {
-    if (!finite(p) || p.x < 0 || p.y < 0 || p.x >= static_cast<float>(width_) * cell_size_.x ||
-        p.y >= static_cast<float>(height_) * cell_size_.y)
+    if (!finite(p))
         return -1;
-    const int column = std::min(width_ - 1, int(p.x / cell_size_.x));
-    const int row = std::min(height_ - 1, int(p.y / cell_size_.y));
-    return row * width_ + column;
+    return id_at(place_along(p.x, cell_size_.x, width_), place_along(p.y, cell_size_.y, height_));
+}
+std::vector<int> WeightedGrid::crossed_cells(Vec2 start, Vec2 end) const {
+    if (!finite(start) || !finite(end))
+        throw std::invalid_argument("Grid segment endpoints must be finite");
+    const int step_x = end.x > start.x ? 1 : -1, step_y = end.y > start.y ? 1 : -1;
+    const int last_column = place_along(end.x, cell_size_.x, width_);
+    const int last_row = place_along(end.y, cell_size_.y, height_);
+    int column = place_along(start.x, cell_size_.x, width_);
+    int row = place_along(start.y, cell_size_.y, height_);
+    std::vector<int> cells;
+    while (true) {
+        if (const int id = id_at(column, row); id >= 0)
+            cells.push_back(id);
+        if (column == last_column && row == last_row)
+            return cells;
+        const Vec2 corner{static_cast<float>(column + (step_x > 0)) * cell_size_.x,
+                          static_cast<float>(row + (step_y > 0)) * cell_size_.y};
+        const int column_first = column == last_column ? -1
+                                 : row == last_row     ? 1
+                                                       : orient2d(start, end, corner) * step_x * step_y;
+        if (column_first >= 0)
+            column += step_x;
+        if (column_first <= 0)
+            row += step_y;
+    }
 }
 Vec2 WeightedGrid::center(int id) const {
     static_cast<void>(blocked_.at(slot(id)));

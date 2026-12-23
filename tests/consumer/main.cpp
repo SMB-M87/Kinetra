@@ -2,6 +2,11 @@
 #include <kinetra/experiment/runner.h>
 #include <kinetra/experiment/statistics.h>
 #include <kinetra/film/gif.h>
+#include <kinetra/network/mqtt_broker.h>
+#include <kinetra/network/mqtt_client.h>
+#include <kinetra/network/mqtt_memory.h>
+#include <kinetra/network/mqtt_packet.h>
+#include <kinetra/network/mqtt_topic.h>
 #include <kinetra/simulation/avoidance.h>
 #include <kinetra/simulation/box_route.h>
 #include <kinetra/simulation/broad_phase.h>
@@ -507,6 +512,20 @@ int main() {
     edits.record({1, 2});
     if (!edits.undo() || edits.current() != std::vector{1} || !edits.redo())
         return 72;
+    const auto message = kinetra::mqtt::encode(kinetra::mqtt::Publish{.topic = "a/b", .payload = "c"});
+    if (kinetra::mqtt::decode(message, 64).status != kinetra::mqtt::DecodeStatus::complete ||
+        !kinetra::mqtt::topic_matches("a/+", "a/b"))
+        return 73;
+    kinetra::mqtt::MemoryBus bus;
+    kinetra::mqtt::MemoryMessenger messenger(bus);
+    messenger.subscribe("a/+");
+    messenger.publish({"a/b", "c", false});
+    const kinetra::mqtt::Client client{kinetra::mqtt::ClientOptions{}};
+    if (messenger.poll({}).size() != 1 || client.connected())
+        return 74;
+    const kinetra::mqtt::Broker broker{kinetra::mqtt::BrokerOptions{.port = 0}};
+    if (broker.port() == 0 || broker.connected() != 0)
+        return 75;
     kinetra::Navigation navigation;
     navigation.rebuild({{-2, -2}, {2, 2}}, {});
     return navigation.path({}, {1, 1}).empty() ? 1 : 0;

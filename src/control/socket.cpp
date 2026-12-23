@@ -1,6 +1,9 @@
 #include <kinetra/control/interpreter.h>
 #include <kinetra/control/socket.h>
+#include <kinetra/network/detail/tcp.h>
 
+#include <array>
+#include <span>
 #include <stdexcept>
 #include <utility>
 
@@ -35,119 +38,39 @@ void ControlSocket::send(std::string_view) {
 
 #else
 
-#if defined(_WIN32)
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#else
-#include <arpa/inet.h>
-#include <cerrno>
-#include <fcntl.h>
-#include <netinet/in.h>
-#include <sys/select.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#endif
-
-#include <array>
-#include <cstring>
-
 namespace kinetra {
 namespace {
 
-#if defined(_WIN32)
-using Handle = SOCKET;
-constexpr Handle no_socket = INVALID_SOCKET;
-void close_handle(Handle handle) {
-    closesocket(handle);
-}
-bool would_block() {
-    return WSAGetLastError() == WSAEWOULDBLOCK;
-}
-bool prepare(Handle handle) {
-    u_long on = 1;
-    return ioctlsocket(handle, static_cast<long>(FIONBIO), &on) == 0;
-}
-#else
-using Handle = int;
-constexpr Handle no_socket = -1;
-void close_handle(Handle handle) {
-    ::close(handle);
-}
-bool would_block() {
-    return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
-}
-bool prepare(Handle handle) {
-    const int flags = ::fcntl(handle, F_GETFL, 0);
-    return flags >= 0 && ::fcntl(handle, F_SETFL, flags | O_NONBLOCK) == 0 &&
-           ::fcntl(handle, F_SETFD, FD_CLOEXEC) == 0;
-}
-#endif
-
-#if defined(MSG_NOSIGNAL)
-constexpr int send_flags = MSG_NOSIGNAL;
-#else
-constexpr int send_flags = 0;
-#endif
+constexpr int waiting_clients = 1;
+constexpr std::chrono::milliseconds longest_send_wait{1000};
 
 }
 
 struct ControlSocket::State {
-    Handle listener{no_socket}, client{no_socket};
+    tcp::Library library{};
+    tcp::Socket listener{}, client{};
     std::uint16_t port{};
     std::string buffer{};
     bool accepted{};
-#if defined(_WIN32)
-    bool started{};
-#endif
-
-    State() = default;
-    State(const State &) = delete;
-    State &operator=(const State &) = delete;
-    ~State() {
-        drop_client();
-        if (listener != no_socket)
-            close_handle(listener);
-#if defined(_WIN32)
-        if (started)
-            WSACleanup();
-#endif
-    }
 
     void drop_client() {
-        if (client != no_socket)
-            close_handle(client);
-        client = no_socket;
+        client.close();
         buffer.clear();
-    }
-
-    void fail(const char *what) {
-        throw std::runtime_error(std::string("Control socket on 127.0.0.1:") + std::to_string(port) + ": " +
-                                 what);
     }
 
     void read(std::vector<std::string> &kept) {
         std::array<char, 4096> chunk{};
         for (;;) {
-#if defined(_WIN32)
-            const int got = ::recv(client, chunk.data(), static_cast<int>(chunk.size()), 0);
-#else
-            const auto got = ::recv(client, chunk.data(), chunk.size(), 0);
-#endif
-            if (got > 0) {
-                buffer.append(chunk.data(), static_cast<std::size_t>(got));
+            const auto got = client.read(chunk);
+            if (got.outcome == tcp::Outcome::moved) {
+                buffer.append(chunk.data(), got.bytes);
                 if (buffer.size() > ControlSocket::max_line_bytes && buffer.find('\n') == std::string::npos) {
                     drop_client();
                     return;
                 }
                 continue;
             }
-            if (got < 0 && would_block())
+            if (got.outcome == tcp::Outcome::would_block)
                 return;
             kept = lines();
             drop_client();
@@ -156,19 +79,8 @@ struct ControlSocket::State {
     }
 
     void accept() {
-        const Handle handle = ::accept(listener, nullptr, nullptr);
-        if (handle == no_socket)
-            return;
-        if (!prepare(handle)) {
-            close_handle(handle);
-            return;
-        }
-#if defined(SO_NOSIGPIPE)
-        const int on = 1;
-        ::setsockopt(handle, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
-#endif
-        client = handle;
-        accepted = true;
+        client = listener.accept();
+        accepted = accepted || client.open();
     }
 
     std::vector<std::string> lines() {
@@ -186,37 +98,15 @@ struct ControlSocket::State {
     }
 };
 
-ControlSocket::ControlSocket(std::uint16_t port) : state_(std::make_unique<State>()) {
-    auto &state = *state_;
-    state.port = port;
-#if defined(_WIN32)
-    WSADATA data{};
-    if (WSAStartup(MAKEWORD(2, 2), &data) != 0)
-        state.fail("Winsock did not start");
-    state.started = true;
-#endif
-    state.listener = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (state.listener == no_socket)
-        state.fail("no socket");
-#if !defined(_WIN32)
-    const int on = 1;
-    ::setsockopt(state.listener, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
-#endif
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_port = htons(port);
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    if (::bind(state.listener, reinterpret_cast<const sockaddr *>(&address), sizeof address) != 0)
-        state.fail("the port is in use or not allowed");
-    if (::listen(state.listener, 1) != 0)
-        state.fail("cannot listen");
-    if (!prepare(state.listener))
-        state.fail("cannot set up the socket");
-    sockaddr_in bound{};
-    socklen_t length = sizeof bound;
-    if (::getsockname(state.listener, reinterpret_cast<sockaddr *>(&bound), &length) != 0)
-        state.fail("no port");
-    state.port = ntohs(bound.sin_port);
+ControlSocket::ControlSocket(std::uint16_t port) {
+    try {
+        state_ = std::make_unique<State>();
+        state_->listener = tcp::Socket::listen(port, waiting_clients);
+        state_->port = state_->listener.port();
+    } catch (const std::runtime_error &error) {
+        throw std::runtime_error(std::string("Control socket on 127.0.0.1:") + std::to_string(port) + ": " +
+                                 error.what());
+    }
 }
 
 ControlSocket::~ControlSocket() = default;
@@ -227,7 +117,7 @@ std::uint16_t ControlSocket::port() const {
     return state_ ? state_->port : 0;
 }
 bool ControlSocket::connected() const {
-    return state_ && state_->client != no_socket;
+    return state_ && state_->client.open();
 }
 bool ControlSocket::accepted() const {
     return state_ && state_->accepted;
@@ -240,61 +130,34 @@ std::vector<std::string> ControlSocket::receive(std::chrono::milliseconds wait) 
     state.accepted = false;
     if (auto ready = state.lines(); !ready.empty())
         return ready;
-    const Handle watched = state.client != no_socket ? state.client : state.listener;
-    fd_set readable;
-    FD_ZERO(&readable);
-    FD_SET(watched, &readable);
-    const auto count = wait.count() < 0 ? 0 : wait.count();
-    timeval timeout{};
-    timeout.tv_sec = static_cast<decltype(timeout.tv_sec)>(count / 1000);
-    timeout.tv_usec = static_cast<decltype(timeout.tv_usec)>((count % 1000) * 1000);
-#if defined(_WIN32)
-    const int ready = ::select(0, &readable, nullptr, nullptr, &timeout);
-#else
-    const int ready = ::select(watched + 1, &readable, nullptr, nullptr, &timeout);
-#endif
-    if (ready <= 0)
+    const auto &watched = state.client.open() ? state.client : state.listener;
+    if (!watched.wait_readable(wait))
         return {};
-    if (state.client == no_socket) {
+    if (!state.client.open()) {
         state.accept();
-        if (state.client == no_socket)
+        if (!state.client.open())
             return {};
     }
     std::vector<std::string> kept;
     state.read(kept);
-    return state.client == no_socket ? kept : state.lines();
+    return state.client.open() ? state.lines() : kept;
 }
 
 void ControlSocket::send(std::string_view line) {
-    if (!state_ || state_->client == no_socket)
+    if (!state_ || !state_->client.open())
         return;
     auto &state = *state_;
     std::string text(line);
     text += '\n';
-    std::size_t sent = 0;
-    while (sent < text.size()) {
-#if defined(_WIN32)
-        const int wrote =
-            ::send(state.client, text.data() + sent, static_cast<int>(text.size() - sent), send_flags);
-#else
-        const auto wrote = ::send(state.client, text.data() + sent, text.size() - sent, send_flags);
-#endif
-        if (wrote > 0) {
-            sent += static_cast<std::size_t>(wrote);
+    std::span<const char> rest(text);
+    while (!rest.empty()) {
+        const auto sent = state.client.write(rest);
+        if (sent.outcome == tcp::Outcome::moved) {
+            rest = rest.subspan(sent.bytes);
             continue;
         }
-        if (wrote < 0 && would_block()) {
-            fd_set writable;
-            FD_ZERO(&writable);
-            FD_SET(state.client, &writable);
-            timeval timeout{1, 0};
-#if defined(_WIN32)
-            if (::select(0, nullptr, &writable, nullptr, &timeout) > 0)
-#else
-            if (::select(state.client + 1, nullptr, &writable, nullptr, &timeout) > 0)
-#endif
-                continue;
-        }
+        if (sent.outcome == tcp::Outcome::would_block && state.client.wait_writable(longest_send_wait))
+            continue;
         state.drop_client();
         return;
     }

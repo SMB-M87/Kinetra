@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 namespace kinetra {
 namespace {
@@ -46,6 +47,19 @@ constexpr int landing_rounds = 6;
 constexpr float settle_rate = 20;
 constexpr float heading_speed = 0.5f;
 constexpr float landing_urgency = 5;
+constexpr std::size_t bar_count = 2;
+constexpr float bar_rounding = 0.3f;
+constexpr int bar_parts = 8;
+constexpr int bar_rounds = 14;
+constexpr int bar_halvings = 24;
+constexpr float bar_stride = 0.25f;
+constexpr int bar_looks = 4;
+constexpr float golden_share = 0.381966f;
+constexpr float least_crossing = 0.05f;
+constexpr int bar_ways = 16;
+constexpr int bar_ends = 12;
+constexpr float bar_spread = 0.5f;
+constexpr std::size_t most_sights = 32;
 constexpr float unbounded = std::numeric_limits<float>::infinity();
 
 void require(bool valid, const char *message) {
@@ -140,6 +154,7 @@ enum class Hold {
     slide,
     wheel_side,
     weight,
+    board,
 };
 
 struct Contact {
@@ -256,6 +271,9 @@ class Stepper {
                             (length(state_.velocity) + length(state_.weight_velocity)) * 2 * seconds +
                             length(set_.gravity) * seconds * seconds;
         scene_.surfaces_within(from, reach, near_);
+        searched_ = from;
+        planes_ = {};
+        sights_ = {};
     }
 
     std::optional<Touch> touch(SolidHandle solid, Vec3 center, float radius, float reach) const {
@@ -440,8 +458,333 @@ class Stepper {
         }
     }
 
-    Contacts contacts_at(const Place &at, std::array<float, axle_count> &leans,
-                         int rounds = lean_rounds) const {
+    struct Bar {
+        Vec3 front, back;
+        Vec3 at(float part) const { return front + (back - front) * part; }
+    };
+
+    struct Crossing {
+        Vec3 center, normal;
+        float depth;
+    };
+
+    struct Plane {
+        Vec3 normal;
+        float offset;
+    };
+
+    struct Sight {
+        Bar bar;
+        float clear;
+    };
+
+    Bar board_bar(const Place &at, std::size_t side) const {
+        const float aside = side == 0 ? set_.track / 2 : -set_.track / 2;
+        const float height = set_.board_height + bar_rounding * set_.wheel_radius;
+        return {at.at({axle_x(0), aside, height}), at.at({axle_x(1), aside, height})};
+    }
+
+    std::optional<float> way_out(const Solid &solid, Vec3 from, Vec3 way) const {
+        const auto inside = [&](float moved) {
+            return !(nearest_surface(solid, from + way * moved).distance > 0);
+        };
+        float within = 0;
+        for (int i = 1; i <= bar_ways; ++i) {
+            float out = set_.wheelbase * static_cast<float>(i) / bar_ways;
+            if (inside(out)) {
+                within = out;
+                continue;
+            }
+            for (int halving = 0; halving < bar_ends; ++halving) {
+                const float middle = (within + out) / 2;
+                (inside(middle) ? within : out) = middle;
+            }
+            const bool free = std::ranges::none_of(near_, [&](const SceneSurface &other) {
+                return nearest_surface(scene_.solid(other.solid), from + way * out).distance < 0;
+            });
+            return free ? std::optional{out} : std::nullopt;
+        }
+        return std::nullopt;
+    }
+
+    std::optional<Crossing> crossing_along(const Solid &solid, const Bar &bar, float entry, float exit,
+                                           Vec3 way) const {
+        std::optional<Crossing> deepest;
+        for (int i = 0; i <= bar_looks; ++i) {
+            const float share = (static_cast<float>(i) + 0.5f) / (bar_looks + 1);
+            const Vec3 from = bar.at(entry + (exit - entry) * share);
+            const auto depth = way_out(solid, from, way);
+            if (!depth)
+                return std::nullopt;
+            if (!deepest || *depth > deepest->depth)
+                deepest = Crossing{from, way, *depth};
+        }
+        return deepest;
+    }
+
+    std::optional<Crossing> crossed_edge(const Solid &solid, const Bar &bar, float inside) const {
+        const auto outside = [&](float part) { return nearest_surface(solid, bar.at(part)).distance > 0; };
+        if (!outside(0) || !outside(1))
+            return std::nullopt;
+        float before = 0, entered = inside, left = inside, after = 1;
+        for (int i = 0; i < bar_halvings; ++i) {
+            const float first = (before + entered) / 2, second = (left + after) / 2;
+            (outside(first) ? before : entered) = first;
+            (outside(second) ? after : left) = second;
+        }
+        const Vec3 along = normalized(bar.back - bar.front);
+        const Vec3 in = nearest_surface(solid, bar.at(before)).normal;
+        const Vec3 out = nearest_surface(solid, bar.at(after)).normal;
+        const Vec3 line = cross(in, out), over = cross(along, line);
+        if (length(line) > least_crossing && length(over) > least_crossing * length(line))
+            return crossing_along(solid, bar, before, after,
+                                  dot(over, in + out) < 0 ? -normalized(over) : normalized(over));
+        const Vec3 level = across(up_, along), beside = cross(in, along);
+        const bool askew = length(beside) > least_crossing;
+        const Vec3 first = askew             ? normalized(beside)
+                           : level == Vec3{} ? any_perpendicular(along)
+                                             : normalized(level);
+        const Vec3 second = askew ? cross(in, first) : cross(along, first);
+        std::optional<Crossing> nearest;
+        for (const Vec3 way : {first, -first, second, -second})
+            if (const auto found = crossing_along(solid, bar, before, after, way);
+                found && (!nearest || found->depth < nearest->depth))
+                nearest = found;
+        return nearest;
+    }
+
+    struct BarTouch {
+        Touch touch;
+        float part;
+        bool crossed;
+    };
+
+    static bool above_field(const Field &field, const Pose &pose, const Bar &bar, float room) {
+        const Vec3 front = to_local(pose, bar.front), back = to_local(pose, bar.back);
+        const auto lines_within = [&](const std::vector<float> &lines, float one, float other) {
+            const auto first = std::ranges::upper_bound(lines, std::min(one, other) - room);
+            const auto last = std::ranges::lower_bound(lines, std::max(one, other) + room);
+            return std::pair{first == lines.begin() ? first : first - 1,
+                             last == lines.end() ? last : last + 1};
+        };
+        const auto &grid = field.grid();
+        const auto [first_column, last_column] = lines_within(grid.x, front.x, back.x);
+        const auto [first_row, last_row] = lines_within(grid.y, front.y, back.y);
+        float highest = -unbounded;
+        for (auto row = first_row; row != last_row; ++row)
+            for (auto column = first_column; column != last_column; ++column)
+                highest = std::max(highest, field
+                                                .corner(static_cast<std::size_t>(column - grid.x.begin()),
+                                                        static_cast<std::size_t>(row - grid.y.begin()))
+                                                .z);
+        return std::min(front.z, back.z) - highest > room;
+    }
+
+    Touch bar_point(const Bar &bar, SolidHandle handle, float part) const {
+        const float radius = bar_rounding * set_.wheel_radius;
+        const Vec3 center = bar.at(part);
+        const SurfacePoint surface = nearest_surface(scene_.solid(handle), center);
+        return Touch{handle, surface, surface.on_surface(center), surface.distance - radius};
+    }
+
+    std::optional<BarTouch> bar_touch(const Bar &bar, std::size_t side, std::size_t near, float reach) const {
+        const SolidHandle handle = near_[near].solid;
+        const Solid &solid = scene_.solid(handle);
+        const float radius = bar_rounding * set_.wheel_radius, half = set_.wheelbase / 2;
+        const auto behind = [&](const Plane &plane) {
+            return std::min(dot(plane.normal, bar.front), dot(plane.normal, bar.back)) - plane.offset -
+                       radius >
+                   reach;
+        };
+        const float away = std::max(length(bar.front - searched_), length(bar.back - searched_));
+        if (near_[near].surface.distance - away - radius > reach)
+            return std::nullopt;
+        if (const Field *field = std::get_if<Field>(&solid.shape());
+            field && above_field(*field, solid.pose(), bar, reach + radius))
+            return std::nullopt;
+        const bool kept = near < most_sights, flat_sided = std::holds_alternative<Block>(solid.shape());
+        if (const SurfacePoint &seen = near_[near].surface; kept && flat_sided && !planes_[near])
+            planes_[near] = Plane{seen.normal, dot(seen.normal, searched_) - seen.distance};
+        if (kept && planes_[near] && behind(*planes_[near]))
+            return std::nullopt;
+        if (const auto &seen = sights_[side][kept ? near : 0]; kept && seen) {
+            const float moved =
+                std::max(length(bar.front - seen->bar.front), length(bar.back - seen->bar.back));
+            if (seen->clear - moved > reach)
+                return std::nullopt;
+        }
+        const auto distance = [&](float part) { return nearest_surface(solid, bar.at(part)).distance; };
+        const SurfacePoint middle = nearest_surface(solid, bar.at(0.5f));
+        if (kept && flat_sided) {
+            planes_[near] = Plane{middle.normal, dot(middle.normal, middle.on_surface(bar.at(0.5f)))};
+            if (behind(*planes_[near]))
+                return std::nullopt;
+        }
+        float nearest = 0.5f, least = middle.distance;
+        const auto look = [&](float part) {
+            if (const float found = distance(part); found < least) {
+                least = found;
+                nearest = part;
+            }
+        };
+        const auto out_of_reach = [&](int spacing) {
+            const float clear = least - radius - half * static_cast<float>(spacing) / bar_parts;
+            if (kept)
+                sights_[side][near] = Sight{bar, clear};
+            return clear > reach;
+        };
+        if (out_of_reach(bar_parts))
+            return std::nullopt;
+        look(0);
+        look(1);
+        for (int spacing = bar_parts / 2; spacing >= 1; spacing /= 2) {
+            if (out_of_reach(spacing))
+                return std::nullopt;
+            if (spacing == 1)
+                break;
+            for (int i = spacing / 2; i < bar_parts; i += spacing)
+                look(static_cast<float>(i) / bar_parts);
+        }
+        float low = std::max(0.f, nearest - 1.f / bar_parts), high = std::min(1.f, nearest + 1.f / bar_parts);
+        float inner = low + (high - low) * golden_share, outer = high - (high - low) * golden_share;
+        float at_inner = distance(inner), at_outer = distance(outer);
+        for (int round = 0; round < bar_rounds; ++round) {
+            if (at_inner < at_outer) {
+                high = outer;
+                outer = inner;
+                at_outer = at_inner;
+                inner = low + (high - low) * golden_share;
+                at_inner = distance(inner);
+            } else {
+                low = inner;
+                inner = outer;
+                at_inner = at_outer;
+                outer = high - (high - low) * golden_share;
+                at_outer = distance(outer);
+            }
+        }
+        const float part = (low + high) / 2;
+        const SurfacePoint surface = nearest_surface(solid, bar.at(part));
+        if (surface.distance - radius > reach)
+            return std::nullopt;
+        if (surface.distance > 0)
+            return BarTouch{bar_point(bar, handle, part), part, false};
+        const Crossing found = crossed_edge(solid, bar, part)
+                                   .value_or(Crossing{bar.at(part), surface.normal, -surface.distance});
+        return BarTouch{Touch{handle,
+                              {-found.depth, found.normal, surface.kind},
+                              found.center + found.normal * found.depth,
+                              -found.depth - radius},
+                        part, true};
+    }
+
+    float bar_end(const Bar &bar, SolidHandle handle, float touching, float free) const {
+        if (bar_point(bar, handle, free).gap <= touch_gap)
+            return free;
+        for (int i = 0; i < bar_ends; ++i) {
+            const float middle = (touching + free) / 2;
+            (bar_point(bar, handle, middle).gap <= touch_gap ? touching : free) = middle;
+        }
+        return touching;
+    }
+
+    void add_bar(Contacts &contacts, const Place &at, std::size_t index, const Touch &found) const {
+        Contact contact{.hold = Hold::board, .index = index};
+        contact.wheels[0] = found;
+        contact.normal = found.surface.normal;
+        contact.ground = found.point - at.position;
+        contact.arm = contact.ground + contact.normal * found.surface.distance;
+        const Vec3 sliding = normalized(across(contact_velocity(contact), contact.normal));
+        contact.forward = sliding == Vec3{} ? any_perpendicular(contact.normal) : sliding;
+        contact.side = cross(contact.normal, contact.forward);
+        contact.gap = found.gap;
+        contact.forward_grip = contact.side_grip = set_.slide_grip;
+        contacts.add(contact);
+    }
+
+    void add_board(Contacts &contacts, const Place &at) const {
+        if (state_.sliding())
+            return;
+        for (std::size_t side = 0; side < bar_count; ++side) {
+            const Bar bar = board_bar(at, side);
+            for (std::size_t near = 0; near < near_.size(); ++near) {
+                const auto found = bar_touch(bar, side, near, touch_gap);
+                if (!found)
+                    continue;
+                const SolidHandle solid = near_[near].solid;
+                const float inset = bar_rounding * set_.wheel_radius / set_.wheelbase;
+                const float front =
+                    found->crossed ? found->part : bar_end(bar, solid, found->part, 0) + inset;
+                const float back = found->crossed ? found->part : bar_end(bar, solid, found->part, 1) - inset;
+                if ((back - front) * set_.wheelbase <= bar_spread * set_.wheel_radius) {
+                    add_bar(contacts, at, 2 * side, found->touch);
+                    continue;
+                }
+                add_bar(contacts, at, 2 * side, bar_point(bar, solid, front));
+                add_bar(contacts, at, 2 * side + 1, bar_point(bar, solid, back));
+            }
+        }
+    }
+
+    using Touching = std::array<std::array<bool, most_sights>, bar_count>;
+
+    float board_gap(const Place &at, float reach, const Touching &left_out = {}) const {
+        float least = unbounded;
+        for (std::size_t side = 0; side < bar_count; ++side) {
+            const Bar bar = board_bar(at, side);
+            for (std::size_t near = 0; near < near_.size(); ++near) {
+                if (near < most_sights && left_out[side][near])
+                    continue;
+                if (const auto found = bar_touch(bar, side, near, reach))
+                    least = std::min(least, found->touch.gap);
+            }
+        }
+        return least;
+    }
+
+    Touching board_touching(const Place &at) const {
+        Touching touching{};
+        for (std::size_t side = 0; side < bar_count; ++side) {
+            const Bar bar = board_bar(at, side);
+            for (std::size_t near = 0; near < std::min(near_.size(), most_sights); ++near)
+                touching[side][near] = bar_touch(bar, side, near, touch_gap).has_value();
+        }
+        return touching;
+    }
+
+    float board_share(const Place &start, const Place &end) const {
+        if (state_.sliding())
+            return 1;
+        float travel = 0;
+        for (std::size_t side = 0; side < bar_count; ++side) {
+            const Bar from = board_bar(start, side), to = board_bar(end, side);
+            travel = std::max({travel, length(to.front - from.front), length(to.back - from.back)});
+        }
+        if (travel <= place_accuracy)
+            return 1;
+        const Touching touching = board_touching(start);
+        float before = board_gap(start, travel, touching);
+        if (before > travel)
+            return 1;
+        const float deepest = (1 - swept_part) * set_.wheel_radius;
+        const int strides = 1 + static_cast<int>(travel / (bar_stride * set_.wheel_radius));
+        for (int i = 1; i <= strides; ++i) {
+            const float part = static_cast<float>(i) / static_cast<float>(strides);
+            const Place at{lerp(start.position, end.position, part),
+                           slerp(start.rotation, end.rotation, part), lerp(start.weight, end.weight, part)};
+            const float after = board_gap(at, travel, touching);
+            if (after < -deepest) {
+                const float free = std::clamp(before, 0.f, travel);
+                return (static_cast<float>(i - 1) + (free + deepest / 2) / (free - after)) /
+                       static_cast<float>(strides);
+            }
+            before = after;
+        }
+        return 1;
+    }
+
+    Contacts contacts_at(const Place &at, std::array<float, axle_count> &leans, int rounds = lean_rounds,
+                         bool with_board = true) const {
         Contacts contacts;
         for (std::size_t axle = 0; axle < axle_count; ++axle) {
             std::array<std::optional<Touch>, 2> under{};
@@ -460,6 +803,8 @@ class Stepper {
                          under[side], slid);
         }
         add_ball(contacts, at, Hold::weight, 0, at.position, set_.weight_radius, std::nullopt);
+        if (with_board)
+            add_board(contacts, at);
         return contacts;
     }
 
@@ -598,6 +943,22 @@ class Stepper {
             }
     }
 
+    void balance_on_board(Push &push, const Place &at, const Contact &board, float seconds) const {
+        const Vec3 up = at.up();
+        if (dot(up, board.normal) < upright)
+            return;
+        const Vec3 ahead = normalized(across(at.forward(), board.normal)), left = cross(board.normal, ahead);
+        const float lean = kinetra::atan2(dot(up, left), dot(up, board.normal));
+        const float rate = turn_rate(set_.lean_rate, seconds);
+        const float height = set_.mass * state_.weight.z * state_.weight.z;
+        const float wanted = clamped(controls_.lean, set_.lean_limit) - lean;
+        const float roll =
+            clamped((set_.inertia.x + height) *
+                        (rate * rate * wanted + 2 * rate * dot(state_.angular_velocity, ahead)),
+                    set_.balance_help);
+        push.torque = push.torque - ahead * roll;
+    }
+
     void settle(Push &push, const Place &at, std::size_t lifted, float seconds) const {
         const Vec3 from = at.at({axle_x(lifted), 0, 0});
         const auto ground = scene_.sweep(from, from - at.up() * set_.wheelbase, set_.wheel_radius);
@@ -729,8 +1090,15 @@ class Stepper {
         }
         if (held == 1 && set_.settle_help > 0)
             settle(push, at, lifted, seconds);
+        const Vec3 up = at.up();
+        const Contact *board = nullptr;
+        for (const Contact &contact : contacts)
+            if (contact.hold == Hold::board && (!board || dot(contact.normal, up) > dot(board->normal, up)))
+                board = &contact;
         if (held > 0)
             balance(push, at, contacts, seconds);
+        else if (board)
+            balance_on_board(push, at, *board, seconds);
         else if (std::ranges::none_of(contacts, [](const Contact &contact) { return !contact.guided(); }))
             fly(push, at, seconds);
         return push;
@@ -895,7 +1263,8 @@ class Stepper {
     }
 
     float free_share(const Place &start, const Place &end, std::array<float, axle_count> &leans) const {
-        float share = swept_share(start.position, end.position, set_.weight_radius);
+        float share =
+            std::min(swept_share(start.position, end.position, set_.weight_radius), board_share(start, end));
         for (std::size_t axle = 0; axle < axle_count; ++axle) {
             const float turned = axle_share(start, end, axle, leans[axle]), kept = state_.axle_lean[axle];
             if (turned < 1 && leans[axle] != kept && axle_share(start, end, axle, kept) == 1)
@@ -911,9 +1280,11 @@ class Stepper {
         return std::ranges::any_of(contacts, [&](const Contact &contact) { return deep(contact); });
     }
 
-    Contacts pushed_out(Place &at, std::array<float, axle_count> &leans, Contacts &pressed) const {
+    Contacts pushed_out(Place &at, std::array<float, axle_count> &leans, Contacts &pressed,
+                        bool with_board = true) const {
         for (int round = 0;; ++round) {
-            const Contacts contacts = contacts_at(at, leans, round < leaning_push_rounds ? lean_rounds : 0);
+            const Contacts contacts =
+                contacts_at(at, leans, round < leaning_push_rounds ? lean_rounds : 0, with_board);
             const Inertia inertia = this->inertia(at.rotation);
             std::array<Row, Contacts::capacity> rows{};
             std::array<float, Contacts::capacity> missing{};
@@ -965,7 +1336,7 @@ class Stepper {
             for (const Vec3 center : wheel_centers(at, axle, state_.axle_lean[axle]))
                 look(center, set_.wheel_radius);
         look(at.position, set_.weight_radius);
-        return deepest;
+        return state_.sliding() ? deepest : std::max(deepest, -board_gap(at, 0));
     }
     bool deep(float depth) const { return depth > (1 - swept_part) * set_.wheel_radius; }
 
@@ -978,7 +1349,7 @@ class Stepper {
         bool outside = false;
         for (int round = 0; round < way_out_rounds && !outside; ++round) {
             Contacts pressed;
-            pushed_out(out, state_.axle_lean, pressed);
+            pushed_out(out, state_.axle_lean, pressed, false);
             search(out.position, seconds);
             outside = !deep(depth(out));
         }
@@ -1182,6 +1553,9 @@ class Stepper {
             case Hold::weight:
                 weight_load_ += impulse;
                 break;
+            case Hold::board:
+                board_load_ += impulse;
+                break;
             case Hold::slide:
                 break;
             }
@@ -1209,6 +1583,32 @@ class Stepper {
             else if (contact.hold == Hold::weight)
                 note(state_.weight_contact, *contact.wheels[0], weight_load_);
         }
+        report_board(seconds);
+    }
+
+    void report_board(float seconds) {
+        state_.board_contact.reset();
+        const Contact *first = nullptr;
+        for (const Contact &contact : last_)
+            if (contact.hold == Hold::board && contact.gap <= touch_gap &&
+                (!first || contact.wheels[0]->solid.slot < first->wheels[0]->solid.slot))
+                first = &contact;
+        if (!first)
+            return;
+        RollingContact seen{.solid = first->wheels[0]->solid, .load = std::max(0.f, board_load_ / seconds)};
+        float count = 0;
+        for (const Contact &contact : last_) {
+            if (contact.hold != Hold::board || contact.gap > touch_gap ||
+                contact.wheels[0]->solid != seen.solid)
+                continue;
+            seen.point = seen.point + contact.wheels[0]->point;
+            seen.normal = seen.normal + contact.normal;
+            seen.kind = std::max(seen.kind, contact.wheels[0]->surface.kind);
+            ++count;
+        }
+        seen.point = seen.point / count;
+        seen.normal = length(seen.normal) > 0 ? normalized(seen.normal) : first->normal;
+        state_.board_contact = seen;
     }
 
     const SolidScene &scene_;
@@ -1216,10 +1616,12 @@ class Stepper {
     const RollingControls &controls_;
     RollingState &state_;
     std::vector<SceneSurface> &near_;
-    Vec3 first_up_, up_{};
+    Vec3 first_up_, up_{}, searched_{};
     std::array<float, axle_count> lean_load_{}, shift_{};
     std::array<float, wheel_count> loads_{}, side_loads_{};
-    float weight_load_{};
+    float weight_load_{}, board_load_{};
+    mutable std::array<std::optional<Plane>, most_sights> planes_{};
+    mutable std::array<std::array<std::optional<Sight>, most_sights>, bar_count> sights_{};
     Contacts last_;
 };
 
@@ -1231,7 +1633,7 @@ void require_valid(const RollingSettings &set) {
         return std::ranges::all_of(values, [](float value) { return std::isfinite(value) && value >= 0; });
     };
     require(positive({set.mass, set.inertia.x, set.inertia.y, set.inertia.z, set.wheelbase, set.track,
-                      set.wheel_radius, set.weight_radius}),
+                      set.wheel_radius, set.weight_radius, set.board_height}),
             "A rolling body needs a mass, an inertia and sizes above zero");
     require(finite(set.gravity) && std::isfinite(set.steer), "Gravity and steering must be finite");
     require(
@@ -1263,14 +1665,15 @@ bool all_finite(const RollingState &state) {
            finite(state.angular_velocity) && finite(state.weight) && finite(state.weight_velocity) &&
            std::ranges::all_of(state.axle_lean, [](float lean) { return std::isfinite(lean); }) &&
            std::ranges::all_of(state.wheels, contact) && contact(state.weight_contact) &&
-           std::ranges::all_of(state.slides, slide);
+           contact(state.board_contact) && std::ranges::all_of(state.slides, slide);
 }
 
 bool sound(const RollingState &state) {
     const auto pressed = [](const std::optional<RollingContact> &held) { return !held || held->load >= 0; };
     const float size = dot(state.rotation, state.rotation);
     return all_finite(state) && size > 0 && std::isfinite(size) &&
-           std::ranges::all_of(state.wheels, pressed) && pressed(state.weight_contact);
+           std::ranges::all_of(state.wheels, pressed) && pressed(state.weight_contact) &&
+           pressed(state.board_contact);
 }
 
 Quaternion turn_of(Quaternion rotation) {
@@ -1379,6 +1782,7 @@ std::uint64_t RollingState::fingerprint() const {
     for (const auto &wheel : wheels)
         add(hash, wheel);
     add(hash, weight_contact);
+    add(hash, board_contact);
     for (const auto &slide : slides) {
         hash.add(slide.has_value());
         if (!slide)
@@ -1406,6 +1810,7 @@ void RollingState::store(std::ostream &stream) const {
     for (const auto &wheel : wheels)
         write(out, wheel);
     write(out, weight_contact);
+    write(out, board_contact);
     for (const auto &slide : slides)
         write(out, slide);
 }
@@ -1427,6 +1832,7 @@ RollingState RollingState::restored(std::istream &stream) {
     for (auto &wheel : state.wheels)
         wheel = read_contact(in);
     state.weight_contact = read_contact(in);
+    state.board_contact = read_contact(in);
     for (auto &slide : state.slides)
         slide = read_slide(in);
     in.end_line();

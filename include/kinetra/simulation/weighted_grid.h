@@ -24,6 +24,7 @@ class WeightedGrid {
     int height() const { return height_; }
     Vec2 cell_size() const { return cell_size_; }
     int cell(Vec2 position) const;
+    std::vector<int> crossed_cells(Vec2 start, Vec2 end) const;
     Vec2 center(int cell) const;
     bool blocked(int cell) const;
     void block(int cell, bool blocked = true);
@@ -41,6 +42,7 @@ class WeightedGrid {
     void restore_state(StateReader &in);
 
   private:
+    int id_at(int column, int row) const;
     std::vector<int> open_cells(Vec2 position) const;
     std::vector<Vec2> path_by_travel(Vec2 start, Vec2 goal, Vec2 half_extents) const;
     template <typename Point, typename Heuristic, typename Accept, typename Enter, typename Shortcut>

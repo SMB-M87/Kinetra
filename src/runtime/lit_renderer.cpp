@@ -306,6 +306,16 @@ bool same(const LitPiece &a, const LitPiece &b) {
     return a.mesh == b.mesh && same(a.surface, b.surface) && a.pose == b.pose && a.sky == b.sky;
 }
 
+bool same_triangles(const LitMesh &a, const LitMesh &b) {
+    const auto at = [](const auto &vertex) { return vertex.position; };
+    return &a == &b || (a.mesh().indices == b.mesh().indices &&
+                        std::ranges::equal(a.mesh().vertices, b.mesh().vertices, {}, at, at));
+}
+
+bool same_shadow(const LitPiece &a, const LitPiece &b) {
+    return a.pose == b.pose && same_triangles(*a.mesh, *b.mesh);
+}
+
 bool translucent(const LitPiece &piece) {
     return piece.surface.color.a < 1;
 }
@@ -573,9 +583,10 @@ void LitRenderer::cast_shadows(const LitScene &scene, Vec3 eye) {
         make_shadow_programs();
         if (!fixed.empty()) {
             const int pixels = drawable_pixels(fixed_pixels);
-            take_unused_map(*fixed_);
+            const ShadowView view = fixed.view(pixels);
+            take_unused_map(*fixed_, view);
             keep_map(fixed_->shadow, pixels);
-            if (const ShadowView view = fixed.view(pixels); !fixed_->shadow->shows(view)) {
+            if (!fixed_->shadow->shows(view)) {
                 open_map(*fixed_->shadow, view);
                 draw_fixed();
             }
@@ -624,12 +635,22 @@ int LitRenderer::drawable_pixels(int asked) const {
     return std::clamp(asked, fewest, std::max(most_pixels_, fewest));
 }
 
-void LitRenderer::take_unused_map(FixedSet &set) {
-    const auto unused =
-        std::ranges::find_if(fixed_sets_, [](const FixedSet &other) { return !other.drawn && other.shadow; });
-    if (set.shadow || unused == fixed_sets_.end())
+void LitRenderer::take_unused_map(FixedSet &set, const ShadowView &view) {
+    if (set.shadow)
         return;
-    set.shadow = std::move(unused->shadow);
+    const auto unused = [](const FixedSet &other) { return !other.drawn && other.shadow; };
+    const auto fitting = std::ranges::find_if(fixed_sets_, [&](const FixedSet &other) {
+        return unused(other) && other.shadow->shows(view) &&
+               std::ranges::equal(other.pieces, set.pieces, same_shadow);
+    });
+    if (fitting != fixed_sets_.end()) {
+        set.shadow = std::move(fitting->shadow);
+        return;
+    }
+    const auto any = std::ranges::find_if(fixed_sets_, unused);
+    if (any == fixed_sets_.end())
+        return;
+    set.shadow = std::move(any->shadow);
     set.shadow->outdate();
 }
 

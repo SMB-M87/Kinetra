@@ -83,7 +83,7 @@ class BatchRenderer {
     std::optional<Scene> scene_;
     Log &log_;
     Window window_{};
-    SceneTarget scene_target_;
+    SceneTarget scene_target_, smaller_target_;
     std::vector<SceneVertex> scene_vertices_;
     BehindSolids behind_solids_{BehindSolids::shown};
     std::unique_ptr<SolidRenderer> solids_;

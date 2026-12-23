@@ -24,6 +24,7 @@ struct RollingSettings {
     float track{0.2f};
     float wheel_radius{0.027f};
     float weight_radius{0.15f};
+    float board_height{0.052f};
 
     float steer{0.2f};
     float lean_limit{0.5f};
@@ -86,6 +87,7 @@ struct RollingState {
     std::array<float, axle_count> axle_lean{};
     std::array<std::optional<RollingContact>, wheel_count> wheels{};
     std::optional<RollingContact> weight_contact{};
+    std::optional<RollingContact> board_contact{};
     std::array<std::optional<SlideHold>, axle_count> slides{};
 
     Pose pose() const;
