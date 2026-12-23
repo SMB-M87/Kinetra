@@ -192,6 +192,53 @@ class LabJob(unittest.TestCase):
                             for wrong in ("fails its quick tests", "does not build", "the Lab fix", "dev-quick"):
                                 self.assertNotIn(wrong, text)
 
+    def quick_tests_step(self, ctest_status: int) -> tuple[int, dict]:
+        step = next(step for step in self.job["steps"] if "ctest" in step.get("run", ""))
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            ctest = folder / "ctest"
+            ctest.write_text(f"#!/usr/bin/env bash\nexit {ctest_status}\n", encoding="utf-8")
+            ctest.chmod(0o755)
+            output = folder / "output.txt"
+            output.touch()
+            env = {"PATH": f"{folder}:/usr/bin:/bin", "GITHUB_OUTPUT": str(output)}
+            return run_step(step["run"], folder, env).returncode, outputs(output)
+
+    def test_the_quick_tests_step_ends_with_the_status_of_ctest(self) -> None:
+        for status in (0, 1, 8, 127, 128, 137):
+            with self.subTest(status=status):
+                self.assertEqual(self.quick_tests_step(status)[0], status)
+
+    def test_only_a_status_below_that_of_a_signal_counts_as_finished(self) -> None:
+        for status, finished in ((0, True), (1, True), (8, True), (127, True), (128, False), (130, False), (143, False)):
+            with self.subTest(status=status):
+                self.assertEqual(self.quick_tests_step(status)[1].get("finished") == "true", finished)
+
+    def test_any_error_ctest_returns_by_itself_is_reported_as_failing_tests(self) -> None:
+        for status in (1, 8, 127):
+            for base in (BASE_SHA, None):
+                for lab_pull in ("", "1367"):
+                    with self.subTest(status=status, base=base, lab_pull=lab_pull):
+                        run = self.run_job(base=base, lab_pull=lab_pull, stop=f"exit {status}")
+                        self.assertEqual(len(run.errors), 1)
+                        for text in (run.errors[0], run.summary):
+                            self.assertIn("fails its quick tests", text)
+                            self.assertNotIn("did not finish", text)
+                            self.assertNotIn("time limit", text)
+
+    def test_unfinished_tests_are_searched_for_a_failure_before_a_rerun_and_a_comparison(self) -> None:
+        run = self.run_job(stop=STOPS["the tests ignore the first signal"])
+        for text in (run.errors[0], run.summary):
+            places = [text.index(part) for part in ("first look in its log", "re-run this job", "compare the step's")]
+            self.assertEqual(places, sorted(places))
+
+    def test_unfinished_tests_are_searched_for_every_mark_ctest_gives_a_failure(self) -> None:
+        run = self.run_job(stop=STOPS["the tests ignore the first signal"])
+        for text in (run.errors[0], run.summary):
+            for mark in ("Failed", "Timeout", "Exception"):
+                with self.subTest(mark=mark):
+                    self.assertTrue("***" in text or mark in text, f"a test marked ***{mark} is overlooked")
+
     def test_a_broken_build_runs_no_tests_and_is_reported_as_one(self) -> None:
         for breaks in ("cmake --preset", "cmake --build"):
             for base in (BASE_SHA, None):
