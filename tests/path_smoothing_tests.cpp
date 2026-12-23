@@ -10,6 +10,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstddef>
@@ -958,9 +959,131 @@ TEST_CASE("pursuit with a clear test never aims at the body itself before the go
     CHECK(pursuit_target({2, 1}, route, 4, walled) != Vec2{2, 1});
     CHECK_MESSAGE(route == straight, "Off the route a waypoint stays where every way is blocked");
 
+    for (const bool clear : {true, false}) {
+        CAPTURE(clear);
+        route = {{0, 0}, {2, 0}, {0, 0}, {0, -8}};
+        CHECK(pursuit_target({0, 0}, route, 4, [&](Vec2, Vec2) { return clear; }) == Vec2{0, -4});
+        CHECK(route == std::vector<Vec2>{{0, 0}, {0, -8}});
+    }
+
     route = {{1, 0}, {1, 1}};
     CHECK(pursuit_target({1, 1}, route, 4, walled) == Vec2{1, 1});
     CHECK(pursuit_target({1, 1}, route, 4, walled) == Vec2{1, 1});
+}
+
+TEST_CASE("pursuit with a clear test skips a loop only where the look-ahead comes back to the body") {
+    const auto open = [](Vec2, Vec2) { return true; };
+    const auto between = [](Vec2 a, Vec2 b) { return a.y == b.y; };
+    const std::vector<Vec2> back{{200, 0}, {240, 0}, {200, 0}, {100, 0}, {100, 400}};
+    std::vector<Vec2> route = back;
+    CHECK(pursuit_target({188, 0}, route, 100, open) == Vec2{192, 0});
+    CHECK_MESSAGE(route == back, "The look-ahead ends before it is back at the body");
+    CHECK(pursuit_target({192, 0}, route, 100, open) == Vec2{100, 8});
+    CHECK(route == std::vector<Vec2>{{192, 0}, {100, 0}, {100, 400}});
+
+    const std::vector<Vec2> loop{{40, 0}, {40, 40}, {0, 40}, {0, -400}};
+    route = loop;
+    CHECK(pursuit_target({0, 0}, route, 100, open) == Vec2{20, 40});
+    CHECK_MESSAGE(route == loop, "A loop longer than the look-ahead is walked");
+    CHECK(pursuit_target({0, 0}, route, 200, open) == Vec2{0, -200});
+    CHECK(route == std::vector<Vec2>{{0, 0}, {0, -400}});
+
+    const std::vector<Vec2> beside{{40, 0}, {40, 1}, {-400, 1}};
+    route = beside;
+    CHECK(distance(pursuit_target({0, 0}, route, 100, between), {-19, 1}) < 1e-3f);
+    CHECK_MESSAGE(route == beside, "A loop around a thin wall is walked");
+    CHECK(distance(pursuit_target({0, 0}, route, 100, open), {-99, 1}) < 1e-3f);
+    CHECK(route == std::vector<Vec2>{{0, 1}, {-400, 1}});
+    route = {{0, 0}, {40, 0}, {40, 1}, {-400, 1}};
+    CHECK(distance(pursuit_target({0, 0}, route, 100, open), {-99, 1}) < 1e-3f);
+    CHECK_MESSAGE(route.size() == 2, "The waypoint under the body does not hide the way back");
+
+    const std::vector<Vec2> square{{0, 30}, {-20, 60}, {-40, 0}, {400, 0}};
+    const float around = 30 + distance(square[0], square[1]) + distance(square[1], square[2]) + 40;
+    route = square;
+    CHECK(pursuit_target({0.5f, 0}, route, around, open).x > 100);
+    CHECK_MESSAGE(route.size() == 2, "A look-ahead that ends just before the body holds it as well");
+}
+
+namespace {
+
+enum class Walk { stops, slow, even, momentum };
+
+struct Walker {
+    Walk walk;
+    Vec2 position, velocity{};
+
+    void step(Vec2 target) {
+        const Vec2 way = target - position;
+        const float away = length(way);
+        switch (walk) {
+        case Walk::stops:
+            position = position + limited(way, 4);
+            break;
+        case Walk::slow:
+            position = position + limited(way, 1);
+            break;
+        case Walk::even:
+            position = position + (away > 0 ? way * (4 / away) : Vec2{});
+            break;
+        case Walk::momentum:
+            velocity = (velocity + (away > 0 ? way * (0.6f / away) : Vec2{})) * 0.9f;
+            position = position + velocity;
+            break;
+        }
+    }
+};
+
+constexpr std::array walks{Walk::stops, Walk::slow, Walk::even, Walk::momentum};
+
+template <typename Policy> bool walker_arrives(std::vector<Vec2> route, Walk walk, Policy policy) {
+    Walker walker{walk, {}};
+    const Vec2 goal = route.back();
+    for (int tick = 0; tick < 6000; ++tick) {
+        if (distance(walker.position, goal) < 10)
+            return true;
+        walker.step(policy(walker.position, route));
+    }
+    return false;
+}
+
+}
+
+TEST_CASE("a moving body on a route that turns back arrives with a clear test, however it moves") {
+    const auto open = [](Vec2, Vec2) { return true; };
+    std::mt19937 random(1561);
+    int trips = 0, held = 0;
+    const auto check = [&](const std::vector<Vec2> &route, float lookahead) {
+        for (const Walk walk : walks) {
+            CAPTURE(int(walk));
+            CAPTURE(lookahead);
+            ++trips;
+            CHECK_MESSAGE(walker_arrives(route, walk, pursuit(lookahead, open)),
+                          "The body swings around one place");
+            held += !walker_arrives(route, walk, pursuit(lookahead));
+        }
+    };
+    for (const float far : {230.f, 240.f, 247.f, 260.f})
+        check({{100, 0}, {200, 0}, {far, 0}, {200, 0}, {100, 0}, {100, 400}}, 100);
+    for (int world = 0; world < 250; ++world) {
+        std::vector<Vec2> grid_walk, free_walk;
+        Vec2 at{};
+        for (int i = 0; i < 8; ++i) {
+            const float far = 50.f * float(1 + uniform_index(random, 3));
+            const std::array<Vec2, 4> ways{{{far, 0}, {-far, 0}, {0, far}, {0, -far}}};
+            at = at + ways[std::size_t(uniform_index(random, 4))];
+            grid_walk.push_back(at);
+            const float x = uniform_between(random, -150, 150);
+            const float y = uniform_between(random, -150, 150);
+            free_walk.push_back({x, y});
+        }
+        const float lookahead = std::array{50.f, 100.f, 130.f, 250.f}[std::size_t(world % 4)];
+        CAPTURE(world);
+        check(grid_walk, lookahead);
+        check(free_walk, lookahead);
+    }
+    CHECK(trips == 2016);
+    CHECK_MESSAGE(held > 50, "No walk needs the clear test: they are too easy");
 }
 
 TEST_CASE("pursuit with a clear test scales by a power of two, bit for bit") {
