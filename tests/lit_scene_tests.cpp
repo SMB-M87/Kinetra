@@ -1,3 +1,4 @@
+#include <SDL2/SDL.h>
 #include <glad/glad.h>
 #include <kinetra/runtime/lit_scene.h>
 #include <kinetra/runtime/scene.h>
@@ -1090,4 +1091,263 @@ TEST_CASE(
         CHECK(red_in(stage.runtime.reader().frame()).pixels > 1000);
         CHECK(stage.warnings.records().size() == 1);
     }
+}
+
+TEST_CASE("a part that slides out of the window shows its scene up to the last pixel, at any resolution") {
+    constexpr int width = 40, height = 30;
+    Stage stage;
+    LitScene scene;
+    scene.light.sun_strength = 0;
+    const auto draw = [&](Vec2 corner) {
+        stage.frame([] {});
+        stage.frame([&] {
+            Camera2D inset;
+            inset.viewport = {width, height};
+            stage.runtime.draw_into({corner, inset.viewport}, inset, [&] {
+                stage.runtime.begin({0, 0, 0});
+                stage.runtime.draw(scene, EyeCamera{eye_at({0, -6, 2}, {}), stage.runtime.camera.viewport});
+                stage.runtime.end();
+            });
+        });
+        const FramePixels &frame = stage.runtime.reader().frame();
+        int lit = 0;
+        for (int y = 0; y < frame.height; ++y)
+            for (int x = 0; x < frame.width; ++x)
+                lit += sum(frame.pixel(x, y)) > 100;
+        return lit;
+    };
+    std::vector<Resolution> all{lower.begin(), lower.end()};
+    all.push_back({});
+    for (const Resolution resolution : all) {
+        CAPTURE(resolution.scale);
+        CAPTURE(resolution.samples);
+        scene.resolution = resolution;
+        for (int left = 1; left <= 6; ++left) {
+            CAPTURE(left);
+            const auto size = static_cast<float>(left);
+            CHECK(draw({size - width, 100}) == left * height);
+            CHECK(draw({320 - size, 100}) == left * height);
+            CHECK(draw({100, size - height}) == left * width);
+            CHECK(draw({100, 240 - size}) == left * width);
+        }
+    }
+}
+
+TEST_CASE("scenes in one frame keep their own resolution and take no color from each other") {
+    Stage stage;
+    LitScene red, park = red_block_on_ground();
+    red.fixed = {{block({-20, -20, -1}, {20, 20, 0}), {{1, 0, 0}}}};
+    const auto draw = [&](const LitScene &scene, ui::Rect part) {
+        Camera2D inset;
+        inset.viewport = part.size;
+        stage.runtime.draw_into(part, inset, [&] {
+            stage.runtime.begin({0, 0, 0});
+            stage.runtime.draw(scene, EyeCamera{from_above, stage.runtime.camera.viewport});
+            stage.runtime.end();
+        });
+    };
+    const ui::Rect large{{0, 0}, {201, 240}}, small{{201, 31}, {77, 53}};
+    std::vector<Resolution> all{lower.begin(), lower.end()};
+    all.push_back({1, 4});
+    all.push_back({1, 1});
+    for (const Resolution first : all)
+        for (const Resolution second : all) {
+            CAPTURE(first.scale);
+            CAPTURE(first.samples);
+            CAPTURE(second.scale);
+            CAPTURE(second.samples);
+            red.resolution = first;
+            park.resolution = second;
+            stage.frame([] {});
+            stage.frame([&] { draw(red, large); });
+            const FramePixels left = stage.runtime.reader().frame();
+            stage.frame([] {});
+            stage.frame([&] { draw(park, small); });
+            const FramePixels right = stage.runtime.reader().frame();
+            stage.frame([&] {
+                draw(red, large);
+                draw(park, small);
+            });
+            const FramePixels &both = stage.runtime.reader().frame();
+            int changed = 0;
+            for (int y = 0; y < both.height; ++y)
+                for (int x = 0; x < both.width; ++x)
+                    changed += both.pixel(x, y) != (x < 201 ? left : right).pixel(x, y);
+            CHECK(changed == 0);
+        }
+}
+
+TEST_CASE("a lower resolution follows the size of the window") {
+    LitScene scene = red_block_on_ground();
+    for (const Resolution resolution : lower) {
+        CAPTURE(resolution.scale);
+        CAPTURE(resolution.samples);
+        scene.resolution = resolution;
+        std::vector<std::vector<std::uint8_t>> fresh;
+        const std::array<std::pair<int, int>, 3> sizes{{{200, 150}, {321, 241}, {400, 300}}};
+        for (const auto &[width, height] : sizes) {
+            Stage stage{width, height};
+            fresh.push_back(stage.picture(scene, from_above));
+        }
+        Stage stage{400, 300};
+        for (std::size_t i = 0; i < sizes.size(); ++i) {
+            CAPTURE(i);
+            const auto [width, height] = sizes[i];
+            SDL_SetWindowSize(SDL_GL_GetCurrentWindow(), width, height);
+            stage.runtime.poll();
+            stage.runtime.camera.viewport = {static_cast<float>(width), static_cast<float>(height)};
+            const bool same = stage.picture(scene, from_above) == fresh[i];
+            CHECK(same);
+        }
+    }
+}
+
+TEST_CASE("a scale just under one, which drops no pixel, gives the picture of the whole window") {
+    Stage stage;
+    LitScene scene = red_block_on_ground();
+    const auto draw = [&](ui::Rect part, Resolution resolution) {
+        scene.resolution = resolution;
+        stage.frame([&] {
+            Camera2D inset;
+            inset.viewport = part.size;
+            stage.runtime.draw_into(part, inset, [&] {
+                stage.runtime.begin({0, 0, 0});
+                stage.runtime.draw(scene, EyeCamera{from_above, stage.runtime.camera.viewport});
+                stage.runtime.end();
+            });
+        });
+        return stage.runtime.reader().frame();
+    };
+    for (const ui::Rect part :
+         {ui::Rect{{0, 0}, {320, 240}}, {{50, 60}, {101, 79}}, {{-31, 151}, {150, 120}}})
+        for (const int samples : {4, 1}) {
+            CAPTURE(part.left());
+            CAPTURE(samples);
+            const FramePixels whole = draw(part, {1, samples}), nearly = draw(part, {0.999f, samples});
+            int changed = 0;
+            for (int y = 0; y < whole.height; ++y)
+                for (int x = 0; x < whole.width; ++x)
+                    changed += apart(whole.pixel(x, y), nearly.pixel(x, y)) > 2;
+            CHECK(changed == 0);
+        }
+}
+
+TEST_CASE("only edges change with the resolution: the inside of a face keeps its color, see-through or not") {
+    Stage stage;
+    LitScene scene = red_block_on_ground();
+    scene.light.sun_strength = 0;
+    scene.fine_grain = false;
+    scene.moving = {{block({-1, -1, 0}, {1, 1, 1}), {{0.2f, 0.3f, 0.9f, 0.5f}}, {{0.8f, 0.8f, 1}, {}}}};
+    stage.picture(scene, from_above);
+    const FramePixels whole = stage.runtime.reader().frame();
+    constexpr int reach = 4;
+    const auto inside = [&](int x, int y) {
+        for (int dy = -reach; dy <= reach; ++dy)
+            for (int dx = -reach; dx <= reach; ++dx)
+                if (apart(whole.pixel(x + dx, y + dy), whole.pixel(x, y)) > 3)
+                    return false;
+        return true;
+    };
+    std::vector<std::pair<int, int>> places;
+    for (int y = reach; y < whole.height - reach; ++y)
+        for (int x = reach; x < whole.width - reach; ++x)
+            if (inside(x, y))
+                places.emplace_back(x, y);
+    REQUIRE(places.size() > 20000);
+    for (const Resolution resolution : lower) {
+        CAPTURE(resolution.scale);
+        CAPTURE(resolution.samples);
+        scene.resolution = resolution;
+        stage.picture(scene, from_above);
+        int changed = 0;
+        for (const auto &[x, y] : places) {
+            const Rgba now = stage.pixel(x, y), before = whole.pixel(x, y);
+            changed += apart(now, before) > 4 || now[3] != before[3];
+        }
+        CHECK(changed == 0);
+    }
+}
+
+TEST_CASE("a scene of fewer pixels or samples fades over what was drawn before it") {
+    Stage stage;
+    LitScene scene = red_block_on_ground();
+    scene.moving = {{block({-1, -1, 0}, {1, 1, 1}), {{0.2f, 0.3f, 0.9f, 0.5f}}, {{0.8f, 0.8f, 1}, {}}}};
+    const auto draw = [&](float opacity) {
+        stage.frame([&] {
+            stage.runtime.renderer().box({0, 0}, {60, 60}, 0, {0.2f, 0.8f, 0.4f});
+            const ScopedOpacity faded(stage.runtime.renderer(), opacity);
+            stage.runtime.draw(scene, stage.eye(from_above));
+        });
+        return stage.runtime.reader().frame();
+    };
+    std::vector<Resolution> all{lower.begin(), lower.end()};
+    all.push_back({1, 1});
+    for (const Resolution resolution : all) {
+        CAPTURE(resolution.scale);
+        CAPTURE(resolution.samples);
+        scene.resolution = resolution;
+        const FramePixels whole = draw(1);
+        CHECK(draw(0).pixel(160, 120) == Rgba{51, 204, 102, 255});
+        for (const float opacity : {0.25f, 0.75f}) {
+            CAPTURE(opacity);
+            const FramePixels mixed = draw(opacity);
+            int wrong = 0;
+            for (int y = 0; y < whole.height; ++y)
+                for (int x = 0; x < whole.width; ++x) {
+                    const Rgba scene_pixel = whole.pixel(x, y), behind{51, 204, 102, 255};
+                    for (std::size_t c = 0; c < 4; ++c) {
+                        const float expected = static_cast<float>(scene_pixel[c]) * opacity +
+                                               static_cast<float>(behind[c]) * (1 - opacity);
+                        wrong += std::abs(static_cast<float>(mixed.pixel(x, y)[c]) - expected) > 2;
+                    }
+                }
+            CHECK(wrong == 0);
+        }
+    }
+}
+
+TEST_CASE("text, images and tilted views drawn over a scene of fewer pixels are as sharp as without it") {
+    Stage stage;
+    Renderer &renderer = stage.runtime.renderer();
+    const std::array<std::uint8_t, 16> texels{255, 128, 0,   255, 0,   128, 255, 255,
+                                              0,   255, 128, 255, 255, 0,   128, 255};
+    const auto image = std::make_shared<const RgbaImage>(2, 2, texels);
+    const auto interface = [&] {
+        renderer.box({0, 0}, {30, 30}, 0, {0.2f, 0.3f, 0.6f});
+        renderer.image(image, {-4, 3}, {3, 3});
+        const std::array quads{GlyphQuad{{2, 3}, {5, 0}, {0, 0}, {64, 64}}};
+        if (renderer.text_available())
+            renderer.glyphs(quads, {1, 1, 1});
+        {
+            const auto tilted = stage.runtime.scene(perspective_view);
+            stage.runtime.solids().box({-2, -2}, {1, 1}, 0.4f, {0, 1}, {1, 0, 0});
+            stage.runtime.solids().circle({-3, -1}, 1, {0, 2}, {0, 1, 0, 0.5f});
+        }
+        renderer.circle({1, 1}, 2, {0.9f, 0.4f, 0.1f, 0.5f});
+        renderer.line({-3, -2}, {3, -3}, 0.4f, {0, 1, 0});
+    };
+    LitScene scene = red_block_on_ground();
+    for (const bool smooth : {true, false}) {
+        renderer.smooth_edges(smooth);
+        stage.frame(interface);
+        const auto alone = stage.runtime.reader().frame().rgba;
+        for (const Resolution resolution : lower)
+            for (const float opacity : {1.f, 0.5f}) {
+                CAPTURE(smooth);
+                CAPTURE(resolution.scale);
+                CAPTURE(resolution.samples);
+                CAPTURE(opacity);
+                scene.resolution = resolution;
+                stage.frame([&] {
+                    {
+                        const ScopedOpacity faded(renderer, opacity);
+                        stage.runtime.draw(scene, stage.eye(from_above));
+                    }
+                    interface();
+                });
+                const bool same = stage.runtime.reader().frame().rgba == alone;
+                CHECK(same);
+            }
+    }
+    CHECK(glGetError() == GL_NO_ERROR);
 }
