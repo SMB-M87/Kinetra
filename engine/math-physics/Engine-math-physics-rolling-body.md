@@ -9,12 +9,13 @@ A board rolls into a bowl, climbs the far side almost as high as it started, jum
 - [Keeping speed in a curve, losing it at an edge](#keeping-speed-in-a-curve-losing-it-at-an-edge)
 - [Steering, pushing and jumping](#steering-pushing-and-jumping)
 - [In the air and along an edge](#in-the-air-and-along-an-edge)
+- [The board itself](#the-board-itself)
 - [Help, or strict riding](#help-or-strict-riding)
 - [Reading what happened](#reading-what-happened)
 - [Invariants and contracts](#invariants-and-contracts)
 - [Limits](#limits)
 
-[Math and physics](Engine-math-physics) · [Helping it keep its balance](Engine-math-physics-rolling-body-help) · [Many solids in one scene](Engine-math-physics-solid-scene) · [Documentation index](Home)
+[Math and physics](Engine-math-physics) · [Helping it keep its balance](Engine-math-physics-rolling-body-help) · [How its board meets the ground](Engine-math-physics-rolling-body-board) · [Many solids in one scene](Engine-math-physics-solid-scene) · [Documentation index](Home)
 
 ## A first ride
 
@@ -80,6 +81,10 @@ A fast wheel does not skip a thin wall. Wheels and weight are [swept](Engine-mat
 
 With `slide` on, an edge may catch the board: a [slide edge](Engine-math-physics-solids#edges-to-slide-on) of a rail or a block that is close to both axles and points nearly the same way as the board. The board is then drawn onto it and slides, with `slide_grip` as friction, until you turn `slide` off, the edge ends, the board jumps off, or it tilts more than 60 degrees. An edge also catches a board whose wheels are down, so turn `slide` on only in the air and during a slide.
 
+## The board itself
+
+The wheels alone would let the lip of a ramp pass between the axles. So the underside of the board collides too, between the axles, `board_height` above the axle line: the body lies on the lip and slides over it. [How the board meets the ground](Engine-math-physics-rolling-body-board) tells how.
+
 ## Help, or strict riding
 
 By default nobody helps the board: balancing it is up to the controls. Three settings change that, each for its own moment: `balance_help` on the ground, `settle_help` while only one axle is down, and `landing_help` in the air. [Helping the body keep its balance](Engine-math-physics-rolling-body-help) tells what they do and cost.
@@ -92,9 +97,10 @@ After a step, `state()` holds:
 
 - **`wheels`**: front left, front right, rear left, rear right. Each is empty in the air, or a `RollingContact` with the solid, the point, the normal, the kind and the `load` in newtons. During a slide they may be empty.
 - **`weight_contact`**: set when the body itself hit something. That is a fall.
+- **`board_contact`**: set when the underside of the board lies on something: the solid, the point, the normal and the whole `load` on the board.
 - **`slides`**: for each axle the solid, the edge and the place along it.
 
-`wheels_touching()`, `sliding()` and `forward_speed()` give the usual summaries, and `board.wheel(i)` the center of a wheel.
+`wheels_touching()`, `sliding()` and `forward_speed()` give the usual summaries, and `board.wheel(i)` the center of a wheel. No wheel down does not mean in the air: the body can lie on its board alone, [which `board_contact` tells](Engine-math-physics-rolling-body-board#reading-the-boards-contact).
 
 A contact tells what was touched *during* the step. A step that pushes the body out of a surface still reports that surface, so it can be a few centimeters away by the end. To know what the body touches at this moment, ask the [scene](Engine-math-physics-solid-scene#what-is-near-a-point).
 
@@ -110,7 +116,7 @@ A contact tells what was touched *during* the step. A step that pushes the body 
 
 ## Limits
 
-- Only the wheels and a ball around the weight collide. The nose and tail of a board pass through things.
+- The wheels, the underside of the board between the axles and a ball around the weight collide. The nose, the tail and the trucks pass through things, [as does a thin wall along the board](Engine-math-physics-rolling-body-board#limits).
 - Each wheel meets one surface per solid, as everywhere in a scene.
 - A body that lies on the ground cannot move its weight.
 - A moved weight can pass its target by a few millimeters before it settles.
