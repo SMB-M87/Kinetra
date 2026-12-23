@@ -2,6 +2,7 @@
 #include <kinetra/experiment/runner.h>
 #include <kinetra/experiment/statistics.h>
 #include <kinetra/film/gif.h>
+#include <kinetra/network/mqtt_broker.h>
 #include <kinetra/network/mqtt_client.h>
 #include <kinetra/network/mqtt_memory.h>
 #include <kinetra/network/mqtt_packet.h>
@@ -522,6 +523,9 @@ int main() {
     const kinetra::mqtt::Client client{kinetra::mqtt::ClientOptions{}};
     if (messenger.poll({}).size() != 1 || client.connected())
         return 74;
+    const kinetra::mqtt::Broker broker{kinetra::mqtt::BrokerOptions{.port = 0}};
+    if (broker.port() == 0 || broker.connected() != 0)
+        return 75;
     kinetra::Navigation navigation;
     navigation.rebuild({{-2, -2}, {2, 2}}, {});
     return navigation.path({}, {1, 1}).empty() ? 1 : 0;

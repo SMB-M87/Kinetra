@@ -47,6 +47,7 @@ class Socket {
     Attempt attempt() const;
     bool finish_writing() const;
     bool unbroken() const;
+    void send_small_packets_at_once() const;
 
     Socket accept() const;
     Transfer read(std::span<char> bytes) const;
