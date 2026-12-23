@@ -18,6 +18,9 @@ constexpr float solid_rounding = 4e-6f;
 constexpr float path_rounding = 1e-6f;
 constexpr float grazing = 1e-5f;
 constexpr float edge_doubt = 1e-3f;
+constexpr float beside = 1.5f;
+constexpr float probe_offset = 8;
+constexpr int probe_count = 16;
 constexpr float strip_rounding = 1e-5f;
 constexpr float strip_room = 1e-15f;
 
@@ -201,7 +204,7 @@ struct Path {
     Vec3 at(float along) const { return origin + direction * along; }
 };
 
-std::optional<Path> clipped(Path path, const Aabb3 &box) {
+inline std::optional<Path> clipped(Path path, const Aabb3 &box) {
     const auto clip = [&](float origin, float direction, float low, float high) {
         if (direction == 0)
             return origin >= low && origin <= high;
@@ -453,21 +456,55 @@ std::optional<float> touch_block(const Solid &solid, const Block &block, const P
     return pressed <= leaving ? std::optional{path.start + touching} : std::nullopt;
 }
 
-std::optional<float> touch_along(const Solid &solid, const Path &path, float radius, float tolerance) {
-    const SurfacePoint first = nearest_surface(solid, path.at(path.start));
-    const float away = dot(path.direction, first.normal);
-    if (first.distance < -tolerance || (first.distance < radius - tolerance / 2 && away < -grazing))
-        return path.start;
-    const float fitting = std::min(radius, first.distance);
+std::optional<float> touch_from(const Solid &solid, const Path &path, bool ray, float radius, float tolerance,
+                                const SurfacePoint &first) {
     if (const auto *field = std::get_if<Field>(&solid.shape()))
-        return touch_field(solid, *field, path, fitting, tolerance, first);
-    if (const auto *block = std::get_if<Block>(&solid.shape()); block && radius == 0)
-        return touch_block(solid, *block, path, fitting, tolerance);
-    return first_touch(path, fitting, tolerance, [&](Vec3 point) {
+        return touch_field(solid, *field, path, radius, tolerance, first);
+    if (const auto *block = std::get_if<Block>(&solid.shape()); block && ray)
+        return touch_block(solid, *block, path, radius, tolerance);
+    return first_touch(path, radius, tolerance, [&](Vec3 point) {
         const SurfacePoint surface = nearest_surface(solid, point);
         return Clearance{surface.distance, surface.normal, empty_ball(solid, surface.kind),
                          surface.kind == SurfaceKind::edge ? edge_doubt : 0.f};
     });
+}
+
+std::optional<float> touch_along(const Solid &solid, const Path &path, float radius, float tolerance,
+                                 const SurfacePoint &first) {
+    const float away = dot(path.direction, first.normal);
+    if (first.distance < -tolerance || (first.distance < radius - tolerance / 2 && away < -grazing))
+        return path.start;
+    return touch_from(solid, path, radius == 0, std::min(radius, first.distance), tolerance, first);
+}
+
+std::optional<float> beside_along(const Solid &solid, const Path &path, float tolerance,
+                                  const SurfacePoint &first) {
+    if (first.distance <= tolerance)
+        return path.start;
+    return touch_from(solid, path, true, beside * tolerance, tolerance, first);
+}
+
+struct RayTouch {
+    std::optional<float> beside, pressed;
+};
+
+RayTouch ray_touch(const Solid &solid, const Path &path, float tolerance, float nearest,
+                   const SurfacePoint &first) {
+    const auto pressed = [&] { return touch_along(solid, path, 0, tolerance, first); };
+    if (std::holds_alternative<Field>(solid.shape())) {
+        const auto touch = pressed();
+        return {first.distance <= tolerance ? std::optional{path.start} : touch, touch};
+    }
+    const auto near = beside_along(solid, path, tolerance, first);
+    return {near, near && *near <= nearest ? pressed() : std::nullopt};
+}
+
+Vec3 any_across(Vec3 direction) {
+    const Vec3 size{std::abs(direction.x), std::abs(direction.y), std::abs(direction.z)};
+    const Vec3 axis = size.x <= size.y && size.x <= size.z ? Vec3{1, 0, 0}
+                      : size.y <= size.z                   ? Vec3{0, 1, 0}
+                                                           : Vec3{0, 0, 1};
+    return normalized(cross(direction, axis));
 }
 
 }
@@ -682,9 +719,84 @@ std::optional<SceneSurface> SolidScene::nearest(Vec3 point, float reach) const {
     return best;
 }
 
+template <class Meet>
+void SolidScene::visit_beside(const Ray3 &ray, float start, const float &end, Meet meet) const {
+    const float from_rounding = path_rounding * largest(ray.origin);
+    strips_.visit(
+        placed_.size(), [&] { return area_along(ray.origin, ray.direction, end, from_rounding); },
+        [&](std::size_t place) {
+            const Placed &placed = placed_[place];
+            const auto path =
+                clipped({ray.origin, ray.direction, start, end}, grown(placed.bounds, from_rounding));
+            if (!path)
+                return false;
+            const float tolerance = std::max(placed.rounding, from_rounding);
+            const Solid &solid = *slots_[placed.slot].solid;
+            const auto along =
+                beside_along(solid, *path, tolerance, nearest_surface(solid, path->at(path->start)));
+            return along && meet(placed, *along, tolerance);
+        });
+}
+
+std::optional<float> SolidScene::first_beside(const Ray3 &ray, float start, float end) const {
+    bool found = false;
+    visit_beside(ray, start, end, [&](const Placed &, float along, float) {
+        found = true;
+        end = std::min(end, along);
+        return true;
+    });
+    return found ? std::optional{end} : std::nullopt;
+}
+
+std::optional<SolidScene::Met> SolidScene::first_seam(const Ray3 &ray, float reach,
+                                                      const std::optional<Met> &hit) const {
+    const float free = hit ? hit->distance : reach;
+    int solids = 0;
+    float widest = 0;
+    visit_beside(ray, 0, free, [&](const Placed &, float, float tolerance) {
+        ++solids;
+        widest = std::max(widest, tolerance);
+        return false;
+    });
+    if (solids < 2)
+        return std::nullopt;
+
+    const float offset = probe_offset * widest, last = hit ? free - 4 * offset : reach;
+    const Vec3 side = any_across(ray.direction), other = cross(ray.direction, side);
+    float closed = 0;
+    for (int probe = 0, agreed = 0; agreed < probe_count; probe = (probe + 1) % probe_count) {
+        if (!(closed <= last))
+            return std::nullopt;
+        const float angle = 2 * std::numbers::pi_v<float> * static_cast<float>(probe) / probe_count;
+        const Vec3 around = side * kinetra::cos(angle) + other * kinetra::sin(angle);
+        const auto next =
+            first_beside({ray.origin + (ray.direction + around) * offset, ray.direction}, closed, last);
+        if (!next)
+            return std::nullopt;
+        agreed = *next > closed + widest ? 1 : agreed + 1;
+        closed = *next;
+    }
+
+    const float start = std::max(0.f, closed - 32 * offset), end = std::min(closed + 2 * offset, free);
+    std::optional<Met> seam;
+    int sides = 0;
+    visit_beside(ray, start, end, [&](const Placed &placed, float along, float) {
+        ++sides;
+        if (!seam || along > seam->distance)
+            seam = Met{&placed, along};
+        return false;
+    });
+    if (sides < 2)
+        return std::nullopt;
+    if (!(seam->distance > start))
+        seam->distance = closed;
+    return seam;
+}
+
 std::optional<SceneHit> SolidScene::first_hit(Vec3 from, Vec3 direction, float reach, float radius) const {
-    const Placed *hit = nullptr;
+    std::optional<Met> hit;
     float nearest = reach;
+    float closest = unbounded, second_closest = unbounded;
     const float from_rounding = path_rounding * largest(from);
     strips_.visit(
         placed_.size(), [&] { return area_along(from, direction, nearest, radius + from_rounding); },
@@ -695,17 +807,32 @@ std::optional<SceneHit> SolidScene::first_hit(Vec3 from, Vec3 direction, float r
             if (!path || (hit && path->start > nearest))
                 return false;
             const float tolerance = std::max(placed.rounding, from_rounding);
-            const auto touch = touch_along(*slots_[placed.slot].solid, *path, radius, tolerance);
+            const Solid &solid = *slots_[placed.slot].solid;
+            const SurfacePoint first = nearest_surface(solid, path->at(path->start));
+            std::optional<float> touch;
+            if (radius == 0) {
+                const auto ray = ray_touch(solid, *path, tolerance, nearest, first);
+                const float along = ray.beside.value_or(unbounded);
+                second_closest = std::min(second_closest, std::max(closest, along));
+                closest = std::min(closest, along);
+                touch = ray.pressed;
+            } else {
+                touch = touch_along(solid, *path, radius, tolerance, first);
+            }
             if (!touch || (hit && !(*touch < nearest)))
                 return false;
-            hit = &placed;
+            hit = Met{&placed, *touch};
             nearest = *touch;
             return true;
         });
+    if (second_closest < nearest)
+        if (const auto seam = first_seam({from, direction}, reach, hit))
+            hit = seam;
     if (!hit)
         return std::nullopt;
-    const Vec3 center = from + direction * nearest;
-    return SceneHit{handle_of(*hit), nearest, center, nearest_surface(*slots_[hit->slot].solid, center)};
+    const Vec3 center = from + direction * hit->distance;
+    return SceneHit{handle_of(*hit->placed), hit->distance, center,
+                    nearest_surface(*slots_[hit->placed->slot].solid, center)};
 }
 
 std::optional<SceneHit> SolidScene::cast(const Ray3 &ray, float reach) const {

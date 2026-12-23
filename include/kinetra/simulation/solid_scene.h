@@ -65,6 +65,10 @@ class SolidScene {
         float rounding{};
         std::uint32_t slot{};
     };
+    struct Met {
+        const Placed *placed{};
+        float distance{};
+    };
     class Strips {
       public:
         void reserve(std::size_t solids);
@@ -96,6 +100,9 @@ class SolidScene {
     SolidHandle handle_of(const Placed &placed) const {
         return {placed.slot, slots_[placed.slot].generation};
     }
+    template <class Meet> void visit_beside(const Ray3 &ray, float start, const float &end, Meet meet) const;
+    std::optional<float> first_beside(const Ray3 &ray, float start, float end) const;
+    std::optional<Met> first_seam(const Ray3 &ray, float reach, const std::optional<Met> &hit) const;
     std::optional<SceneHit> first_hit(Vec3 from, Vec3 direction, float reach, float radius) const;
 
     std::vector<Slot> slots_;

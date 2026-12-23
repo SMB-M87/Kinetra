@@ -62,6 +62,20 @@ class SceneByLoop {
     std::optional<SceneHit> sweep(Vec3 from, Vec3 to, float radius) const {
         return first([&](const SolidScene &alone) { return alone.sweep(from, to, radius); });
     }
+    template <class Ask> std::optional<SceneHit> seam_at(Vec3 point, float reach, Ask ask) const {
+        SolidScene touching;
+        std::vector<std::pair<SolidHandle, SolidHandle>> handles;
+        for (const auto &placed : placed_)
+            if (nearest_surface(placed.solid, point).distance <= reach)
+                handles.emplace_back(touching.insert(placed.solid), placed.handle);
+        if (handles.size() < 2)
+            return std::nullopt;
+        std::optional<SceneHit> hit = ask(touching);
+        if (hit)
+            hit->solid =
+                std::ranges::find(handles, hit->solid, [](const auto &pair) { return pair.first; })->second;
+        return hit;
+    }
 
   private:
     struct Placed {

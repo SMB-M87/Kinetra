@@ -1234,6 +1234,108 @@ TEST_CASE("a ray that starts on an edge or corner of a turned block is stopped o
         }
 }
 
+TEST_CASE("a ray along the seam between two touching solids is stopped where it goes in") {
+    std::mt19937 random{26};
+    const float height = 1, radius = 1.5f;
+    const Curve curve{{.radius = radius, .height = height, .width = 2, .arc = arc_to_height(radius, height)}};
+    const Quaternion about = rotation_about({0, 0, 1}, pi);
+    const std::array pairs{
+        std::array{Solid{box_block({1, 1, 0.5f}), {{-1, 0, 0.5f}, {}}},
+                   Solid{box_block({1, 1, 0.5f}), {{1, 0, 0.5f}, {}}}},
+        std::array{Solid{curve, {{-curve.run(), 0, 0}, {}}}, Solid{curve, {{curve.run(), 0, 0}, about}}}};
+    for (std::size_t pair = 0; pair < pairs.size(); ++pair)
+        for (const bool turned : {false, true})
+            for (const float far : {0.f, 30.f})
+                for (int i = 0; i < 1000; ++i) {
+                    CAPTURE(pair);
+                    CAPTURE(turned);
+                    CAPTURE(far);
+                    CAPTURE(i);
+                    const Quaternion turn = turned ? random_rotation(random) : Quaternion{};
+                    const Pose place{random_direction(random) * far, turn};
+                    std::vector<Solid> solids;
+                    for (const Solid &solid : pairs[pair])
+                        solids.emplace_back(solid.shape(), Pose{to_world(place, solid.pose().position),
+                                                                turn * solid.pose().rotation});
+                    const SolidScene scene = scene_of(solids);
+                    const float y = uniform_between(random, -0.6f, 0.6f);
+                    const float slant = i % 2 ? uniform_between(random, -1, 1) : 0;
+                    const float above = uniform_between(random, 0.5f, 3);
+                    const Vec3 top = to_world(place, {0, y, height});
+                    const Vec3 from = to_world(place, {0, y - slant * above, height + above});
+                    const float whole = length(top - from), rounding = rounding_of(solids, from);
+                    const auto seen = scene.cast({from, top - from});
+                    const auto swept = scene.sweep(from, top + (top - from) * 0.2f, 0);
+                    REQUIRE(seen);
+                    REQUIRE(swept);
+                    CHECK(std::abs(seen->distance - whole) <= 4 * rounding);
+                    CHECK(std::abs(swept->distance - whole) <= 4 * rounding);
+                    CHECK(std::abs(seen->surface.distance) <= 2 * rounding);
+                    CHECK(!scene.cast({from, top - from}, whole - 4 * rounding));
+                    CHECK(!scene.cast({top, from - top}));
+                    CHECK(scene.cast({top, top - from}));
+                }
+}
+
+TEST_CASE("a ray through the line where four blocks meet is stopped") {
+    std::mt19937 random{27};
+    for (int i = 0; i < 1000; ++i) {
+        CAPTURE(i);
+        const Pose place{random_direction(random) * 5, random_rotation(random)};
+        SolidScene scene;
+        for (const float x : {-1.f, 1.f})
+            for (const float y : {-1.f, 1.f})
+                scene.insert(Solid{box_block({1, 1, 0.5f}), {to_world(place, {x, y, 0}), place.rotation}});
+        const Vec3 from = to_world(place, {0, 0, 3}), to = to_world(place, {0, 0, -3});
+        const auto hit = scene.cast({from, to - from});
+        REQUIRE(hit);
+        CHECK(hit->distance == doctest::Approx(2.5f).epsilon(1e-4));
+    }
+}
+
+TEST_CASE("a ray through the line where two blocks touch only with an edge is stopped") {
+    std::mt19937 random{29};
+    for (int i = 0; i < 1000; ++i) {
+        CAPTURE(i);
+        const Pose place{random_direction(random) * 5, random_rotation(random)};
+        SolidScene scene;
+        scene.insert(Solid{box_block({1, 1, 0.5f}), {to_world(place, {-1, -1, 0}), place.rotation}});
+        const Solid behind{box_block({1, 1, 0.5f}), {to_world(place, {1, 1, 0}), place.rotation}};
+        const Vec3 from = to_world(place, {-3, 0, 0}), way = to_world(place, {3, 0, 0}) - from;
+        CHECK(!scene.cast({from, way}));
+        const SolidHandle second = scene.insert(behind);
+        const auto hit = scene.cast({from, way});
+        REQUIRE(hit);
+        CHECK((hit->solid == second));
+        CHECK(std::abs(hit->distance - 3) <= 4 * rounding_of({behind}, from));
+    }
+}
+
+TEST_CASE("a ray that only runs along touching solids goes on") {
+    std::mt19937 random{28};
+    for (int i = 0; i < 1000; ++i) {
+        CAPTURE(i);
+        const Pose place{random_direction(random) * 5, random_rotation(random)};
+        SolidScene scene;
+        for (const float x : {-1.f, 1.f})
+            for (const float y : {-1.f, 1.f})
+                scene.insert(
+                    Solid{box_block({1, 1, 0.5f}), {to_world(place, {x, y, -0.5f}), place.rotation}});
+        const auto passes = [&](Vec3 from, Vec3 to) {
+            return !scene.cast({to_world(place, from), to_world(place, to) - to_world(place, from)});
+        };
+        const float aside = uniform_between(random, -1.9f, 1.9f);
+        CHECK(passes({0, -3, 0}, {0, 3, 0}));
+        CHECK(passes({0, -1, 0}, {0, 3, 0}));
+        CHECK(passes({-3, aside, 0}, {3, aside, 0}));
+        CHECK(passes({aside, -2, 1}, {aside, -2, -3}));
+        CHECK(passes({0, -2, 1}, {0, -2, -3}));
+        scene.insert(Solid{box_block({1, 2, 0.5f}), {to_world(place, {1, 0, 0.5f}), place.rotation}});
+        CHECK(passes({0, -3, 0}, {0, 3, 0}));
+        CHECK(!passes({3, aside, 0}, {-3, aside, 0}));
+    }
+}
+
 TEST_CASE("a ray along a turned floor of blocks passes the seams and meets the wall at its end") {
     std::mt19937 random{25};
     for (int i = 0; i < 1000; ++i) {
@@ -1318,17 +1420,27 @@ struct TwinScenes {
         for (std::size_t i = 0; i < found.size(); ++i)
             check_bits(found[i], expected[i]);
         check_bits(scene.nearest(from, reach), loop.nearest(from, reach));
-        check_bits(scene.sweep(from, to, radius), loop.sweep(from, to, radius));
+        check_hit(loop.sweep(from, to, radius), radius,
+                  [&](const SolidScene &some) { return some.sweep(from, to, radius); });
         if (!(from == to))
-            check_bits(scene.cast({from, to - from}, reach), loop.cast({from, to - from}, reach));
+            check_hit(loop.cast({from, to - from}, reach), 0,
+                      [&](const SolidScene &some) { return some.cast({from, to - from}, reach); });
         answers += found.size();
+    }
+    template <class Ask> void check_hit(std::optional<SceneHit> expected, float radius, Ask ask) {
+        const std::optional<SceneHit> hit = ask(scene);
+        if (radius == 0 && hit && (!expected || hit->distance < expected->distance)) {
+            expected = loop.seam_at(hit->center, 1e-3f, ask);
+            ++seams;
+        }
+        check_bits(hit, expected);
     }
 
     SolidScene scene{};
     kinetra::testing::SceneByLoop loop{};
     std::vector<SolidHandle> handles{};
     std::vector<SceneSurface> found{};
-    std::size_t answers{};
+    std::size_t answers{}, seams{};
 };
 
 void ask_twins(TwinScenes &twins, std::mt19937 &random, float half, int questions) {
@@ -1413,6 +1525,7 @@ TEST_CASE("solids side by side on one line answer in the scene's order at every 
                 twins.check(at + Vec3{0, 0, 3}, at - Vec3{0, 0, 3}, reach, 0.5f);
                 twins.check({at.x - 0.5f, at.y - 0.5f, 0}, at, reach, 0.2f);
             }
+    CHECK(twins.seams > 0);
 }
 
 TEST_CASE("a copied scene answers on its own") {
