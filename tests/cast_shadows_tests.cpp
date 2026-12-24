@@ -1494,7 +1494,7 @@ struct EdgeStage : MapStage {
 }
 
 TEST_CASE("the edges of a shadow stay in place while riders ride together, apart and away") {
-    constexpr float widest_step = 0.004f, widest_step_of_front_among_far = 0.01f, farthest_from_alone = 0.02f;
+    constexpr float widest_step = 0.004f, farthest_from_alone = 0.005f;
     constexpr int frames = 140;
     EdgeStage stage;
     for (const int others : {0, 7}) {
@@ -1523,7 +1523,7 @@ TEST_CASE("the edges of a shadow stay in place while riders ride together, apart
             }
         }
         CHECK(side <= widest_step);
-        CHECK(front <= (others > 0 ? widest_step_of_front_among_far : widest_step));
+        CHECK(front <= widest_step);
         CHECK(side > 0);
     }
 }
@@ -2253,15 +2253,24 @@ TEST_CASE("in random fields of up to 1000 pieces the low board near the eye keep
 }
 
 namespace {
-EdgeStage::Edges largest_steps_at_rest(int count, float wide, const std::vector<unsigned int> &seeds,
-                                       int frames) {
+struct EdgesAtRest {
+    EdgeStage::Edges step, from_alone;
+};
+
+void widen(EdgeStage::Edges &most, const EdgeStage::Edges &a, const EdgeStage::Edges &b) {
+    most.side = std::max(most.side, std::abs(a.side - b.side));
+    most.front = std::max(most.front, std::abs(a.front - b.front));
+}
+
+EdgesAtRest edges_at_rest(int count, float wide, const std::vector<unsigned int> &seeds, int frames) {
     constexpr float per_frame = 0.1f;
     constexpr Vec2 next_to_it{1.2f, 0.7f};
-    EdgeStage::Edges most{};
+    EdgesAtRest most{};
     for (const unsigned int seed : seeds) {
         CAPTURE(seed);
         EdgeStage stage;
         RandomField field(seed, count, wide, EdgeStage::height_of_board);
+        const auto alone = stage.edges(boards_at({field.places.front()}, low_board(), {0, 1, 1}));
         std::vector<Vec3> ways{{}};
         while (ways.size() < field.places.size()) {
             const float way = field.between(-half_turn, half_turn);
@@ -2278,10 +2287,10 @@ EdgeStage::Edges largest_steps_at_rest(int count, float wide, const std::vector<
                 now = stage.edges(scene);
             else
                 stage.picture(scene, stage.close);
-            if (now && before) {
-                most.side = std::max(most.side, std::abs(now->side - before->side));
-                most.front = std::max(most.front, std::abs(now->front - before->front));
-            }
+            if (now)
+                widen(most.from_alone, *now, alone);
+            if (now && before)
+                widen(most.step, *now, *before);
             before = now;
         }
     }
@@ -2290,21 +2299,31 @@ EdgeStage::Edges largest_steps_at_rest(int count, float wide, const std::vector<
 }
 
 TEST_CASE("the edges of a board's shadow stay in place while eight others ride close around it") {
-    constexpr float widest_step = 0.004f, widest_step_of_front = 0.03f;
-    const auto [side, front] = largest_steps_at_rest(9, 20, {1, 15, 32, 35}, 120);
-    CHECK(side <= widest_step);
-    CHECK(front <= widest_step_of_front);
-    CHECK(side > 0);
+    constexpr float widest_step = 0.004f, widest_step_of_front = 0.011f, farthest_from_alone = 0.012f;
+    const auto [step, from_alone] = edges_at_rest(9, 20, {1, 15, 32, 35}, 120);
+    CHECK(step.side <= widest_step);
+    CHECK(step.front <= widest_step_of_front);
+    CHECK(from_alone.side <= widest_step);
+    CHECK(from_alone.front <= farthest_from_alone);
+    CHECK(step.side > 0);
 }
 
-TEST_CASE("the side of a board's shadow stays in place while up to 119 others ride through a wide park") {
+TEST_CASE("the edges of a board's shadow stay in place while up to 119 others ride through a wide park") {
+    struct Park {
+        int count;
+        std::vector<unsigned int> seeds;
+        float widest_step_of_front, farthest_from_alone;
+    };
     constexpr float widest_step = 0.004f;
-    for (const auto &[count, seeds] :
-         {std::pair{64, std::vector<unsigned int>{1, 2, 3}}, {120, {1, 8, 13}}}) {
+    for (const auto &[count, seeds, widest_step_of_front, farthest_from_alone] :
+         {Park{64, {1, 2, 3}, 0.004f, 0.005f}, Park{120, {1, 8, 13}, 0.011f, 0.012f}}) {
         CAPTURE(count);
-        const float side = largest_steps_at_rest(count, 120, seeds, 240).side;
-        CHECK(side <= widest_step);
-        CHECK(side > 0);
+        const auto [step, from_alone] = edges_at_rest(count, 120, seeds, 240);
+        CHECK(step.side <= widest_step);
+        CHECK(step.front <= widest_step_of_front);
+        CHECK(from_alone.side <= widest_step);
+        CHECK(from_alone.front <= farthest_from_alone);
+        CHECK(step.side > 0);
     }
 }
 
@@ -2460,4 +2479,149 @@ TEST_CASE("each piece lies whole in its part, and no part drawn above it cuts th
                 }
             }
     CHECK(fields_in_parts > 1000);
+}
+
+namespace {
+Vec3 sun_at(float degrees) {
+    const float up = degrees * half_turn / 180;
+    return {0, std::cos(up), std::sin(up)};
+}
+
+float light_in_shadow(Stage &stage, const LitScene &scene, float begin, float end) {
+    constexpr int samples = 300;
+    EyeView view = eye_at({0, -1.5f, 1}, {0, (begin + end) / 2, 0});
+    view.field_of_view = 0.2f + (begin - end) / 1.5f;
+    LitScene sunless = scene;
+    sunless.light.sun_strength = 0;
+    const auto line = [&](const LitScene &shown) {
+        stage.picture(shown, view);
+        std::vector<float> light;
+        for (int i = 0; i < samples; ++i) {
+            const float share = (static_cast<float>(i) + 0.5f) / samples;
+            light.push_back(static_cast<float>(stage.at(view, {0, begin + (end - begin) * share, 0})));
+        }
+        return light;
+    };
+    const std::vector<float> open = line(without_shadows(scene)), dark = line(sunless), seen = line(scene);
+    float lit = 0;
+    for (std::size_t i = 0; i < seen.size(); ++i)
+        lit += std::clamp((seen[i] - dark[i]) / (open[i] - dark[i]), 0.f, 1.f);
+    return lit / samples * (begin - end);
+}
+}
+
+TEST_CASE("a wall three pixels of the map thick lets no light under its foot, however low the sun") {
+    constexpr float pixel = 0.01f, no_light = 0.0005f, farthest_through = 2.9f * pixel,
+                    against_the_wall = 0.0005f;
+    Stage stage;
+    for (const bool moves : {false, true}) {
+        const int pixels_of_ten_millimetres = moves ? 206 : 134;
+        for (const float up : {5.f, 10.f, 20.f, 30.f, 45.f, 60.f})
+            for (const float thick : {0.5f, 1.f, 1.5f, 2.f, 2.5f, 3.f, 4.f}) {
+                CAPTURE(moves);
+                CAPTURE(up);
+                CAPTURE(thick);
+                LitScene scene = plain_day(sun_at(up));
+                scene.fixed = {ground()};
+                scene.shadows = {pixels_of_ten_millimetres, pixels_of_ten_millimetres};
+                const auto wall = block({-0.5f, 0, 0}, {0.5f, thick * pixel, 0.8f});
+                (moves ? scene.moving : scene.fixed).push_back({wall, {grey}});
+                const float shadow = 0.8f / std::tan(up * half_turn / 180);
+                const float lit =
+                    light_in_shadow(stage, scene, -against_the_wall, -std::min(0.2f, 0.8f * shadow));
+                CHECK(lit <= (thick >= 3 ? no_light : farthest_through - thick * pixel));
+            }
+    }
+}
+
+TEST_CASE("a low board keeps at least the shadow it had when places were lifted along their normal alone") {
+    constexpr float rounding = 0.001f;
+    constexpr std::array heights{0.f, 0.01f, 0.03f, 0.1f};
+    struct Before {
+        bool moves;
+        float up;
+        std::array<float, heights.size()> light;
+    };
+    Stage stage;
+    for (const auto &[moves, up, light] : {Before{false, 5, {0.2252f, 0.1961f, 0.1980f, 0.2240f}},
+                                           Before{false, 10, {0.1090f, 0.1376f, 0.1430f, 0.0959f}},
+                                           Before{false, 20, {0.0489f, 0.0555f, 0.0542f, 0.0491f}},
+                                           Before{false, 45, {0.0182f, 0.0168f, 0.0100f, 0.0117f}},
+                                           Before{false, 60, {0.0093f, 0.0081f, 0.0086f, 0.0053f}},
+                                           Before{true, 5, {0.2061f, 0.2387f, 0.2377f, 0.2347f}},
+                                           Before{true, 10, {0.0975f, 0.1082f, 0.1051f, 0.0989f}},
+                                           Before{true, 20, {0.0519f, 0.0642f, 0.0619f, 0.0496f}},
+                                           Before{true, 45, {0.0183f, 0.0195f, 0.0116f, 0.0110f}},
+                                           Before{true, 60, {0.0099f, 0.0094f, 0.0098f, 0.0052f}}})
+        for (std::size_t i = 0; i < heights.size(); ++i) {
+            CAPTURE(moves);
+            CAPTURE(up);
+            CAPTURE(heights[i]);
+            const int pixels_of_ten_millimetres = moves ? 106 : 89;
+            LitScene scene = plain_day(sun_at(up));
+            scene.fixed = {ground()};
+            scene.shadows = {pixels_of_ten_millimetres, pixels_of_ten_millimetres};
+            (moves ? scene.moving : scene.fixed).push_back({low_board(), {grey}, {{0, 0, heights[i]}, {}}});
+            const float shift = 1 / std::tan(up * half_turn / 180);
+            const float begin = std::min(-0.1005f, 0.1f - heights[i] * shift),
+                        end = -0.1f - (heights[i] + 0.02f) * shift;
+            CHECK(light_in_shadow(stage, scene, begin, end) <= light[i] + rounding);
+        }
+}
+
+TEST_CASE("a flat surface gets no stripes, however low the sun and however it grazes the surface") {
+    Stage stage;
+    const auto slab = block({-20, -20, -1}, {20, 20, 0});
+    const Vec3 aside{1, 0, 0}, overhead{0, 0, 1};
+    for (const bool moves : {false, true})
+        for (const float up : {3.f, 10.f, 25.f, 45.f, 70.f})
+            for (const float grazing : {1.f, 3.f, 8.f, 20.f, 45.f, 70.f})
+                for (int eighth = 0; eighth < 8; ++eighth) {
+                    CAPTURE(moves);
+                    CAPTURE(up);
+                    CAPTURE(grazing);
+                    CAPTURE(eighth);
+                    const Vec3 toward = sun_at(up), above = cross(toward, aside);
+                    const float around = static_cast<float>(eighth) * half_turn / 4,
+                                lean = grazing * half_turn / 180;
+                    const Vec3 outward =
+                        toward * std::sin(lean) +
+                        (aside * std::cos(around) + above * std::sin(around)) * std::cos(lean);
+                    LitScene scene = plain_day(toward);
+                    const Quaternion turn =
+                        rotation_about(cross(overhead, outward), std::acos(std::clamp(outward.z, -1.f, 1.f)));
+                    (moves ? scene.moving : scene.fixed).push_back({slab, {grey}, {{}, turn}});
+                    const EyeView view = eye_at(outward * 25 + aside * 3, {});
+                    const Picture shadowed = stage.picture(scene, view);
+                    CHECK(most_apart(shadowed, stage.picture(without_shadows(scene), view)) <= 2);
+                }
+}
+
+TEST_CASE("a round shape gets no stripes, and one of few flat sides no darker ones than before") {
+    constexpr std::array heights{3.f, 10.f, 25.f, 45.f, 70.f};
+    constexpr int rounding = 2;
+    struct Before {
+        std::shared_ptr<const LitMesh> mesh;
+        std::array<int, heights.size()> most;
+    };
+    Stage stage;
+    for (const auto &[mesh, most] :
+         {Before{lit(sphere_mesh()), {}}, Before{lit(cylinder_mesh()), {}},
+          Before{lit(sphere_mesh(16)), {9, 4, 6, 10, 18}}, Before{lit(cylinder_mesh(16)), {4, 3, 0, 2, 1}},
+          Before{lit(sphere_mesh(8)), {18, 8, 20, 39, 49}}, Before{lit(cylinder_mesh(8)), {14, 8, 0, 0, 3}}})
+        for (std::size_t i = 0; i < heights.size(); ++i)
+            for (const bool moves : {false, true})
+                for (const Vec3 from : {Vec3{0, 5, 1}, Vec3{4, 0, 3}, Vec3{-3, 3, -2}}) {
+                    CAPTURE(mesh->mesh().vertices.size());
+                    CAPTURE(heights[i]);
+                    CAPTURE(moves);
+                    LitScene scene = plain_day(sun_at(heights[i]));
+                    scene.shadows = {1024, 1024};
+                    const Quaternion turn = rotation_about({0.3f, 1, 0.2f}, 0.7f);
+                    (moves ? scene.moving : scene.fixed).push_back({mesh, {grey}, {{}, turn}});
+                    const EyeView view = eye_at(from, {});
+                    const Picture shadowed = stage.picture(scene, view);
+                    CHECK(most_apart(shadowed, stage.picture(without_shadows(scene), view)) <=
+                          most[i] + rounding);
+                }
 }
