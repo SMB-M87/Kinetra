@@ -779,6 +779,16 @@ class Stepper {
         return least;
     }
 
+    bool board_near(const Place &at, float reach, const Touching &left_out) const {
+        for (std::size_t side = 0; side < bar_count; ++side) {
+            const Bar bar = board_bar(at, side);
+            for (std::size_t near = 0; near < near_.size(); ++near)
+                if (!(near < most_sights && left_out[side][near]) && bar_touch(bar, side, near, reach))
+                    return true;
+        }
+        return false;
+    }
+
     Touching board_touching(const Place &at) const {
         Touching touching{};
         for (std::size_t side = 0; side < bar_count; ++side) {
@@ -800,22 +810,22 @@ class Stepper {
         if (travel <= place_accuracy)
             return 1;
         const Touching touching = board_touching(start);
-        float before = board_gap(start, travel, touching);
-        if (before > travel)
+        if (!board_near(start, travel, touching))
             return 1;
         const float deepest = (1 - swept_part) * set_.wheel_radius;
         const int strides = 1 + static_cast<int>(travel / (bar_stride * set_.wheel_radius));
+        Place before = start;
         for (int i = 1; i <= strides; ++i) {
             const float part = static_cast<float>(i) / static_cast<float>(strides);
             const Place at{lerp(start.position, end.position, part),
                            slerp(start.rotation, end.rotation, part), lerp(start.weight, end.weight, part)};
-            const float after = board_gap(at, travel, touching);
+            const float after = board_gap(at, -deepest, touching);
             if (after < -deepest) {
-                const float free = std::clamp(before, 0.f, travel);
+                const float free = std::clamp(board_gap(before, travel, touching), 0.f, travel);
                 return (static_cast<float>(i - 1) + (free + deepest / 2) / (free - after)) /
                        static_cast<float>(strides);
             }
-            before = after;
+            before = at;
         }
         return 1;
     }
