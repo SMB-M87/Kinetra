@@ -1752,12 +1752,12 @@ TEST_CASE("nine groups keep their shadows in the smallest maps and under a sun s
     CHECK(stage.warnings.records().empty());
 }
 
-TEST_CASE("nine groups cost the draws, the triangles and the questions of one") {
+TEST_CASE("nine and twenty-four groups cost the draws, the triangles and the questions of one") {
     Stage stage;
     stage.runtime.reader().read_back(false);
     const EyeView view = eye_at({0, -9, 9}, {});
-    const auto counts = [&](float apart) {
-        LitScene scene = boards_at(in_rows(9, apart), low_board(), {1, 0, 1});
+    const auto counts = [&](int boards, float apart) {
+        LitScene scene = boards_at(in_rows(boards, apart), low_board(), {1, 0, 1});
         for (const LitPiece &board : std::vector(scene.moving))
             scene.moving.push_back({scene.fixed.front().mesh, {{0.5f, 0.5f, 0.5f, 0.5f}}, board.pose});
         const auto frame = [&] {
@@ -1770,10 +1770,13 @@ TEST_CASE("nine groups cost the draws, the triangles and the questions of one") 
         frame();
         return std::array{fixed_draws, moving_draws, triangles, questions, maps_made};
     };
-    const auto one = counts(0.5f);
-    CHECK(counts(15) == one);
-    CHECK(one[3] == 0);
-    CHECK(one[4] == 0);
+    for (const int boards : {9, 24}) {
+        CAPTURE(boards);
+        const auto one = counts(boards, 0.5f);
+        CHECK(counts(boards, 15) == one);
+        CHECK(one[3] == 0);
+        CHECK(one[4] == 0);
+    }
 }
 
 TEST_CASE("a moving piece far away or wider than the haze smears no shadow over the parts") {
@@ -1788,6 +1791,59 @@ TEST_CASE("a moving piece far away or wider than the haze smears no shadow over 
     scene.moving.back() = scene.fixed.front();
     scene.fixed.clear();
     CHECK(most_apart(stage.picture(scene, view), alone) <= 2);
+}
+
+TEST_CASE("a piece beyond the haze that sticks out of a group is not drawn past the end of its part") {
+    constexpr float sight = 20, small = 0.1f;
+    const auto plate = [](float half) { return block({-half, -half, 0}, {half, half, 0.01f}); };
+    MapStage stage;
+    const auto patches = [&](float half, std::optional<float> sticks_out) {
+        const float reach = std::sqrt(2.f) * half;
+        LitScene scene =
+            boards_at({{}, {18, 0, 0}, {0, 18, 0}, {-18, 0, 0}, {0, -18, 0}}, plate(half), {0, 0, 1});
+        scene.light.haze = {sight / 2, sight};
+        if (sticks_out)
+            scene.moving.push_back(
+                {plate(small), {grey}, {{reach + *sticks_out - std::sqrt(2.f) * small, 0, 40}, {}}});
+        stage.picture(scene, eye_at({0, -1, 3}, {}));
+        return casters_in_the_map(scene.shadows.moving_pixels);
+    };
+    for (float half = 0.5f; half < 2; half *= 1.03f) {
+        CAPTURE(half);
+        const std::vector<Patch> alone = patches(half, {});
+        CHECK(alone.size() == 5);
+        for (const float sticks_out : {0.01f, 0.02f, 0.04f}) {
+            CAPTURE(sticks_out);
+            CHECK(patches(half, sticks_out) == alone);
+        }
+    }
+}
+
+TEST_CASE("a scene keeps its groups when the scene before it in the frame gains or loses its casters") {
+    constexpr float in_between = 1.5f, close = 1.1f, far_apart = 9;
+    MapStage stage;
+    const LitScene riders = boards_at(in_rows(9, 20), low_board(), {-1, 0.5f, 1});
+    LitScene nobody = riders, night = riders, no_map = riders;
+    nobody.moving.clear();
+    night.light.toward_sun.z = -1;
+    no_map.shadows.moving_pixels = 0;
+    const auto map_after = [&](const LitScene &first, float distance) {
+        const LitScene scene = EdgeStage::ride(distance, 7);
+        stage.frame([&] {
+            stage.runtime.draw(first, stage.eye(stage.view));
+            stage.runtime.draw(scene, stage.eye(stage.view));
+        });
+        return casters_in_the_map(scene.shadows.moving_pixels);
+    };
+    map_after(riders, far_apart);
+    const std::vector<Patch> parted = map_after(riders, in_between);
+    map_after(riders, close);
+    const std::vector<Patch> joined = map_after(riders, in_between);
+    REQUIRE(joined != parted);
+    for (const LitScene *without : {&nobody, &night, &no_map}) {
+        CHECK(map_after(*without, in_between) == joined);
+        CHECK(map_after(riders, in_between) == joined);
+    }
 }
 
 TEST_CASE("two scenes in one frame each group their own riders, frame after frame") {
@@ -1841,19 +1897,21 @@ TEST_CASE("of two pairs that look alike from the eye the same one stays joined")
     LitScene scene = boards_at({{-20, 11, 1}, {-26, 11, 1}}, board, {0, 0, 1});
     for (const float x : {20.f, 26.f})
         scene.moving.push_back({shorter, {grey}, {{x, 11, 1}, {}}});
-    for (const Vec3 place :
-         {Vec3{0, -5, 1}, {0, 30, 1}, {-30, -20, 1}, {30, -20, 1}, {0, -45, 1}, {-35, 40, 1}})
-        scene.moving.push_back({board, {grey}, {place, {}}});
+    for (int i = 0; i < 21; ++i)
+        scene.moving.push_back(
+            {board,
+             {grey},
+             {{6.5f * static_cast<float>(i % 3 - 1), 6 * static_cast<float>(i / 3) - 27, 1}, {}}});
     const auto sharp_and_shorter = [&](float wobble) {
         scene.moving[1].pose.position.x = -26 + wobble;
         return std::ranges::count_if(stage.map_of(scene), [](const Patch &patch) {
             const int across = patch.right - patch.left;
-            return across > 150 && across < 190;
+            return across > 80 && across < 95;
         });
     };
     for (const float first : {-0.2f, 0.2f}) {
         CAPTURE(first);
-        const auto before = sharp_and_shorter(first * 8);
+        const auto before = sharp_and_shorter(first * 20);
         CHECK(before == (first > 0 ? 2 : 0));
         for (int step = 7; step > 0; --step)
             sharp_and_shorter(first * static_cast<float>(step));
@@ -2354,7 +2412,7 @@ TEST_CASE("the part of a piece near the eye never leaps in size while others rid
     constexpr int pixels = 1024, frames = 240;
     constexpr float per_frame = 0.1f, radius = 0.415f, one_step = 2.1f;
     constexpr Vec2 meets{2 * radius + 0.75f, (2 * radius + 0.75f) * 1.5f};
-    int steps = 0;
+    int steps = 0, measured = 0;
     for (const auto &[count, seeds] : {std::pair{9, 10u}, {20, 10u}, {64, 20u}, {120, 100u}})
         for (const Vec3 eye : {Vec3{0, -0.32f, 2}, {0, -3, 3}, {0, -0.32f, 8}})
             for (unsigned int seed = 1; seed <= seeds; ++seed) {
@@ -2385,6 +2443,7 @@ TEST_CASE("the part of a piece near the eye never leaps in size while others rid
                             x >= square.x && y >= square.y && x <= square.z && y <= square.w)
                             texel = parts.part[i].view.texel;
                     if (last > 0 && field.clear_around_first(meets)) {
+                        ++measured;
                         steps += texel != last;
                         leaps += std::max(texel, last) > one_step * std::min(texel, last);
                     }
@@ -2392,7 +2451,8 @@ TEST_CASE("the part of a piece near the eye never leaps in size while others rid
                 }
                 CHECK(leaps == 0);
             }
-    CHECK(steps > 0);
+    CHECK(measured > 40000);
+    CHECK(1000 * steps <= measured);
 }
 
 TEST_CASE("each piece lies whole in its part, and no part drawn above it cuts the soft rim of its shadow") {
@@ -2433,6 +2493,17 @@ TEST_CASE("each piece lies whole in its part, and no part drawn above it cuts th
                     if (parts.count == 1)
                         continue;
                     ++fields_in_parts;
+                    for (std::size_t i = 0; i < parts.count; ++i) {
+                        const detail::ShadowPart &one = parts.part[i];
+                        CHECK(std::abs(one.middle.x) + one.share <= 1.0001f);
+                        CHECK(std::abs(one.middle.y) + one.share <= 1.0001f);
+                        for (std::size_t j = 0; j < i; ++j) {
+                            const detail::ShadowPart &other = parts.part[j];
+                            CHECK(std::max(std::abs(one.middle.x - other.middle.x),
+                                           std::abs(one.middle.y - other.middle.y)) >=
+                                  one.share + other.share - 0.0001f);
+                        }
+                    }
                     int outside = 0, cut = 0;
                     for (std::size_t i = 0; i < radii.size(); ++i) {
                         const Vec2 seen{dot(field.places[i], parts.across),
@@ -2460,4 +2531,91 @@ TEST_CASE("each piece lies whole in its part, and no part drawn above it cuts th
                 }
             }
     CHECK(fields_in_parts > 1000);
+}
+
+namespace {
+struct FarShadow {
+    int frames{}, full{}, jumps{};
+};
+
+class FarShadowStage : public Stage {
+  public:
+    FarShadowStage(Vec3 far, float up) : far_(far + Vec3{0, 0, up}), under_(far + Vec3{0, -up - 0.01f, 0}) {
+        view_.field_of_view = 0.1f;
+        const LitScene alone = boards_at({far_}, low_board(), {0, 1, 1});
+        LitScene sunless = alone;
+        sunless.light.sun_strength = 0;
+        picture(sunless, view_);
+        dark_ = at(view_, under_);
+        picture(without_shadows(alone), view_);
+        sunny_ = at(view_, under_);
+        REQUIRE(sunny_ - dark_ > shaded);
+    }
+
+    void ride(unsigned int seed, int count, FarShadow &seen) {
+        constexpr int frames = 200, all_of_it = 90, half_of_it = 50;
+        constexpr float wide = 40, per_frame = 0.1f;
+        RandomField field(seed, count, wide, far_.z);
+        field.places[1] = far_;
+        std::vector<Vec3> ways{{}, {}};
+        while (ways.size() < field.places.size()) {
+            const float way = field.between(-half_turn, half_turn);
+            ways.push_back({per_frame * std::cos(way), per_frame * std::sin(way), 0});
+        }
+        std::optional<int> before;
+        for (int frame = 0; frame < frames; ++frame) {
+            for (std::size_t i = 0; i < ways.size(); ++i)
+                field.places[i] = field.places[i] + ways[i];
+            picture(boards_at(field.places, low_board(), {0, 1, 1}), view_);
+            std::optional<int> now;
+            if (std::ranges::none_of(field.places, [&](Vec3 other) { return beside_or_before_it(other); })) {
+                now = 100 * (sunny_ - at(view_, under_)) / (sunny_ - dark_);
+                ++seen.frames;
+                seen.full += *now >= all_of_it;
+            }
+            seen.jumps += now && before && std::abs(*now - *before) >= half_of_it;
+            before = now;
+        }
+    }
+
+  private:
+    bool beside_or_before_it(Vec3 other) const {
+        constexpr float room = 1.4f, seen_over = 3;
+        const Vec3 from_it{other.x - far_.x, other.y - far_.y, 0},
+            to_eye = normalized({view_.place.x - far_.x, view_.place.y - far_.y, 0});
+        const float along = std::clamp(dot(from_it, to_eye), 0.f, seen_over);
+        return length(from_it) > 0 && length(from_it - to_eye * along) < room;
+    }
+
+    Vec3 far_, under_;
+    EyeView view_ = eye_at({0, -2, 2}, under_);
+    int dark_{}, sunny_{};
+};
+}
+
+namespace {
+void check_far_shadow_stays(float up) {
+    for (const Vec3 far : {Vec3{11.3f, 9.3f, 0}, {16, -2, 0}}) {
+        FarShadowStage stage(far, up);
+        for (const int count : {12, 16, 24}) {
+            CAPTURE(far.x);
+            CAPTURE(count);
+            FarShadow seen;
+            for (const unsigned int seed : {1u, 2u})
+                stage.ride(seed, count, seen);
+            CHECK(seen.frames > 250);
+            CHECK(seen.full == seen.frames);
+            CHECK(seen.jumps == 0);
+        }
+    }
+}
+}
+
+TEST_CASE("the shadow of a low board far from the eye stays there while up to twenty-three others ride") {
+    check_far_shadow_stays(0.15f);
+}
+
+TEST_CASE(
+    "the shadow of a board in the air far from the eye stays there while up to twenty-three others ride") {
+    check_far_shadow_stays(0.3f);
 }
