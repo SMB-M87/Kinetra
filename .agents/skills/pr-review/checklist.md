@@ -1,6 +1,6 @@
 # Review checklist
 
-Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happen again, as checks. The author runs through them before pushing (`feature` skill) and the reviewer before concluding (`pr-review`, step 5). One line per check: what to do, then the mistake it prevents. The history of each check, with dates and pull requests, is on the *Review lessons* page of each repository's wiki ([Kinetra](https://github.com/SMB-M87/Kinetra/wiki/Review-lessons), [Lab](https://github.com/SMB-M87/Kinetra-Lab/wiki/Review-lessons)).
+Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happen again, as checks. The author runs through them before pushing (`feature` skill) and the reviewer before concluding (`pr-review`, step 5). One line per check: what to do, then the mistake it prevents. The history of a check is the commit that added it (`git log -S'<words of the check>' -- .agents/skills/pr-review/checklist.md`) and its pull request; for checks up to 2026-12-01 it is also on the *Review lessons* page of each repository's wiki, which gets no new lessons ([Kinetra](https://github.com/SMB-M87/Kinetra/wiki/Review-lessons), [Lab](https://github.com/SMB-M87/Kinetra-Lab/wiki/Review-lessons)).
 
 ## Table of contents
 
