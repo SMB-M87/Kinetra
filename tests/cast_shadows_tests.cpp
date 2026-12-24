@@ -18,6 +18,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -2840,4 +2841,52 @@ TEST_CASE("a piece beyond the haze that sticks out of a group with a small part 
             CHECK(patches(half, sticks_out) == alone);
         }
     }
+}
+
+TEST_CASE("no part leaps in size while the eye sways where a group may just have a small part") {
+    constexpr int pixels = 1024, frames = 60;
+    constexpr float one_step = 2.1f;
+    for (const int count : {20, 22, 24})
+        for (const float sway : {0.005f, 0.02f, 0.1f}) {
+            CAPTURE(count);
+            CAPTURE(sway);
+            std::vector<Ball> balls{
+                {{}, 0.4f}, {{0, 20, 0}, 4.5f}, {{0, -20, 0}, 4.5f}, {{20, 0, 0}, 4.5f}, {{-40, 0, 0}, 8}};
+            for (int i = 0; static_cast<int>(balls.size()) < count; ++i)
+                balls.push_back(
+                    {{40 + 12 * static_cast<float>(i % 5), 12 * static_cast<float>(i / 5) - 24, 0}, 0.4f});
+            detail::CasterGroups before;
+            std::vector<float> last;
+            int leaps = 0;
+            for (int frame = 0; frame < frames; ++frame) {
+                const GroupedBalls seen(balls, {frame % 2 ? sway : -sway, 0, 0}, pixels, before);
+                before = seen.groups;
+                std::vector<float> now;
+                for (const Ball &ball : balls)
+                    now.push_back(seen.part_of(ball).view.texel);
+                for (std::size_t i = 0; frame > 1 && i < now.size(); ++i)
+                    leaps += std::max(now[i], last[i]) > one_step * std::min(now[i], last[i]);
+                last = now;
+            }
+            CHECK(leaps == 0);
+        }
+}
+
+TEST_CASE("a tenth board in a close row makes the shadow of the first at most one step coarser") {
+    constexpr float radius = 0.5f, one_step = 2.04f;
+    for (const auto &[pixels, least, most] :
+         {std::tuple{256, 0.3f, 0.4f}, {512, 0.2f, 0.3f}, {1024, 0.15f, 0.25f}})
+        for (float gap = least; gap < most; gap += 0.01f) {
+            CAPTURE(pixels);
+            CAPTURE(gap);
+            std::vector<Ball> row;
+            for (int i = 0; i < 10; ++i)
+                row.push_back({{static_cast<float>(i) * (2 * radius + gap), 0, 0}, radius});
+            const Vec3 eye{0, -6, 0};
+            const float nine = GroupedBalls({row.begin(), row.end() - 1}, eye, pixels)
+                                   .part_of(row.front())
+                                   .view.texel,
+                        ten = GroupedBalls(row, eye, pixels).part_of(row.front()).view.texel;
+            CHECK(ten <= one_step * nine);
+        }
 }
