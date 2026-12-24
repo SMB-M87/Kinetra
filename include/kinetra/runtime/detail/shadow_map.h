@@ -15,19 +15,21 @@ struct ShadowView {
 };
 
 struct ShadowPart {
+    static constexpr float room_for_filter = 5, room_for_rounding = 1.f / 4;
+
     ShadowView view;
     Vec4 around;
     Vec2 middle;
+    float share{1};
 };
 
 struct ShadowParts {
-    static constexpr std::size_t most = 9;
+    static constexpr std::size_t most = 24, most_large = 9;
 
     static ShadowParts whole(const ShadowView &view);
 
     std::array<ShadowPart, most> part{};
     std::size_t count{};
-    float share{1};
     Vec3 across, above;
 };
 
@@ -63,6 +65,7 @@ class CastersFromSun {
 
 struct CasterGroups {
     std::vector<CastersFromSun::Square> squares;
+    unsigned int small{};
     bool divided{};
 };
 
@@ -83,7 +86,7 @@ class MovingCasters {
         unsigned int before{};
         float room{};
         std::vector<CastersFromSun::Square> pieces{};
-        bool last{}, joined{};
+        bool last{}, joined{}, small{};
     };
     struct Joint {
         Group group;
@@ -98,8 +101,12 @@ class MovingCasters {
     static float favor(const Group &a, const Group &b);
     static bool hides(const Joint &above, const Group &below);
     bool hides(const Group &above, const Joint &below) const;
+    static bool may_be_small(const Group &group);
     void make_room(Group &group) const;
     void make_room(int pixels, int across);
+    void choose_small();
+    std::size_t most_groups() const;
+    int across(const Group &group) const;
     void join(Group &group, const Group &other) const;
     void absorb(Joint &joint, float favor, float most) const;
     Joint joint(std::size_t a, std::size_t b, float most) const;
