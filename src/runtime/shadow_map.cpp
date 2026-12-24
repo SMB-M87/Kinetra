@@ -177,9 +177,14 @@ void MovingCasters::add(Vec3 center, float radius, float from_eye) {
     }
 }
 
-bool MovingCasters::may_be_small(const Group &group) {
-    constexpr float widest_from_eye = 1.f / 2;
-    return !group.last && group.casters.side() <= widest_from_eye * group.nearest;
+bool MovingCasters::was_large(const Group &group) const {
+    return (group.before & ~before_.small) != 0;
+}
+
+bool MovingCasters::may_be_small(const Group &group) const {
+    constexpr float widest_from_eye = 1.f / 2, to_become_small = 4.f / 5;
+    const float widest = widest_from_eye * (was_large(group) ? to_become_small : 1.f);
+    return !group.last && group.casters.side() <= widest * group.nearest;
 }
 
 void MovingCasters::make_room(Group &group) const {
@@ -353,14 +358,23 @@ void MovingCasters::join_finest_pair() {
     replace(finest);
 }
 
+void MovingCasters::join_for_room(int pixels, bool small_parts) {
+    for (std::size_t before = 0; before != groups_.size();) {
+        before = groups_.size();
+        make_room(pixels, before > ShadowParts::most_large && small_parts ? small_across : divisions(before));
+        join_neighbours();
+    }
+}
+
 void MovingCasters::make_groups(int pixels) {
     constexpr std::size_t most_compared = 32;
     join_neighbours();
-    for (std::size_t before = 0; before != groups_.size();) {
-        before = groups_.size();
-        make_room(pixels, before > ShadowParts::most_large && has_small_parts(pixels) ? small_across
-                                                                                      : divisions(before));
-        join_neighbours();
+    const bool small_parts = groups_.size() > ShadowParts::most_large && has_small_parts(pixels);
+    const std::vector<Group> neighbours = small_parts ? groups_ : std::vector<Group>{};
+    join_for_room(pixels, small_parts);
+    if (small_parts && groups_.size() <= ShadowParts::most_large) {
+        groups_ = neighbours;
+        join_for_room(pixels, false);
     }
     too_many_ = groups_.size() > ShadowParts::most_large;
     if (!too_many_)
@@ -382,7 +396,7 @@ std::size_t MovingCasters::most_groups() const {
         return ShadowParts::most_large;
     std::size_t groups = ShadowParts::most;
     const auto large = static_cast<std::size_t>(
-        std::ranges::count_if(groups_, [](const Group &group) { return !may_be_small(group); }));
+        std::ranges::count_if(groups_, [&](const Group &group) { return !may_be_small(group); }));
     while (groups > ShadowParts::most_large && large_parts(groups) < large)
         --groups;
     return groups;
@@ -391,9 +405,8 @@ std::size_t MovingCasters::most_groups() const {
 void MovingCasters::choose_small() {
     constexpr float to_stay_large = 5.f / 4;
     const auto wants_large = [&](const Group &group) {
-        const bool was_large = (group.before & ~before_.small) != 0;
         return std::pair{!may_be_small(group), reluctance(group.casters, group.nearest, group.last) *
-                                                   (was_large ? to_stay_large : 1.f)};
+                                                   (was_large(group) ? to_stay_large : 1.f)};
     };
     std::ranges::sort(groups_, std::ranges::greater{}, wants_large);
     for (std::size_t i = large_parts(groups_.size()); i < groups_.size(); ++i)

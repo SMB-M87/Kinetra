@@ -101,7 +101,8 @@ class MovingCasters {
     static float favor(const Group &a, const Group &b);
     static bool hides(const Joint &above, const Group &below);
     bool hides(const Group &above, const Joint &below) const;
-    static bool may_be_small(const Group &group);
+    bool was_large(const Group &group) const;
+    bool may_be_small(const Group &group) const;
     void make_room(Group &group) const;
     void make_room(int pixels, int across);
     void choose_small();
@@ -113,6 +114,7 @@ class MovingCasters {
     void replace(const Joint &joint);
     void make_groups(int pixels);
     void join_neighbours();
+    void join_for_room(int pixels, bool small_parts);
     void keep_near_eye_apart();
     void join_farthest(std::size_t most);
     void join_finest_pair();
