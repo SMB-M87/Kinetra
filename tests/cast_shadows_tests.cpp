@@ -2619,3 +2619,225 @@ TEST_CASE(
     "the shadow of a board in the air far from the eye stays there while up to twenty-three others ride") {
     check_far_shadow_stays(0.3f);
 }
+
+namespace {
+struct Ball {
+    Vec3 place;
+    float radius;
+};
+
+struct GroupedBalls {
+    detail::ShadowParts parts;
+    detail::CasterGroups groups;
+
+    GroupedBalls(const std::vector<Ball> &balls, Vec3 eye, int pixels,
+                 const detail::CasterGroups &before = {}) {
+        detail::MovingCasters moving({0, 0, 1}, before);
+        for (const auto &[place, radius] : balls)
+            moving.add(place, radius, length(place - eye));
+        parts = moving.parts(pixels);
+        groups = moving.groups();
+    }
+
+    const detail::ShadowPart &part_of(const Ball &ball) const {
+        const Vec2 seen{dot(ball.place, parts.across), dot(ball.place, parts.above)};
+        for (std::size_t i = parts.count; i > 0; --i)
+            if (const Vec4 square = parts.part[i - 1].around;
+                seen.x - ball.radius >= square.x && seen.y - ball.radius >= square.y &&
+                seen.x + ball.radius <= square.z && seen.y + ball.radius <= square.w)
+                return parts.part[i - 1];
+        FAIL("no part holds the ball");
+        return parts.part[0];
+    }
+};
+
+std::vector<Ball> balls_in_rows(int count, float apart, float radius) {
+    std::vector<Ball> balls;
+    for (int i = 0; i < count; ++i)
+        balls.push_back({{apart * static_cast<float>(i % 5), apart * static_cast<float>(i / 5), 0}, radius});
+    return balls;
+}
+}
+
+TEST_CASE("a tenth group makes no shadow of the nine more than one step coarser") {
+    constexpr float one_step = 2.01f, finer = 1.004f;
+    const Vec3 eye{0, -2, 2};
+    for (const int pixels : {512, 1024, 2048}) {
+        CAPTURE(pixels);
+        float widest_step = 0, at_radius = 0;
+        for (float radius = 0.3f; radius < 0.6f; radius *= finer) {
+            const std::vector<Ball> ten = balls_in_rows(10, 30, radius);
+            const GroupedBalls of_nine({ten.begin(), ten.end() - 1}, eye, pixels), of_ten(ten, eye, pixels);
+            REQUIRE(of_nine.parts.count == 9);
+            REQUIRE(of_ten.parts.count == 10);
+            for (std::size_t i = 0; i < 9; ++i)
+                if (const float step = of_ten.part_of(ten[i]).view.texel / of_nine.part_of(ten[i]).view.texel;
+                    step > widest_step) {
+                    widest_step = step;
+                    at_radius = radius;
+                }
+        }
+        CAPTURE(at_radius);
+        CHECK(widest_step <= one_step);
+    }
+}
+
+TEST_CASE("in a map too small for small parts a tenth group joins one other, and the rest stay apart") {
+    for (const int pixels : {36, 38, 40, 47}) {
+        CAPTURE(pixels);
+        const std::vector<Ball> ten = balls_in_rows(10, 8, 0.5f);
+        REQUIRE(GroupedBalls({ten.begin(), ten.end() - 1}, {0, -2, 2}, pixels).parts.count == 9);
+        CHECK(GroupedBalls(ten, {0, -2, 2}, pixels).parts.count == 9);
+    }
+}
+
+TEST_CASE("up to twenty-four groups each get a part, fewer when more than four need a large one") {
+    constexpr int pixels = 1024;
+    constexpr float large = 341.f / 1024, small = 170.f / 1024;
+    constexpr std::array<std::size_t, 9> fit{24, 24, 24, 24, 21, 18, 15, 12, 9};
+    const Vec3 eye{0, 0, 2};
+    for (std::size_t need_large = 1; need_large <= fit.size(); ++need_large) {
+        CAPTURE(need_large);
+        std::vector<Ball> balls{{{}, 0.4f}};
+        for (std::size_t i = 1; i < need_large; ++i) {
+            const float way = static_cast<float>(i) * half_turn / 4;
+            balls.push_back({{20 * std::cos(way), 20 * std::sin(way), 0}, 4.5f});
+        }
+        for (std::size_t i = 0; balls.size() < fit[need_large - 1]; ++i)
+            balls.push_back(
+                {{40 + 12 * static_cast<float>(i % 5), 12 * static_cast<float>(i / 5) - 24, 0}, 0.4f});
+        const GroupedBalls full(balls, eye, pixels);
+        CHECK(full.parts.count == fit[need_large - 1]);
+        std::size_t with_large = 0;
+        for (std::size_t i = 0; i < balls.size(); ++i) {
+            const float share = full.part_of(balls[i]).share;
+            CHECK((share == doctest::Approx(large) || share == doctest::Approx(small)));
+            with_large += share == doctest::Approx(large);
+            if (i < need_large)
+                CHECK(share == doctest::Approx(large));
+        }
+        CHECK(4 * (9 - with_large) >= balls.size() - with_large);
+        balls.push_back({{40, 60, 0}, 0.4f});
+        const GroupedBalls crowded(balls, eye, pixels);
+        CHECK(crowded.parts.count <= fit[need_large - 1]);
+        CHECK(crowded.part_of(balls.front()).share == doctest::Approx(large));
+    }
+}
+
+TEST_CASE("the parts of a map of any size lie on whole pixels and never on each other") {
+    constexpr float nearly = 0.01f;
+    int wrong = 0, divided = 0;
+    for (int pixels = 48; pixels <= 2048; pixels += pixels < 200 ? 1 : 37)
+        for (const int count : {10, 12, 13, 18, 19, 24}) {
+            const detail::ShadowParts parts =
+                GroupedBalls(balls_in_rows(count, 60, 0.5f), {0, -2, 2}, pixels).parts;
+            divided += parts.count == static_cast<std::size_t>(count);
+            std::vector<Vec4> squares;
+            for (std::size_t i = 0; i < parts.count; ++i) {
+                const auto &[view, around, middle, share] = parts.part[i];
+                const float half = static_cast<float>(pixels) / 2;
+                const Vec4 square{(middle.x - share + 1) * half, (middle.y - share + 1) * half,
+                                  (middle.x + share + 1) * half, (middle.y + share + 1) * half};
+                for (const float edge : {square.x, square.y, square.z, square.w})
+                    wrong += std::abs(edge - std::round(edge)) > nearly || edge < -nearly ||
+                             edge > static_cast<float>(pixels) + nearly;
+                for (const Vec4 &other : squares)
+                    wrong += square.x < other.z - nearly && other.x < square.z - nearly &&
+                             square.y < other.w - nearly && other.y < square.w - nearly;
+                squares.push_back(square);
+            }
+        }
+    CHECK(wrong == 0);
+    CHECK(divided > 1000);
+}
+
+TEST_CASE("two groups that look alike do not swap their parts while the eye sways, but follow it when it "
+          "goes to one") {
+    constexpr int pixels = 1024;
+    std::vector<Ball> balls{{{}, 0.4f}, {{30, 0, 0}, 0.4f}, {{-30, 0, 0}, 0.4f}, {{0, 60, 0}, 0.4f}};
+    for (int i = 0; i < 6; ++i) {
+        const float way = (static_cast<float>(i) + 0.5f) * half_turn / 3;
+        balls.push_back({{15 * std::cos(way), 15 * std::sin(way), 0}, 0.4f});
+    }
+    detail::CasterGroups before;
+    const auto shares = [&](float eye) {
+        const GroupedBalls seen(balls, {eye, 0, 2}, pixels, before);
+        REQUIRE(seen.parts.count == balls.size());
+        before = seen.groups;
+        return std::pair{seen.part_of(balls[1]).share, seen.part_of(balls[2]).share};
+    };
+    for (const float side : {1.f, -1.f}) {
+        const auto there = shares(5 * side);
+        CHECK((side > 0 ? there.first > there.second : there.first < there.second));
+        for (int frame = 0; frame < 20; ++frame)
+            CHECK(shares(frame % 2 ? 0.5f : -0.5f) == there);
+    }
+}
+
+TEST_CASE("no shadow is lost, doubled or cut with parts of two sizes in a map of any size") {
+    Stage stage;
+    const std::array boards{block({-0.5f, -0.4f, 1}, {0.5f, 0.4f, 1.9f}),
+                            block({-0.7f, -0.2f, 1.2f}, {0.7f, 0.2f, 1.4f}),
+                            block({-0.2f, -0.6f, 0.8f}, {0.3f, 0.6f, 1.2f})};
+    for (const Vec3 toward_sun : {Vec3{1, 0, 1}, Vec3{-0.4f, 0.9f, 0.8f}})
+        for (const int pixels : {500, 1000, 1024})
+            for (const int count : {10, 18, 19, 24}) {
+                CAPTURE(toward_sun.x);
+                CAPTURE(pixels);
+                CAPTURE(count);
+                LitScene scene = boards_at(in_rows(count, 6), boards[0], toward_sun);
+                for (std::size_t i = 0; i < scene.moving.size(); ++i)
+                    scene.moving[i].mesh = boards[i % boards.size()];
+                scene.shadows.moving_pixels = pixels;
+                check_shadows_as_of_still_pieces(stage, scene, eye_at({12, -6, 28}, {12, 11, 0}));
+            }
+}
+
+TEST_CASE("twenty-four boards far from the middle of the world each keep their shadow") {
+    constexpr float up = 0.15f;
+    Stage stage;
+    for (const Vec3 far : {Vec3{800, -600, 0}, Vec3{-900, 850, 0}}) {
+        std::vector<Vec3> places = in_rows(24, 6);
+        for (Vec3 &place : places)
+            place = place + far + Vec3{0, 0, up};
+        const LitScene scene = boards_at(places, low_board(), {0, 1, 1});
+        for (const Vec3 place : places) {
+            CAPTURE(place.x);
+            CAPTURE(place.y);
+            const Vec3 under = place - Vec3{0, up + 0.01f, up};
+            CHECK(percent_of_full_shadow(stage, scene, eye_at(under + Vec3{0, -2, 1}, under), under) >= 90);
+        }
+    }
+}
+
+TEST_CASE("a piece beyond the haze that sticks out of a group with a small part is not drawn past its end") {
+    constexpr float sight = 20, small = 0.1f;
+    const auto plate = [](float half) { return block({-half, -half, 0}, {half, half, 0.01f}); };
+    MapStage stage;
+    const auto patches = [&](float half, std::optional<float> sticks_out) {
+        std::vector<Vec3> places{{}};
+        for (int i = 0; i < 11; ++i) {
+            const float way = static_cast<float>(i) * half_turn * 2 / 11;
+            places.push_back({18 * std::cos(way), 18 * std::sin(way), 0});
+        }
+        LitScene scene = boards_at(places, plate(half), {0, 0, 1});
+        scene.light.haze = {sight / 2, sight};
+        const float reach = std::sqrt(2.f) * half;
+        if (sticks_out)
+            scene.moving.push_back(
+                {plate(small),
+                 {grey},
+                 {places[1] + Vec3{reach + *sticks_out - std::sqrt(2.f) * small, 0, 40}, {}}});
+        stage.picture(scene, eye_at({0, -1, 3}, {}));
+        return casters_in_the_map(scene.shadows.moving_pixels);
+    };
+    for (float half = 0.5f; half < 1.5f; half *= 1.05f) {
+        CAPTURE(half);
+        const std::vector<Patch> alone = patches(half, {});
+        CHECK(alone.size() == 12);
+        for (const float sticks_out : {0.02f, 0.04f, 0.08f}) {
+            CAPTURE(sticks_out);
+            CHECK(patches(half, sticks_out) == alone);
+        }
+    }
+}
