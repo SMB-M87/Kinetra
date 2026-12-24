@@ -84,6 +84,7 @@ struct Place {
     Quaternion rotation;
     Vec3 weight;
 
+    bool operator==(const Place &) const = default;
     Vec3 arm(Vec3 local) const { return rotated(local - weight, rotation); }
     Vec3 at(Vec3 local) const { return position + arm(local); }
     Vec3 forward() const { return rotated({1, 0, 0}, rotation); }
@@ -275,6 +276,7 @@ class Stepper {
         searched_ = from;
         planes_ = {};
         sights_ = {};
+        shared_.reset();
         for (auto &asked : asked_)
             std::fill_n(asked.begin(), std::min(near_.size(), most_sights), std::nullopt);
         rounding_ =
@@ -768,6 +770,11 @@ class Stepper {
 
     using Touching = std::array<std::array<bool, most_sights>, bar_count>;
 
+    struct Shared {
+        Place start, end;
+        float share;
+    };
+
     float board_gap(const Place &at, float reach, const Touching &left_out = {}) const {
         float least = unbounded;
         for (std::size_t side = 0; side < bar_count; ++side) {
@@ -802,9 +809,15 @@ class Stepper {
         return touching;
     }
 
-    float board_share(const Place &start, const Place &end) const {
+    float board_share(const Place &start, const Place &end) {
         if (state_.sliding())
             return 1;
+        if (!shared_ || shared_->start != start || shared_->end != end)
+            shared_ = Shared{start, end, share_of_board(start, end)};
+        return shared_->share;
+    }
+
+    float share_of_board(const Place &start, const Place &end) const {
         float travel = 0;
         for (std::size_t side = 0; side < bar_count; ++side) {
             const Bar from = board_bar(start, side), to = board_bar(end, side);
@@ -1689,6 +1702,7 @@ class Stepper {
     mutable std::array<std::array<std::optional<Asked>, most_sights>, wheel_count + 1> asked_{};
     mutable std::array<std::optional<Plane>, most_sights> planes_{};
     mutable std::array<std::array<std::optional<Sight>, most_sights>, bar_count> sights_{};
+    std::optional<Shared> shared_;
     Contacts last_;
 };
 
