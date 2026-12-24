@@ -81,7 +81,7 @@ A *preset* is a named combination of options, in [CMakePresets.json](https://git
 | `dev-fast` | the build of `dev` | A test preset only: also skips the labels `soak` and `slow` |
 | `release` | Release, window | Speed; all tests except those that draw |
 | `headless` | Release, no window | Proof that the simulation needs no SDL2 or OpenGL |
-| `asan` | Debug, no window | Finds memory errors and undefined behavior |
+| `asan` | Debug, no window | Finds memory errors, undefined behavior and, with GCC's standard library, an index outside a standard container |
 | `graphics` | Release, window | All tests, also those that draw, with software rendering |
 | `ci` | Release, window | As `graphics`, with warnings as errors |
 | `gles3` | as `ci`, with OpenGL ES 3.0 | Only the tests that draw |
@@ -160,7 +160,7 @@ The programs of Lab, and building them for Windows from WSL, are on [Lab's Windo
 | clangd | [.clangd](https://github.com/SMB-M87/Kinetra/blob/main/.clangd) reads `build-dev/compile_commands.json`; run `cmake --preset dev` once | Completion, go to definition, and errors with the project's own flags |
 | clang-format | [.clang-format](https://github.com/SMB-M87/Kinetra/blob/main/.clang-format), version 23 | Format the files you change; most editors can do it on save |
 | clang-tidy | [.clang-tidy](https://github.com/SMB-M87/Kinetra/blob/main/.clang-tidy) | `run-clang-tidy -p build-dev <files>` on the files you change: code that often hides a bug, speed, modern C++, and [names](Work-conventions#naming) |
-| Sanitizers | preset `asan` | Memory errors and undefined behavior in the code without a window |
+| Sanitizers | preset `asan` | Run the tests that need no window; it stops at the first fault |
 | gdb | preset `dev` | `gdb --args build-dev/<test executable>` |
 
 Commits that only changed the formatting hide who really wrote a line. Run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once, and `git blame` skips them. GitHub does so by itself.
