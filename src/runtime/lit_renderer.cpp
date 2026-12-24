@@ -177,8 +177,8 @@ void main() {
 
 constexpr const char *shadowed_shader = R"(
 uniform highp sampler2DShadow fixed_map, moving_map;
-vec3 lifted(vec3 at, vec3 outward, float straight, float texel) {
-    const float toward_light = 1.5, lift_on_slope = 2.2, farthest_along_surface = 2.6;
+vec3 lifted(vec3 at, vec3 outward, float straight, float texel, float farthest_along_surface) {
+    const float toward_light = 1.5, lift_on_slope = 2.2;
     float slope = sqrt(max(1.0 - straight * straight, 0.0));
     float height = lift_on_slope * slope + toward_light * straight;
     float along_ray = height / max(straight, height * slope / farthest_along_surface);
@@ -197,13 +197,17 @@ float unblocked(highp sampler2DShadow map, vec3 spot) {
 float past_fixed(vec3 at, vec3 outward, float straight) {
     if (fixed_texel.x <= 0.0)
         return 1.0;
-    return unblocked(fixed_map, (fixed_shadow * vec4(lifted(at, outward, straight, fixed_texel.x), 1)).xyz);
+    const float farthest_along_surface = 1.7;
+    vec3 from = lifted(at, outward, straight, fixed_texel.x, farthest_along_surface);
+    return unblocked(fixed_map, (fixed_shadow * vec4(from, 1)).xyz);
 }
 float past_moving(vec3 at, vec3 outward, float straight) {
     int part = part_of(at, 0.0);
     if (part < 0)
         return 1.0;
-    vec3 spot = (from_sun[part] * vec4(lifted(at, outward, straight, tile[part].z), 1)).xyz;
+    const float farthest_along_surface = 2.6;
+    vec3 from = lifted(at, outward, straight, tile[part].z, farthest_along_surface);
+    vec3 spot = (from_sun[part] * vec4(from, 1)).xyz;
     spot.xy = clamp(spot.xy, -1.0, 1.0) * division.y + tile[part].xy;
     return unblocked(moving_map, spot);
 }
