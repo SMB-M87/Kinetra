@@ -835,7 +835,7 @@ class Stepper {
             const float part = static_cast<float>(i) / static_cast<float>(strides);
             const Place at{lerp(start.position, end.position, part),
                            slerp(start.rotation, end.rotation, part), lerp(start.weight, end.weight, part)};
-            const float after = board_gap(at, -deepest, touching);
+            const float after = board_gap(at, rounding_ - deepest, touching);
             if (after < -deepest) {
                 const float free = std::clamp(board_gap(before, travel, touching), 0.f, travel);
                 return (static_cast<float>(i - 1) + (free + deepest / 2) / (free - after)) /
