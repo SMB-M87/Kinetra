@@ -686,6 +686,9 @@ class Stepper {
         float inner = low + (high - low) * golden_share, outer = high - (high - low) * golden_share;
         float at_inner = distance(inner), at_outer = distance(outer);
         for (int round = 0; round < bar_rounds; ++round) {
+            const float unseen = (high - low) * golden_share * set_.wheelbase;
+            if (std::min(at_inner, at_outer) - radius - unseen - rounding_ > reach)
+                return std::nullopt;
             if (at_inner < at_outer) {
                 high = outer;
                 outer = inner;
