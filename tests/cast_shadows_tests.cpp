@@ -2540,7 +2540,7 @@ TEST_CASE("a low board keeps at least the shadow it had when places were lifted 
     struct Before {
         bool moves;
         float up;
-        std::array<float, heights.size()> light;
+        std::array<float, 4> light;
     };
     Stage stage;
     for (const auto &[moves, up, light] : {Before{false, 5, {0.2252f, 0.1961f, 0.1980f, 0.2240f}},
@@ -2602,7 +2602,7 @@ TEST_CASE("a round shape gets no stripes, and one of few flat sides no darker on
     constexpr int rounding = 2;
     struct Before {
         std::shared_ptr<const LitMesh> mesh;
-        std::array<int, heights.size()> most;
+        std::array<int, 5> most;
     };
     Stage stage;
     for (const auto &[mesh, most] :
