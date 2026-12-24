@@ -43,16 +43,26 @@ float map_texel(float side, int pixels) {
     return steady(side) / static_cast<float>(texels_across(pixels, spare_of_map));
 }
 
-float part_texel(float side, int pixels, int across) {
-    const int in_map = texels_across(pixels, spare_of_map),
-              in_part = texels_across(pixels / across, spare_of_part);
-    return map_texel(side * static_cast<float>(in_map) / static_cast<float>(in_part), pixels);
+constexpr int large_across = 3, small_across = 2 * large_across;
+
+bool has_small_parts(int pixels) {
+    constexpr int fewest_in_part = 8;
+    return pixels / small_across >= fewest_in_part;
 }
 
-constexpr int small_across = 6;
+float part_texel(float side, int pixels, int across) {
+    const auto in_part = [&](int divided) {
+        return static_cast<float>(texels_across(pixels / divided, spare_of_part));
+    };
+    const auto in_map = static_cast<float>(texels_across(pixels, spare_of_map));
+    const float texel = map_texel(side * in_map / in_part(across), pixels);
+    if (across != small_across)
+        return texel;
+    return std::min(texel, part_texel(side, pixels, large_across) * in_part(large_across) / in_part(across));
+}
 
 int divisions(std::size_t groups) {
-    return groups <= 1 ? 1 : groups <= 4 ? 2 : 3;
+    return groups <= 1 ? 1 : groups <= 4 ? 2 : large_across;
 }
 
 std::size_t large_parts(std::size_t groups) {
@@ -79,7 +89,7 @@ Vec2 corner(std::size_t place, int pixels, int across, std::size_t row) {
 
 Vec2 small_corner(std::size_t place, std::size_t large, int pixels) {
     constexpr std::size_t in_large = 4;
-    return corner(large + place / in_large, pixels, small_across / 2, 3) +
+    return corner(large + place / in_large, pixels, large_across, 3) +
            corner(place % in_large, pixels, small_across, 2);
 }
 }
@@ -173,9 +183,7 @@ bool MovingCasters::may_be_small(const Group &group) {
 }
 
 void MovingCasters::make_room(Group &group) const {
-    const int across = divided_by_ == small_across && !may_be_small(group)
-                           ? divisions(ShadowParts::most_large)
-                           : divided_by_;
+    const int across = divided_by_ == small_across && !may_be_small(group) ? large_across : divided_by_;
     group.room = room_in_ > 0 ? reach(group.casters, part_texel(group.casters.side(), room_in_, across)) : 0;
 }
 
@@ -350,7 +358,8 @@ void MovingCasters::make_groups(int pixels) {
     join_neighbours();
     for (std::size_t before = 0; before != groups_.size();) {
         before = groups_.size();
-        make_room(pixels, before > ShadowParts::most_large ? small_across : divisions(before));
+        make_room(pixels, before > ShadowParts::most_large && has_small_parts(pixels) ? small_across
+                                                                                      : divisions(before));
         join_neighbours();
     }
     too_many_ = groups_.size() > ShadowParts::most_large;
@@ -369,8 +378,7 @@ void MovingCasters::make_groups(int pixels) {
 }
 
 std::size_t MovingCasters::most_groups() const {
-    constexpr int fewest_in_part = 8;
-    if (room_in_ / small_across < fewest_in_part)
+    if (divided_by_ != small_across)
         return ShadowParts::most_large;
     std::size_t groups = ShadowParts::most;
     const auto large = static_cast<std::size_t>(
