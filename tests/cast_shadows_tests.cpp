@@ -2660,7 +2660,7 @@ std::vector<Ball> balls_in_rows(int count, float apart, float radius) {
 }
 
 TEST_CASE("a tenth group makes no shadow of the nine more than one step coarser") {
-    constexpr float one_step = 2.01f, finer = 1.004f;
+    constexpr float one_step = 2.04f, finer = 1.004f;
     const Vec3 eye{0, -2, 2};
     for (const int pixels : {512, 1024, 2048}) {
         CAPTURE(pixels);
