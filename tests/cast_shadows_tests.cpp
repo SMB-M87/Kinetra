@@ -2638,3 +2638,173 @@ TEST_CASE("a round shape gets no stripes, and one of few flat sides no darker on
                           most[i] + rounding);
                 }
 }
+
+namespace {
+struct Bench {
+    static constexpr float height = 0.3f, thick = 0.02f, half_deep = 0.1f;
+    static constexpr int samples = 400, places = 4;
+    struct Off {
+        float front{}, back{};
+    };
+    struct Offs {
+        Off mean, most;
+    };
+    Quaternion turn{};
+    bool moves{};
+    float pixel{}, up{};
+
+    int map_pixels() const {
+        constexpr int spare = 6;
+        return spare + static_cast<int>(std::lround((moves ? 1 : still_side()) / pixel));
+    }
+    float still_side() const {
+        Vec3 low{9, 9, 9}, high{-9, -9, -9};
+        for (const float x : {-0.4f, 0.4f})
+            for (const float y : {-half_deep, half_deep})
+                for (const float z : {height, height + thick}) {
+                    const Vec3 corner = rotated({x, y, z}, turn);
+                    low = {std::min(low.x, corner.x), std::min(low.y, corner.y), std::min(low.z, corner.z)};
+                    high = {std::max(high.x, corner.x), std::max(high.y, corner.y),
+                            std::max(high.z, corner.z)};
+                }
+        detail::CastersFromSun seen(rotated(sun_at(up), turn));
+        for (const float x : {low.x, high.x})
+            for (const float y : {low.y, high.y})
+                for (const float z : {low.z, high.z})
+                    seen.add({x, y, z}, 0);
+        return seen.side();
+    }
+    float on_surface() const { return pixel / std::sin(up * half_turn / 180); }
+    LitScene scene(float along) const {
+        LitScene shown = plain_day(rotated(sun_at(up), turn));
+        shown.shadows = {map_pixels(), map_pixels()};
+        shown.fixed = {{block({-1000, -1000, -1}, {1000, 1000, 0}), {grey}, {{}, turn}}};
+        (moves ? shown.moving : shown.fixed)
+            .push_back({low_board(), {grey}, {rotated({0, along, height}, turn), turn}});
+        return shown;
+    }
+    float lit_share(Stage &stage, const LitScene &shown, float middle, float half) const {
+        const Vec3 target{0, middle, 0}, from = target + Vec3{0, -1, 1};
+        EyeView view = eye_at(rotated(from, turn), rotated(target, turn));
+        view.field_of_view = 2.4f * half / length(from - target);
+        LitScene sunless = shown;
+        sunless.light.sun_strength = 0;
+        const auto light = [&](const LitScene &drawn) {
+            stage.picture(drawn, view);
+            float sum = 0;
+            for (int i = 0; i < samples; ++i) {
+                const float share = (static_cast<float>(i) + 0.5f) / samples;
+                sum += static_cast<float>(
+                    stage.at(view, rotated({0, middle + half * (2 * share - 1), 0}, turn)));
+            }
+            return sum;
+        };
+        const float open = light(without_shadows(shown)), dark = light(sunless), seen = light(shown);
+        REQUIRE(open - dark > 30.f * samples);
+        return (seen - dark) / (open - dark);
+    }
+    Off short_of_true(Stage &stage, float along) const {
+        const float shift = 1 / std::tan(up * half_turn / 180), half = 5 * on_surface();
+        const LitScene shown = scene(along);
+        const float front = along - half_deep - (height + thick) * shift,
+                    back = along + half_deep - height * shift;
+        return {2 * half * (lit_share(stage, shown, front, half) - 0.5f),
+                2 * half * (0.5f - lit_share(stage, shown, back, half))};
+    }
+    Offs short_of_true(Stage &stage) const {
+        Offs all;
+        for (int place = 0; place < places; ++place) {
+            const auto [front, back] =
+                short_of_true(stage, on_surface() * static_cast<float>(place) / places);
+            all.mean.front += front / places;
+            all.mean.back += back / places;
+            all.most.front = std::max(all.most.front, std::abs(front));
+            all.most.back = std::max(all.most.back, std::abs(back));
+        }
+        return all;
+    }
+};
+}
+
+TEST_CASE("a shadow ends where the sun says at every size of map pixel, on level ground and on slopes") {
+    constexpr float pixels_at_most = 0.7f, pixels_on_average = 0.3f;
+    const std::array turns{Quaternion{}, rotation_about({1, 0, 0}, 0.9f),
+                           rotation_about({0.3f, 1, 0.5f}, 0.6f)};
+    struct Sun {
+        bool moves;
+        float up;
+    };
+    Stage stage;
+    for (const auto &[moves, up] : {Sun{true, 45}, Sun{true, 60}, Sun{false, 60}})
+        for (const Quaternion turn : turns)
+            for (const float pixel : {0.002f, 0.008f, 0.0156f}) {
+                CAPTURE(moves);
+                CAPTURE(up);
+                CAPTURE(turn.x);
+                CAPTURE(pixel);
+                const Bench bench{turn, moves, pixel, up};
+                const auto [mean, most] = bench.short_of_true(stage);
+                CHECK(most.front <= pixels_at_most * bench.on_surface());
+                CHECK(most.back <= pixels_at_most * bench.on_surface());
+                CHECK(std::abs(mean.front) <= pixels_on_average * bench.on_surface());
+                CHECK(std::abs(mean.back) <= pixels_on_average * bench.on_surface());
+            }
+}
+
+TEST_CASE("the end of a shadow never jumps against its map pixel while the sun sinks") {
+    constexpr float widest_step = 0.35f;
+    Stage stage;
+    for (const bool moves : {false, true}) {
+        CAPTURE(moves);
+        std::optional<float> before;
+        for (float up = 70; up >= 24; up -= 2) {
+            CAPTURE(up);
+            const Bench bench{{}, moves, 0.004f, up};
+            const float now = bench.short_of_true(stage).mean.front / bench.on_surface();
+            if (before)
+                CHECK(std::abs(now - *before) <= widest_step);
+            before = now;
+        }
+    }
+}
+
+TEST_CASE("a quarter pipe that faces the sun gets no stripes, however few its flat strips") {
+    constexpr float radius = 2;
+    constexpr int rounding = 2;
+    const auto pipe = [](int strips) {
+        Mesh mesh;
+        for (int i = 0; i <= strips; ++i) {
+            const float along = static_cast<float>(i) / static_cast<float>(strips) * half_turn / 2;
+            const Vec3 normal{0, std::sin(along), std::cos(along)};
+            for (const float x : {-2.f, 2.f})
+                mesh.vertices.push_back({Vec3{x, 0, radius} - normal * radius, normal});
+        }
+        for (int i = 0; i < strips; ++i)
+            for (const int corner : {0, 2, 1, 1, 2, 3})
+                mesh.indices.push_back(static_cast<std::uint16_t>(2 * i + corner));
+        return lit(std::move(mesh));
+    };
+    Stage stage;
+    for (const int strips : {4, 8, 16, 32}) {
+        const auto mesh = pipe(strips);
+        for (const bool moves : {false, true})
+            for (const int pixels : {128, 1024})
+                for (const float up : {3.f, 10.f, 25.f, 45.f, 70.f})
+                    for (const float aside : {0.f, 1.f}) {
+                        CAPTURE(strips);
+                        CAPTURE(moves);
+                        CAPTURE(pixels);
+                        CAPTURE(up);
+                        CAPTURE(aside);
+                        const Vec3 ahead = sun_at(up);
+                        LitScene scene = plain_day({aside * ahead.y, ahead.y, ahead.z});
+                        scene.shadows = {pixels, pixels};
+                        (moves ? scene.moving : scene.fixed).push_back({mesh, {grey}});
+                        const EyeView view = eye_at({1, 4, 3}, {0, -1, 0.8f});
+                        const Picture open = stage.picture(without_shadows(scene), view);
+                        CHECK(most_apart(stage.picture(scene, view), open) <= rounding);
+                        scene.light.sun_strength = 0;
+                        CHECK(most_apart(stage.picture(scene, view), open) > shaded);
+                    }
+    }
+}
