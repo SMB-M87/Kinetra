@@ -2510,28 +2510,41 @@ float light_in_shadow(Stage &stage, const LitScene &scene, float begin, float en
 }
 }
 
-TEST_CASE("a wall three pixels of the map thick lets no light under its foot, however low the sun") {
-    constexpr float pixel = 0.01f, no_light = 0.0005f, farthest_through = 2.9f * pixel,
-                    against_the_wall = 0.0005f;
+TEST_CASE("a wall two pixels of the map thick lets next to no light under its foot, three if it moves") {
+    constexpr float against_the_wall = 0.0005f;
+    constexpr std::array thick{0.5f, 1.f, 1.5f, 2.f, 2.5f, 3.f, 4.f};
+    struct Map {
+        bool moves;
+        int pixels;
+        float pixel;
+        std::array<float, 7> most_light;
+    };
     Stage stage;
-    for (const bool moves : {false, true}) {
-        const int pixels_of_ten_millimetres = moves ? 206 : 134;
-        for (const float up : {5.f, 10.f, 20.f, 30.f, 45.f, 60.f})
-            for (const float thick : {0.5f, 1.f, 1.5f, 2.f, 2.5f, 3.f, 4.f}) {
-                CAPTURE(moves);
-                CAPTURE(up);
-                CAPTURE(thick);
-                LitScene scene = plain_day(sun_at(up));
-                scene.fixed = {ground()};
-                scene.shadows = {pixels_of_ten_millimetres, pixels_of_ten_millimetres};
-                const auto wall = block({-0.5f, 0, 0}, {0.5f, thick * pixel, 0.8f});
-                (moves ? scene.moving : scene.fixed).push_back({wall, {grey}});
-                const float shadow = 0.8f / std::tan(up * half_turn / 180);
-                const float lit =
-                    light_in_shadow(stage, scene, -against_the_wall, -std::min(0.2f, 0.8f * shadow));
-                CHECK(lit <= (thick >= 3 ? no_light : farthest_through - thick * pixel));
-            }
-    }
+    for (const auto &[moves, pixels, pixel, most_light] :
+         {Map{true, 206, 0.01f, {2.4f, 1.9f, 1.4f, 0.9f, 0.4f, 0.15f, 0.01f}},
+          Map{false, 366, 0.01f, {1.15f, 0.6f, 0.25f, 0.05f, 0.01f, 0.01f, 0.01f}},
+          Map{false, 109, 0.035f, {1.15f, 0.6f, 0.25f, 0.05f, 0.01f, 0.01f, 0.01f}}})
+        for (const float up : {5.f, 10.f, 20.f, 30.f, 45.f, 60.f, 70.f})
+            for (std::size_t i = 0; i < thick.size(); ++i)
+                for (int phase = 0; phase < 4; ++phase) {
+                    CAPTURE(moves);
+                    CAPTURE(pixel);
+                    CAPTURE(up);
+                    CAPTURE(thick[i]);
+                    CAPTURE(phase);
+                    const Vec3 toward = sun_at(up);
+                    const float face = pixel * static_cast<float>(phase) / 4 / toward.z;
+                    LitScene scene = plain_day(toward);
+                    scene.fixed = {ground()};
+                    scene.shadows = {pixels, pixels};
+                    const float half = moves ? 0.5f : 1.5f, tall = moves ? 0.8f : 2.f;
+                    const auto wall = block({-half, face, 0}, {half, face + thick[i] * pixel, tall});
+                    (moves ? scene.moving : scene.fixed).push_back({wall, {grey}});
+                    const float shadow = tall * toward.y / toward.z;
+                    const float lit = light_in_shadow(stage, scene, face - against_the_wall,
+                                                      face - std::min(moves ? 0.2f : 0.3f, 0.8f * shadow));
+                    CHECK(lit <= most_light[i] * pixel);
+                }
 }
 
 TEST_CASE("a low board keeps at least the shadow it had when places were lifted along their normal alone") {
