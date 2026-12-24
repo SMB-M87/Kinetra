@@ -1,6 +1,9 @@
 #include "rolling_rides.h"
 
+#include <kinetra/simulation/fingerprint.h>
+
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <vector>
@@ -71,6 +74,100 @@ float joules(const RollingBody &body) {
            (settings.inertia.x * turn.x * turn.x + settings.inertia.y * turn.y * turn.y +
             settings.inertia.z * turn.z * turn.z) /
                2;
+}
+
+constexpr float beam_middle = 0.095f, beam_height = 0.05f, beam_half = 0.05f;
+
+Solid beam(Vec3 place, float half_width, float turned) {
+    return Solid{box_block({beam_half, half_width, beam_height / 2}),
+                 Pose{place + Vec3{0, 0, beam_middle}, yawed(turned)}};
+}
+
+struct BeamRide {
+    float beam_turned;
+    Vec3 place;
+    float speed;
+};
+
+RollingState ridden_into_a_far_beam(const BeamRide &ride) {
+    const Vec3 origin{300, -210, 0};
+    SolidScene scene;
+    scene.insert(Solid{box_block({30, 30, 0.5f}), Pose{origin + Vec3{0, 0, -0.5f}, {}}});
+    scene.insert(beam(origin, 1, ride.beam_turned));
+    RollingBody body = rider_at({}, ride.place, {}, weight_height, {ride.speed, 0, 0});
+    for (int i = 0; i < 4; ++i)
+        body.step(scene, {}, step);
+    return body.state();
+}
+
+enum class Ground { walls, rails, lip, field };
+
+std::vector<Solid> rough_ground(Ground kind, std::mt19937 &random) {
+    std::vector<Solid> solids{ground()};
+    if (kind == Ground::walls)
+        for (int i = 0; i < 3; ++i) {
+            const float half = uniform_between(random, 0.002f, 0.06f);
+            const float height = uniform_between(random, 0.2f, 0.7f);
+            const Vec3 place = random_vector(random, {-0.5f, -0.5f, 0}, {0.5f, 0.5f, 0});
+            const float turned = uniform_between(random, -pi, pi);
+            solids.emplace_back(box_block({half, 3, height / 2}),
+                                Pose{place + Vec3{0, 0, height / 2}, yawed(turned)});
+        }
+    if (kind == Ground::rails)
+        for (int i = 0; i < 4; ++i) {
+            const Vec3 from = random_vector(random, {-2, -1, 0.2f}, {-1, 1, 0.9f});
+            const Vec3 to = random_vector(random, {1, -1, 0.2f}, {2, 1, 0.9f});
+            const float radius = uniform_between(random, 0.004f, 0.05f);
+            solids.push_back(tube_between(from, to, radius));
+        }
+    if (kind == Ground::lip) {
+        const float radius = 1.5f, height = 0.45f, arc = arc_to_height(radius, height);
+        solids.emplace_back(Curve{{.radius = radius, .height = height, .width = 20, .arc = arc}},
+                            Pose{{-radius * kinetra::sin(arc), 0, 0}, {}});
+    }
+    if (kind == Ground::field) {
+        std::vector<float> heights;
+        for (int i = 0; i < 81; ++i) {
+            const float high = uniform_between(random, 0.3f, 0.8f), low = uniform_between(random, 0, 0.3f);
+            heights.push_back(i % 3 == 0 ? high : low);
+        }
+        solids.emplace_back(
+            Field{{.x = even_lines(9, 0.2f), .y = even_lines(9, 0.2f), .bottom = -0.5f}, heights},
+            Pose{{-0.8f, -0.8f, 0}, {}});
+    }
+    return solids;
+}
+
+struct Falls {
+    std::uint64_t fingerprint;
+    int on_board;
+};
+
+Falls falls_on(Ground kind) {
+    std::mt19937 random{889};
+    Fingerprint hash;
+    int on_board = 0;
+    for (int ride = 0; ride < 12; ++ride) {
+        const SolidScene scene = scene_of(rough_ground(kind, random));
+        const Vec3 place = random_vector(random, {-0.5f, -0.5f, 0.5f}, {0.5f, 0.5f, 0.9f});
+        const Vec3 axis = random_vector(random, {-1, -1, -1}, {1, 1, 1});
+        const float angle = uniform_between(random, -0.8f, 0.8f);
+        const float turned = uniform_between(random, -pi, pi);
+        const Vec3 velocity = random_vector(random, {-4, -4, -8}, {4, 4, -1});
+        const Vec3 turning = random_vector(random, {-6, -6, -6}, {6, 6, 6});
+        RollingState state =
+            rolling_state_at({place, rotation_about(axis, angle) * yawed(turned)}, {0, 0, weight_height});
+        state.velocity = velocity;
+        state.angular_velocity = turning;
+        RollingBody body{balanced(), state};
+        const float seconds = ride % 2 == 0 ? step : 2 * step;
+        for (int i = 0; i < 30; ++i) {
+            body.step(scene, still(), seconds);
+            hash.add(body.state().fingerprint());
+            on_board += body.state().board_contact.has_value();
+        }
+    }
+    return {hash.value(), on_board};
 }
 
 }
@@ -341,4 +438,85 @@ TEST_CASE("a board height that is no size is refused and the body keeps the one 
         CHECK_THROWS_AS(RollingBody{settings}, std::invalid_argument);
     }
     CHECK(body.settings().board_height == board_height);
+}
+
+TEST_CASE("falls on walls, rails, a lip and a field with the board have one fingerprint on every platform") {
+    const Falls walls = falls_on(Ground::walls), rails = falls_on(Ground::rails);
+    const Falls lip = falls_on(Ground::lip), field = falls_on(Ground::field);
+    CHECK(walls.on_board > 20);
+    CHECK(rails.on_board > 20);
+    CHECK(lip.on_board > 20);
+    CHECK(field.on_board > 20);
+    CHECK(walls.fingerprint == 6900368838023498086u);
+    CHECK(rails.fingerprint == 6327172066492886651u);
+    CHECK(lip.fingerprint == 9130189838111615179u);
+    CHECK(field.fingerprint == 14035900922902352058u);
+}
+
+TEST_CASE("a board that rides into a beam far from the origin is stopped at one place on every platform") {
+    CHECK(ridden_into_a_far_beam({-0.14788568f, {299.568207f, -209.940964f, wheel_radius}, 5.84697866f})
+              .fingerprint() == 3453260154793302120u);
+    CHECK(ridden_into_a_far_beam({-0.292109549f, {299.56839f, -210.294327f, wheel_radius}, 6.8256855f})
+              .fingerprint() == 15668858253971677594u);
+}
+
+TEST_CASE("a board that touches a beam far from the origin reports one contact on every platform") {
+    const RollingState lies =
+        ridden_into_a_far_beam({-0.0907358527f, {299.588257f, -210.255829f, wheel_radius}, 3.81920648f});
+    const RollingState free =
+        ridden_into_a_far_beam({-0.0466737151f, {299.611938f, -209.733688f, wheel_radius}, 4.26549911f});
+    CHECK(lies.board_contact);
+    CHECK(lies.fingerprint() == 6873003356116981217u);
+    CHECK(!free.board_contact);
+    CHECK(free.fingerprint() == 16196994345969585087u);
+}
+
+TEST_CASE("either side of a board is stopped by the first of two stubs in its way, in any order") {
+    const float half = RollingSettings{}.wheelbase / 2, side = RollingSettings{}.track / 2;
+    for (const float left : {-1.f, 1.f})
+        for (const bool near_first : {true, false})
+            for (const float speed : {3.f, 6.f, 12.f})
+                for (const float seconds : {1.f / 30, 1.f / 60, step}) {
+                    CAPTURE(left);
+                    CAPTURE(near_first);
+                    CAPTURE(speed);
+                    CAPTURE(seconds);
+                    const Solid near_stub = beam({0, left * side, 0}, 0.015f, 0);
+                    const Solid far_stub = beam({3 * beam_half, -left * side, 0}, 0.015f, 0);
+                    const std::vector<Solid> solids = near_first ? std::vector{ground(), near_stub, far_stub}
+                                                                 : std::vector{ground(), far_stub, near_stub};
+                    const SolidScene scene = scene_of(solids);
+                    RollingBody body = rider_at({}, {-beam_half - half - 0.05f, 0, wheel_radius}, {},
+                                                weight_height, {speed, 0, 0});
+                    float furthest = -1, deepest = -1;
+                    for (float time = 0; time < 0.05f; time += seconds) {
+                        body.step(scene, still(), seconds);
+                        const Vec3 tip = to_world(body.state().pose(), {half, left * side, board_height});
+                        furthest = std::max(furthest, tip.x);
+                        deepest = std::max(deepest, board_depth(solids, body));
+                    }
+                    CHECK(furthest > -beam_half - 0.05f);
+                    CHECK(furthest < -beam_half);
+                    CHECK(deepest < 0.15f * wheel_radius);
+                }
+}
+
+TEST_CASE("a body that starts the same step in another scene keeps nothing of the scene before") {
+    const SolidScene with = scene_of({ground(), beam({}, 1, 0)}), without = scene_of({ground()});
+    const float half = RollingSettings{}.wheelbase / 2;
+    const RollingBody start =
+        rider_at({}, {-beam_half - half - 0.05f, 0, wheel_radius}, {}, weight_height, {8, 0, 0});
+    const auto after = [&](std::initializer_list<const SolidScene *> scenes) {
+        RollingBody body = start;
+        for (const SolidScene *scene : scenes) {
+            body.state(start.state());
+            body.step(*scene, still(), 1.f / 60);
+        }
+        return body.state();
+    };
+    const RollingState stopped = after({&with}), passed = after({&without});
+    CHECK(passed.pose().position.x == Approx(start.state().pose().position.x + 8.f / 60).epsilon(0.01));
+    CHECK(stopped.pose().position.x < -beam_half - half);
+    CHECK(after({&without, &with}) == stopped);
+    CHECK(after({&with, &without}) == passed);
 }
