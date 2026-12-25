@@ -68,18 +68,31 @@ After a pause the positions you kept are old. `resumed()` is true in the first f
 
 ## Rules that repeat or last a while
 
-A gate opens at tick 10, stays open for 3 ticks, and does so again every 20 ticks. A `Schedule` ([schedule.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/schedule.h)) describes that as `{.first = 10, .every = 20, .lasting = 3}`. All its settings are in ticks, except `times`, which is a count:
+A gate opens after half a second, stays open for one and a half seconds, and does so again every 4 seconds. A `Schedule` ([schedule.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/schedule.h)) describes that as `{.first = 0.5, .every = 4, .lasting = 1.5}`. Its settings are in seconds, except `times`, which is a count:
 
-- **`first`** is the tick of the first start.
+- **`first`** is the moment of the first start.
 - **`every`** is the interval between two starts. With 0 it happens once.
 - **`times`** is how often it starts. With 0 it repeats without end.
-- **`lasting`** is how long each occurrence runs. The gate is open at 10, 11 and 12. With 0 it starts but never runs, for something that only happens at a moment.
+- **`lasting`** is how long each occurrence runs. With 0 it starts but never runs, for something that only happens at a moment.
 
-Four functions answer for any tick. `starts_at` says whether an occurrence starts there, and `running_at` whether one is running. `starts_up_to` counts the starts up to and including that tick, so an update of several ticks misses none. `ticks_to_next_start` gives the wait until the next start after that tick, never 0, and is empty when no start follows.
+You ask by tick, and pass the tick rate with it. At 10 ticks per second the gate is open from tick 5 up to and including tick 19, and opens again at tick 45. Four functions answer for any tick:
 
-A schedule remembers nothing: each answer follows from the settings and the tick alone. After a jump, a rewind or a restored snapshot there is nothing to repair.
+- **`starts_at`** says whether an occurrence starts there.
+- **`running_at`** says whether one is running.
+- **`starts_up_to`** counts the starts up to and including that tick, so an update of several ticks misses none.
+- **`ticks_to_next_start`** gives the wait until the next tick after it that has a start, never 0. It is empty when no start follows.
 
-Call `validate` once when you read the settings, because the four functions do not check them. It throws `std::invalid_argument` for more than one time without an interval, and for an occurrence longer than its interval, since occurrences do not overlap. A setting of 0 seconds must become 0 ticks without `ticks_in`, which would make it 1.
+`start_of` gives the moment of one occurrence in seconds, counted from 0, for example to put several schedules in order. It is empty past the last occurrence.
+
+An interval is often no whole number of ticks. Rounding it once and repeating that would drift further from the real time with every start. So each start is computed in seconds and only then rounded to the nearest tick, half a tick up. Every 0.25 seconds at 10 ticks per second gives the ticks 0, 3, 5, 8 and 10. Three things follow:
+
+- An occurrence that lasts its whole interval ends exactly where the next one starts, without a gap.
+- An occurrence with a length runs for at least one tick, however short it is.
+- When starts are less than a tick apart, several can fall on one tick. `starts_up_to` counts them all, while `starts_at` only says that there is one.
+
+A schedule remembers nothing: each answer follows from the settings, the tick and the tick rate alone. After a jump, a rewind or a restored snapshot there is nothing to repair.
+
+Call `validate` once when you read the settings, because the other functions do not check them. It throws `std::invalid_argument` for a time that is negative or not finite, for more than one time without an interval, and for an occurrence longer than its interval, since occurrences do not overlap. For one that fills its interval, pass the same number twice: a computed `3 * 0.1` is just longer than `0.3` and is refused. A tick rate that is not finite and positive throws in the four functions that take one.
 
 ## Counting per second
 
