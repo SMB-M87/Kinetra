@@ -1544,6 +1544,29 @@ TEST_CASE("a slanted ray into a seam of a flat floor meets the floor, not a side
     }
 }
 
+TEST_CASE("a ray that starts on or just above a floor's seam and goes down meets the floor") {
+    std::mt19937 random{77};
+    for (const float far : {0.f, 3.f, 30.f})
+        for (const float above : {0.f, 1e-5f, 1e-4f})
+            for (int i = 0; i < 3000; ++i) {
+                CAPTURE(far);
+                CAPTURE(above);
+                CAPTURE(i);
+                const Vec3 at = random_direction(random) * far;
+                PlacedSolids floor{{at, i % 2 ? random_rotation(random) : Quaternion{}}};
+                floor.add(box_block({1, 1, 1}), {-1, 0, -1});
+                floor.add(box_block({1, 1, 1}), {1, 0, -1});
+                const Vec3 from{0, uniform_between(random, -0.6f, 0.6f), above};
+                Vec3 way = random_direction(random);
+                way.z = -std::max(std::abs(way.z), 0.002f);
+                const auto hit = scene_of(floor.solids).cast(floor.ray(from, from + way));
+                REQUIRE(hit);
+                const float rounding = rounding_of(floor.solids, hit->center);
+                CHECK(std::abs(to_local(floor.place, hit->center).z) <= 2 * rounding);
+                CHECK(dot(hit->surface.normal, rotated(Vec3{0, 0, 1}, floor.place.rotation)) > 0.999f);
+            }
+}
+
 TEST_CASE("a slanted ray into the seam of two curves meets their arc, not a side") {
     const Curve curve{{.radius = 2, .height = 2, .width = 1, .arc = arc_to_height(2, 2)}};
     for (const float slant : {0.f, 1.f, 2.f, 3.f, 10.f}) {
