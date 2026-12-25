@@ -994,7 +994,8 @@ class SolidScene::SeamSearch {
         return found;
     }
     Trust trust_in(const Entry &entry, float widest) const {
-        if (covered(entry.point + entry.normal * (seam_room * widest), at_surface * widest))
+        if (!(entry.toward > grazing) ||
+            covered(entry.point + entry.normal * (seam_room * widest), at_surface * widest))
             return Trust::covered;
         return entry.kind == SurfaceKind::edge ? Trust::edge : Trust::open;
     }
