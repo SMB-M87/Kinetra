@@ -78,19 +78,22 @@ vec3 turned(vec3 v, vec4 turn) {
 }
 )";
 
-static_assert(ShadowParts::most == 9, "The shader names the number of parts");
+static_assert(ShadowParts::most == 24, "The shader names the number of parts");
 constexpr const char *parts_shader = R"(precision highp float;
 layout(std140) uniform Parts {
-    mat4 from_sun[9];
-    vec4 around[9], tile[9];
+    mat4 from_sun[24];
+    vec4 around[24], tile[24];
     vec4 seen_across, seen_above, division;
 };
+vec2 seen_from_sun(vec3 at) {
+    return vec2(dot(seen_across.xyz, at), dot(seen_above.xyz, at));
+}
 bool within(vec2 seen, float radius, vec4 square) {
     vec4 inside = vec4(seen - radius - square.xy, square.zw - seen - radius);
     return min(min(inside.x, inside.y), min(inside.z, inside.w)) >= 0.0;
 }
 int part_of(vec3 at, float radius) {
-    vec2 seen = vec2(dot(seen_across.xyz, at), dot(seen_above.xyz, at));
+    vec2 seen = seen_from_sun(at);
     int part = -1;
     if (within(seen, radius, around[0])) part = 0;
     if (within(seen, radius, around[1])) part = 1;
@@ -101,6 +104,25 @@ int part_of(vec3 at, float radius) {
     if (within(seen, radius, around[6])) part = 6;
     if (within(seen, radius, around[7])) part = 7;
     if (within(seen, radius, around[8])) part = 8;
+    if (division.x > 9.0) {
+        if (within(seen, radius, around[9])) part = 9;
+        if (within(seen, radius, around[10])) part = 10;
+        if (within(seen, radius, around[11])) part = 11;
+        if (within(seen, radius, around[12])) part = 12;
+        if (within(seen, radius, around[13])) part = 13;
+        if (within(seen, radius, around[14])) part = 14;
+        if (within(seen, radius, around[15])) part = 15;
+        if (within(seen, radius, around[16])) part = 16;
+        if (within(seen, radius, around[17])) part = 17;
+    }
+    if (division.x > 18.0) {
+        if (within(seen, radius, around[18])) part = 18;
+        if (within(seen, radius, around[19])) part = 19;
+        if (within(seen, radius, around[20])) part = 20;
+        if (within(seen, radius, around[21])) part = 21;
+        if (within(seen, radius, around[22])) part = 22;
+        if (within(seen, radius, around[23])) part = 23;
+    }
     return part;
 }
 )";
@@ -111,15 +133,19 @@ layout(location=5) in vec4 turn;
 layout(location=6) in vec4 place;
 uniform vec4 ball;
 out float depth;
+bool past_casters(vec3 center, float radius, int part) {
+    return !within(seen_from_sun(center), radius + division.y * tile[part].z, around[part]);
+}
 void main() {
-    int part = division.x > 1.0 ? part_of(turned(ball.xyz, turn) + place.xyz, ball.w) : 0;
+    vec3 center = turned(ball.xyz, turn) + place.xyz;
+    int part = division.x > 1.0 ? part_of(center, ball.w) : 0;
     depth = 0.0;
     gl_Position = vec4(2, 2, 2, 1);
-    if (part < 0)
+    if (part < 0 || (division.x > 1.0 && past_casters(center, ball.w, part)))
         return;
     vec4 spot = from_sun[part] * vec4(turned(position, turn) + place.xyz, 1);
     depth = spot.z * 0.5 + 0.5;
-    gl_Position = vec4(spot.xy * division.y + tile[part].xy, 0, 1);
+    gl_Position = vec4(spot.xy * tile[part].w + tile[part].xy, 0, 1);
 }
 )";
 
@@ -208,7 +234,7 @@ float past_moving(vec3 at, vec3 outward, float straight) {
     const float farthest_along_surface = 2.6;
     vec3 from = lifted(at, outward, straight, tile[part].z, farthest_along_surface);
     vec3 spot = (from_sun[part] * vec4(from, 1)).xyz;
-    spot.xy = clamp(spot.xy, -1.0, 1.0) * division.y + tile[part].xy;
+    spot.xy = clamp(spot.xy, -1.0, 1.0) * tile[part].w + tile[part].xy;
     return unblocked(moving_map, spot);
 }
 float sun_reaching(vec3 at, vec3 outward, float straight) {
@@ -343,13 +369,14 @@ Parts shared(const ShadowParts &parts) {
     Parts shared{};
     shared.seen_across = four(parts.across);
     shared.seen_above = four(parts.above);
-    shared.division = {static_cast<float>(parts.count), parts.share, 0, 0};
+    shared.division = {static_cast<float>(parts.count),
+                       ShadowPart::room_for_filter - ShadowPart::room_for_rounding, 0, 0};
     shared.around.fill({1, 1, -1, -1});
     for (std::size_t i = 0; i < parts.count; ++i) {
-        const auto &[view, around, middle] = parts.part[i];
+        const auto &[view, around, middle, share] = parts.part[i];
         shared.from_sun[i] = view.matrix;
         shared.around[i] = around;
-        shared.tile[i] = {middle.x, middle.y, view.texel, 0};
+        shared.tile[i] = {middle.x, middle.y, view.texel, share};
     }
     return shared;
 }
@@ -633,6 +660,9 @@ void LitRenderer::upload(unsigned int buffer, const std::vector<Instance> &insta
 
 void LitRenderer::cast_shadows(const LitScene &scene, Vec3 eye) {
     fixed_map_ = moving_map_ = nullptr;
+    const std::size_t shown = groups_.size();
+    groups_.emplace_back();
+    const CasterGroups before = shown < groups_before_.size() ? groups_before_[shown] : CasterGroups{};
     const auto [fixed_pixels, moving_pixels] = scene.shadows;
     if (fixed_pixels == 0 && fixed_)
         fixed_->shadow.reset();
@@ -641,8 +671,6 @@ void LitRenderer::cast_shadows(const LitScene &scene, Vec3 eye) {
     if (shadows_refused_ || sun_strength(scene.light) <= 0)
         return;
     const float sight = scene.light.haze.full;
-    const CasterGroups before =
-        groups_.size() < groups_before_.size() ? groups_before_[groups_.size()] : CasterGroups{};
     CastersFromSun fixed(scene.light.toward_sun);
     MovingCasters moving(scene.light.toward_sun, before);
     if (fixed_ && fixed_pixels > 0)
@@ -683,7 +711,7 @@ void LitRenderer::cast_shadows(const LitScene &scene, Vec3 eye) {
             open_map(*moving_shadow_, moving.parts(pixels));
             cast_moving();
             moving_map_ = moving_shadow_.get();
-            groups_.push_back(moving.groups());
+            groups_.back() = moving.groups();
         } else {
             show_parts({});
         }
