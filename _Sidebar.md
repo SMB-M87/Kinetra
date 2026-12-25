@@ -220,6 +220,7 @@
 - [Drawing a lit world with a sky](Engine-ui-camera-views-lit)
 - [Materials and murals in a lit world](Engine-ui-camera-views-lit-materials)
 - [Shadows in a lit world](Engine-ui-camera-views-lit-shadows)
+- [Shadows of moving pieces far apart](Engine-ui-camera-views-lit-shadows-moving)
 - [Drawing a lit world with fewer pixels](Engine-ui-camera-views-lit-resolution)
 - [Switching between 2D, 2.5D and 3D](Engine-ui-camera-views-switch)
 - [A free camera that follows, orbits and flies](Engine-ui-camera-views-free)

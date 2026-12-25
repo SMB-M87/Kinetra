@@ -7,10 +7,11 @@ A board flies over a ramp. Is it a hand's width up, or higher than your head? In
 - [What casts a shadow](#what-casts-a-shadow)
 - [How it works: two pictures from the sun](#how-it-works-two-pictures-from-the-sun)
 - [Keeping shadows sharp](#keeping-shadows-sharp)
+- [Light at the foot of a thin wall](#light-at-the-foot-of-a-thin-wall)
 - [Cost and settings](#cost-and-settings)
 - [Invariants and contracts](#invariants-and-contracts)
 
-[Drawing a lit world with a sky](Engine-ui-camera-views-lit) · [Making a mesh](Engine-ui-camera-views-meshes) · [Documentation index](Home)
+[Drawing a lit world with a sky](Engine-ui-camera-views-lit) · Subpage: [Shadows of moving pieces far apart](Engine-ui-camera-views-lit-shadows-moving) · [Making a mesh](Engine-ui-camera-views-meshes) · [Documentation index](Home)
 
 ## What casts a shadow
 
@@ -53,30 +54,24 @@ A map has a fixed number of pixels, and they are spread over everything it holds
 
 *Takeaway:* keep the pieces of a park together, and let the land around it be one wide piece.
 
-### Moving pieces far apart
+**Moving pieces look after themselves, up to a point.** The moving map is divided over the riders, so that a small group far from the others keeps a sharp shadow. [Shadows of moving pieces far apart](Engine-ui-camera-views-lit-shadows-moving) tells how, and where it stops: in a dense crowd, and at the front edge of a shadow, which can still make a small step.
 
-Two riders at opposite ends of a park have only empty ground between them. One map over both would spend nearly all its pixels on that ground, and a board lying on it would lose its shadow. So the runtime divides the moving map into parts: pieces that stand together, as the sun sees them, form a group, and each group gets a part of its own. However far apart eight riders are, their shadows are as sharp as when they stand side by side: less than a centimetre to a pixel.
+## Light at the foot of a thin wall
 
-| Groups | The moving map |
-| --- | --- |
-| 1 | Whole |
-| 2 to 4 | 2 by 2 parts |
-| 5 to 9 | 3 by 3 parts |
-| More than 9 | 3 by 3 parts, after groups have been joined until nine are left. The group nearest the eye is among the last to be joined |
+Put a rail one centimetre thick on the ground, and a thin line of sunlight shows in its shadow, right against its foot. A wall as thick as a hand does not have it.
 
-*Takeaway:* up to nine groups all stay sharp; beyond that, the shadows near the eye come first.
+The line is the price of clean surfaces. A map pixel covers a bit of ground, not a point, so a surface that asked for light at its own place would often find itself in the way and get stripes. Each place is therefore first lifted a few map pixels toward the sun, and asks from there. Behind a wall thinner than that, the lifted place has already passed through the wall, and finds the sun.
 
-The map stays whole when parts would not make it finer. Then distance counts again, and low boards far apart can lose their shadow. Two things cause that:
+How thick a wall must be depends on the pixels of its map:
 
-- **One very wide moving piece.** Among eight riders 30 metres apart, a piece of 20 metres does no harm, but one of 22 metres makes all their shadows coarse.
-- **A crowd.** With 64 moving pieces spread over 40 × 40 m, the one nearest the eye has a sharp part in only about a third of the frames.
+| Wall | Closed from | In a map with |
+| --- | --- | --- |
+| Fixed | About 2 map pixels, or 7 cm | 35 mm to a pixel: a park of 37 × 71 m, at the default size |
+| Moving | A little over 3 map pixels, or 3.5 cm | 10 mm to a pixel |
 
-A shadow can also change while its own board lies still, because the others ride:
+*Takeaway:* in a park of that size, a fixed wall of 7 cm lets through a millimetre at most, and a rail of 1 cm lets through a line about 4 cm wide.
 
-- **Its front edge can jump,** by up to about 3 cm in one frame, when a pixel of its part doubles or halves. The side edges move by a few millimetres at most.
-- **With more than nine groups, a shadow farther from the eye can come and go** from one frame to the next, because other groups are joined.
-
-Moving pieces beyond the haze, or wider than it, do not count for the map. Do not rely on their shadow.
+A fixed wall of 5 cm there still shows a line of up to 9 mm, and a moving wall of 2 cm one of up to 7 mm. A larger map, or pieces closer together, makes the line narrower.
 
 ## Cost and settings
 
@@ -104,11 +99,10 @@ Two habits keep the cost low:
 ## Invariants and contracts
 
 - `runtime.draw` throws `std::invalid_argument` for a negative number of pixels. A size from 1 to 15 becomes 16, and one larger than the driver can make becomes the largest it can.
-- The picture depends on the scene and, for the shadows of moving pieces, a little on the frame before it. Groups that were joined stay joined a little longer, and a whole map is divided only when that clearly helps, so that a rider at the limit does not switch the parts back and forth. The same scene can therefore have slightly sharper or softer shadows after another history.
-- A pixel of the moving map, or of a part of it, changes in size only by doubling or halving, and the middle moves by whole pixels. So the edge of a shadow does not crawl while something else moves, but it can [jump](#moving-pieces-far-apart) at such a step.
-- Dividing the moving map adds no draw calls and no triangles.
-- A surface in the sun gets no stripes of its own shadow, whatever its slope. For that, the place that asks for light is lifted off the surface by about the width of the soft edge.
-- On a coarsely divided round shape, the edge between light and shade follows the triangles.
+- The picture depends on the scene and, for the shadows of moving pieces, [a little on the frame before it](Engine-ui-camera-views-lit-shadows-moving#invariants-and-contracts).
+- A flat surface in the sun gets no stripes of its own shadow, whatever its slope. This is tested with the sun from 3° to 70° high, and with surfaces that it grazes at 1°. A ball or tube of 32 sides gets none either.
+- A round shape of 16 sides or fewer does shade itself in places, near the edge between light and shade, and that edge follows the triangles. The fewer sides, the larger the dark spots.
+- The lift goes along the sun's own ray, so that a larger map pixel does not shift the shadow. Along the surface it goes at most 1.7 pixels for the fixed map and 2.6 for the moving one, because a longer way lets [more light under thin walls](#light-at-the-foot-of-a-thin-wall). The rest of the lift goes straight off the surface.
 - A driver may refuse a map. Scenes are then drawn without shadows for as long as the window lives, and the log gets one warning in the [category](Work-workbench-log#categories) `runtime.scene` with the reason.
 - `runtime.renderer().shadows_available()` turns false after such a refusal, so that you can draw a stand-in, such as a dark oval under the rider. The maps are made by the first scene that casts shadows, so until then the answer is true, and a stand-in appears one frame after the refusal. It answers for the driver only: shadows that you leave out yourself, or a sun that gives no light, do not make it false.
 - The graphics card frees the fixed map together with the [fixed pieces](Engine-ui-camera-views-lit#invariants-and-contracts) it belongs to, unless new fixed pieces take it over.
