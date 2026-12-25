@@ -8,7 +8,6 @@
 #include <limits>
 #include <optional>
 #include <stdexcept>
-#include <vector>
 
 namespace {
 
@@ -279,14 +278,15 @@ TEST_CASE("a start before half a tick is tick 0, and one at half a tick is tick 
 TEST_CASE("starts that share a tick all count, and the next start is on a later tick") {
     const Schedule quick{.every = 0.4, .times = 6, .lasting = 0.1};
     CHECK_NOTHROW(validate(quick));
-    const std::vector<std::uint64_t> started{2, 4, 6, 6};
-    for (std::uint64_t tick = 0; tick < started.size(); ++tick) {
+    std::uint64_t tick = 0;
+    for (const std::uint64_t started : {2u, 4u, 6u, 6u}) {
         CAPTURE(tick);
-        CHECK(starts_up_to(quick, tick, tick_a_second) == started[tick]);
+        CHECK(starts_up_to(quick, tick, tick_a_second) == started);
         CHECK(starts_at(quick, tick, tick_a_second) == (tick < 3));
         CHECK(running_at(quick, tick, tick_a_second) == (tick < 3));
         CHECK(ticks_to_next_start(quick, tick, tick_a_second) ==
               (tick < 2 ? std::optional<std::uint64_t>(1) : std::nullopt));
+        ++tick;
     }
 }
 
