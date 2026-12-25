@@ -538,7 +538,7 @@ TEST_CASE("The order of the squares changes nothing") {
     }
 }
 
-TEST_CASE("One changed square leaves every line farther than 48 squares away as it was, to the bit, and most "
+TEST_CASE("One changed square in 25 measured networks moves no line farther than 48 squares away, and few "
           "beyond 12") {
     constexpr float bound = 48;
     int changes = 0, beyond_twelve = 0, untouched_far = 0;
