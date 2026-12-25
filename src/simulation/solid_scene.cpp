@@ -777,18 +777,20 @@ class SolidScene::SeamSearch {
             if (sides.count >= 2) {
                 Closings closings;
                 const auto open = open_until(place, sides.tolerance, closings);
+                auto free = open;
                 if (!open) {
                     const auto met = stop(place, sides.tolerance, closings, skipped);
-                    const float step = leaving_step * sides.tolerance;
-                    if (!met || !leaving || met->distance > place + step ||
-                        !moves_away(place, sides.tolerance))
+                    const float step = place + leaving_step * sides.tolerance;
+                    if (met && leaving && met->distance <= step)
+                        free = free_beside(place, sides.tolerance);
+                    if (!free)
                         return met;
-                    next = std::min(next, place + step);
+                    free = std::min(sides.next, place == 0 ? step : *free);
                 }
-                leaving = !open;
-                skipped = open && *open > place + sides.tolerance;
+                leaving = !open && place == 0;
+                skipped = *free > place + sides.tolerance;
                 if (skipped)
-                    next = *open;
+                    next = *free;
             } else {
                 leaving = skipped = false;
             }
@@ -855,13 +857,15 @@ class SolidScene::SeamSearch {
         });
         return found;
     }
-    bool moves_away(float place, float widest) const {
+    std::optional<float> free_beside(float place, float widest) const {
+        std::optional<float> free;
         if (nears_another(place, widest))
-            return false;
-        for (int i = 0; i < ring_count; ++i)
+            return free;
+        const float beyond = place + (1 + same_place) * seam_room * widest;
+        for (int i = 0; i < ring_count && free != limit_; ++i)
             if (stays_clear(place, widest, aside_at(i) + ray_.direction * seam_room))
-                return true;
-        return false;
+                free = std::max(free.value_or(0), free_until(aside_at(i) * same_place * widest, beyond));
+        return free;
     }
     bool stays_clear(float place, float widest, Vec3 off) const {
         const Vec3 from = ray_.origin + ray_.direction * place;
