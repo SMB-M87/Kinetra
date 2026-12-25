@@ -738,6 +738,33 @@ class SolidScene::SeamSearch {
           room_(path_rounding * largest(ray.origin)), side_(any_across(ray.direction)),
           other_(cross(ray.direction, side_)) {}
 
+    bool lands_on_a_shared_face(float first_side) const {
+        if (!hit_)
+            return false;
+        const Vec3 at = ray_.origin + ray_.direction * limit_;
+        const SurfacePoint own = nearest_surface(solid(*hit_), at);
+        const float toward = -dot(ray_.direction, own.normal);
+        const auto same_face = [&](const SurfacePoint &other) {
+            return other.kind == SurfaceKind::face && dot(other.normal, own.normal) > same_way;
+        };
+        const Vec3 under = at - own.normal * (seam_room * tolerance(*hit_));
+        if (!same_face(own) || !(toward > moving_away) || !same_face(nearest_surface(solid(*hit_), under)))
+            return false;
+        bool shared = true;
+        visit_along(ray_.origin, first_side, limit_, [&](const Placed &placed, const Path &path) {
+            const auto along = shared ? side_from(placed, path) : std::nullopt;
+            if (!along)
+                return false;
+            const float room = tolerance(placed);
+            const SurfacePoint other = nearest_surface(solid(placed), at);
+            shared = *along >= limit_ - seam_room * room / toward && same_face(other) &&
+                     same_face(nearest_surface(solid(placed), under)) &&
+                     std::abs(other.distance) <= at_surface * room;
+            return false;
+        });
+        return shared;
+    }
+
     std::optional<Met> run() const {
         float place = 0;
         for (bool skipped = false; place < limit_ || (hit_ && place == limit_);) {
@@ -1056,9 +1083,12 @@ std::optional<SceneHit> SolidScene::first_hit(Vec3 from, Vec3 direction, float r
             nearest = *touch;
             return true;
         });
-    if (second_closest < unbounded && second_closest <= nearest)
-        if (const auto seam = SeamSearch{*this, {from, direction}, reach, hit}.run())
-            hit = seam;
+    if (second_closest < unbounded && second_closest <= nearest) {
+        const SeamSearch search{*this, {from, direction}, reach, hit};
+        if (!search.lands_on_a_shared_face(closest))
+            if (const auto seam = search.run())
+                hit = seam;
+    }
     if (!hit)
         return std::nullopt;
     const Vec3 center = from + direction * hit->distance;

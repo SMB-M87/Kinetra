@@ -1832,6 +1832,48 @@ TEST_CASE("a slanted ray is stopped at the seam of two curves close to their toe
         }
 }
 
+TEST_CASE("a ray onto a face that solids share answers as on one of them") {
+    at_many_places(78, [](std::mt19937 &random, PlacedSolids floor) {
+        floor.add(box_block({5, 5, 0.5f}), {0, 0, -0.5f});
+        const SolidScene alone = scene_of(floor.solids);
+        floor.add(box_block({0.5f, 0.5f, 0.25f}), {0, 0, -0.25f});
+        const SolidScene shared = scene_of(floor.solids);
+        const Vec3 on = random_point(random, {-0.45f, -0.45f, 0}, {0.45f, 0.45f, 0});
+        const Vec3 from = on + random_point(random, {-2, -2, 0.1f}, {2, 2, 2});
+        const auto hit = shared.cast(floor.ray(from, on)), expected = alone.cast(floor.ray(from, on));
+        REQUIRE(hit);
+        REQUIRE(expected);
+        CHECK(std::abs(hit->distance - expected->distance) <= 4 * rounding_of(floor.solids, from));
+        floor.check_surface(*hit, {0, 0, 1});
+    });
+}
+
+TEST_CASE("a ray that would reach a shared face is still stopped at a seam before it") {
+    for (const float slope : {0.002f, 0.02f, 0.2f}) {
+        CAPTURE(slope);
+        at_many_places(79, [&](std::mt19937 &random, PlacedSolids floor) {
+            floor.add(box_block({5, 5, 0.5f}), {0, 0, -0.5f});
+            floor.add(box_block({4, 1, 0.25f}), {0, 0, -0.25f});
+            const float up = uniform_between(random, 0.001f, 0.003f);
+            const Vec3 from{-1, 0, up + slope}, wall{0, 0, up};
+            const Vec3 beyond = wall + (wall - from) * (up / slope);
+            CHECK(scene_of(floor.solids).cast(floor.ray(from, beyond)));
+            floor.add(box_block({0.5f, 0.5f, 0.5f}), {0.5f, -0.5f, 0.5f});
+            floor.add(box_block({0.5f, 0.5f, 0.5f}), {0.5f, 0.5f, 0.5f});
+            floor.check_stop(from, wall, {-1, 0, 0});
+        });
+    }
+    at_many_places(80, [](std::mt19937 &random, PlacedSolids tiles) {
+        tiles.add(box_block({5, 5, 0.5f}), {0, 0, -0.5f});
+        tiles.add(box_block({2, 2, 0.25f}), {0, 0, -0.25f});
+        for (const float x : {-0.5f, 0.5f})
+            tiles.add(box_block({0.5f, 1, 0.005f}), {x, 0, 0.005f});
+        const float y = uniform_between(random, -0.6f, 0.6f), above = uniform_between(random, 0.1f, 2);
+        tiles.check_stop({0, y, above}, {0, y, 0.01f});
+        tiles.check_stop({0, y - above, above}, {0, y, 0.01f});
+    });
+}
+
 TEST_CASE("a large ground under thin tiles does not open their seam") {
     struct Ground {
         float half, thick;
