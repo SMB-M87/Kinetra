@@ -1760,6 +1760,209 @@ TEST_CASE("a ray from the foot of a wall is stopped by thin panels just before t
                 }
 }
 
+SolidScene block_before_a_rise(float slope) {
+    const float top = 10 * slope;
+    SolidScene scene;
+    scene.insert(Solid{Field{{.x = {-20, 10, 20}, .y = {-20, 20}, .bottom = -1},
+                             std::vector{0.f, 0.f, top, 0.f, 0.f, top}}});
+    scene.insert(Solid{box_block({10, 2, 0.25f}), {{0, 0, -0.25f}, {}}});
+    return scene;
+}
+
+TEST_CASE("a level ray along a flush block goes on under a low slat to where the field rises") {
+    std::mt19937 random{937};
+    SolidScene scene = block_before_a_rise(0.0002f);
+    scene.insert(Solid{box_block({0.001f, 3, 0.01f}), {{9.9f, 0, 0.01f + 3 * promised_rounding * 20}, {}}});
+    for (int i = 0; i < 40; ++i) {
+        CAPTURE(i);
+        const float ahead = uniform_between(random, 0.15f, 1.4f),
+                    aside = uniform_between(random, -0.6f, 0.6f);
+        const auto hit = scene.cast({{10 - ahead, 0, 0}, {std::cos(aside), std::sin(aside), 0}});
+        REQUIRE(hit);
+        CHECK(hit->distance >= ahead / std::cos(aside) - 0.01f);
+        CHECK(hit->surface.normal.z > 0.999f);
+    }
+}
+
+TEST_CASE("a level ray along a flush block is stopped by a leaning plate thinner than rounding") {
+    std::mt19937 random{939};
+    for (int i = 0; i < 40; ++i) {
+        CAPTURE(i);
+        const float ahead = uniform_between(random, 0.3f, 1.4f),
+                    plate = ahead * uniform_between(random, 0.2f, 0.8f);
+        SolidScene scene = block_before_a_rise(0.0002f);
+        scene.insert(Solid{box_block({0.125f * promised_rounding * 20, 0.1f, 0.05f}),
+                           {{10 - ahead + plate, 0, 0}, rotation_about({0, 0, 1}, 1.3f)}});
+        const auto hit = scene.cast({{10 - ahead, 0, 0}, {1, 0, 0}});
+        REQUIRE(hit);
+        CHECK(std::abs(hit->distance - plate) <= 10 * promised_rounding * 20);
+    }
+}
+
+TEST_CASE("a level ray out of a corner is stopped by thin panels just before the wall") {
+    std::mt19937 random{930};
+    for (const float ground : {100.f, 500.f})
+        for (const float gap : {0.5f, 1.f, 1.5f})
+            for (int i = 0; i < 40; ++i) {
+                CAPTURE(ground);
+                CAPTURE(gap);
+                CAPTURE(i);
+                const float tolerance = promised_rounding * ground;
+                const float before = gap * tolerance, thick = 2.5f * tolerance;
+                const float seam = uniform_between(random, 0.1f, 1);
+                PlacedSolids corner{{{}, rotation_about({0, 0, 1}, uniform_between(random, -pi, pi))}};
+                corner.add(box_block({ground, ground, 0.5f}), {0, 0, -0.5f});
+                corner.add(box_block({0.5f, 2, 1}), {-0.5f, 2, 1});
+                corner.add(box_block({2, 0.5f, 1}), {2, -0.5f, 1});
+                corner.add(box_block({thick / 2, seam / 2, 1}), {before + thick / 2, seam / 2, 1});
+                corner.add(box_block({thick / 2, 1, 1}), {before + thick / 2, seam + 1, 1});
+                const float aside = uniform_between(random, 0.1f, 1.4f);
+                CAPTURE(aside);
+                const Vec3 way{std::cos(aside), std::sin(aside), 0};
+                const auto hit = scene_of(corner.solids).cast(corner.ray({}, way), 1);
+                REQUIRE(hit);
+                CHECK(hit->distance <= (before + rounding_of(corner.solids, hit->center)) / way.x);
+            }
+}
+
+TEST_CASE("a ray along the wall of a corner is stopped by thin panels that it drifts into") {
+    std::mt19937 random{931};
+    for (int i = 0; i < 60; ++i) {
+        CAPTURE(i);
+        const float tolerance = promised_rounding * 500, thick = 4 * tolerance, rise = 0.012f;
+        const float meets = tolerance / rise, seam = meets * uniform_between(random, 0.2f, 0.6f);
+        PlacedSolids corner;
+        corner.add(box_block({250, 250, 0.5f}), {250, 250, -0.5f});
+        corner.add(box_block({1, 2, 1}), {-1, 2, 1});
+        corner.add(box_block({2, 1, 1}), {2, -1, 1});
+        corner.add(box_block({thick / 2, seam / 2, 1}), {tolerance + thick / 2, seam / 2, 1});
+        corner.add(box_block({thick / 2, 2, 1}), {tolerance + thick / 2, seam + 2, 1});
+        const auto hit = scene_of(corner.solids).cast({{}, {rise, 1, 0}}, 1);
+        REQUIRE(hit);
+        CHECK(hit->distance <= meets + tolerance / rise);
+    }
+}
+
+TEST_CASE("a ray that drifts from a wall is stopped by a panel behind the end of a block") {
+    std::mt19937 random{938};
+    constexpr float tolerance = promised_rounding * 60;
+    for (int i = 0; i < 60; ++i) {
+        CAPTURE(i);
+        const float aside = uniform_between(random, 0.008f, 0.018f), gap = 2.25f * tolerance;
+        CAPTURE(aside);
+        const float meets = gap / aside, end = uniform_between(random, 0.12f, 0.18f) * meets;
+        PlacedSolids wall;
+        wall.add(box_block({30, 30, 0.5f}), {30, 30, -0.5f});
+        wall.add(box_block({1, 2, 1}), {-1, 2, 1});
+        wall.add(box_block({1, end / 2, 1}), {gap + 1, end / 2, 1});
+        wall.add(box_block({2.5f * tolerance, 2, 1}), {gap + 2.5f * tolerance, end + 2, 1});
+        const auto hit = scene_of(wall.solids).cast({{}, {aside, 1, 0}}, 1);
+        REQUIRE(hit);
+        CHECK(std::abs(hit->distance - meets) <= 1.5f * tolerance / aside);
+        CHECK(hit->surface.normal.x < -0.999f);
+    }
+}
+
+TEST_CASE("a level ray out of a corner is stopped by a thin screen further on") {
+    std::mt19937 random{935};
+    constexpr float tolerance = promised_rounding * 500;
+    for (int i = 0; i < 60; ++i) {
+        CAPTURE(i);
+        const float ahead = uniform_between(random, 64, 200) * tolerance;
+        const float thick = uniform_between(random, 1, 2) * tolerance;
+        PlacedSolids corner{{{}, random_rotation(random)}};
+        corner.add(box_block({250, 250, 0.5f}), {250, 250, -0.5f});
+        corner.add(box_block({0.5f, 2, 1}), {-0.5f, 2, 1});
+        corner.add(box_block({2, 0.5f, 1}), {2, -0.5f, 1});
+        corner.add(box_block({thick / 2, 2, 1}), {ahead + thick / 2, 2, 1});
+        const float aside = uniform_between(random, 0.6f, 0.9f);
+        CAPTURE(aside);
+        const Vec3 way{std::cos(aside), std::sin(aside), 0};
+        const auto hit = scene_of(corner.solids).cast(corner.ray({}, way), 1);
+        REQUIRE(hit);
+        CHECK(std::abs(hit->distance - ahead / way.x) <= rounding_of(corner.solids, hit->center) / way.x);
+        corner.check_surface(*hit, {-1, 0, 0});
+    }
+}
+
+TEST_CASE("a ray along a wall is stopped by a screen that it slowly drifts into") {
+    std::mt19937 random{936};
+    constexpr float tolerance = promised_rounding * 500;
+    for (int i = 0; i < 60; ++i) {
+        CAPTURE(i);
+        const float aside = uniform_between(random, 0.02f, 0.06f), meets = 2 * tolerance / aside;
+        CAPTURE(aside);
+        const float start = uniform_between(random, 0.3f, 0.9f) * meets;
+        PlacedSolids wall;
+        wall.add(box_block({250, 250, 0.5f}), {250, 250, -0.5f});
+        wall.add(box_block({2, 1, 1}), {2, -1, 1});
+        wall.add(box_block({1.5f * tolerance, 1, 1}), {3.5f * tolerance, start + 1, 1});
+        const auto hit = scene_of(wall.solids).cast({{}, {aside, 1, 0}}, 1);
+        REQUIRE(hit);
+        CHECK(std::abs(hit->distance - meets) <= 2 * tolerance / aside);
+        CHECK(dot(hit->surface.normal, Vec3{-1, 0, 0}) > 0.999f);
+    }
+}
+
+TEST_CASE("a ray that leaves a corner almost along its wall goes on to the block ahead") {
+    std::mt19937 random{932};
+    for (const float rise : {0.005f, 0.007f, 0.009f})
+        for (const bool up : {false, true})
+            for (int i = 0; i < 40; ++i) {
+                CAPTURE(rise);
+                CAPTURE(up);
+                CAPTURE(i);
+                const float ahead = uniform_between(random, 0.003f, 0.1f);
+                const float turn = uniform_between(random, -pi, pi);
+                PlacedSolids corner{{{}, rotation_about({0, 0, 1}, turn)}};
+                corner.add(box_block({20, 20, 0.5f}), {20, 20, -0.5f});
+                corner.add(box_block({2, 0.5f, 1}), {2, -0.5f, 1});
+                corner.add(box_block({1, 2, 1}), {ahead + 1, 2, 1});
+                const Vec3 way = up ? Vec3{1, 0, rise} : Vec3{1, rise, 0};
+                const auto hit = scene_of(corner.solids).cast(corner.ray({}, way), 1);
+                REQUIRE(hit);
+                CHECK(std::abs(hit->distance - ahead) <= rounding_of(corner.solids, hit->center));
+                corner.check_surface(*hit, {-1, 0, 0});
+            }
+}
+
+TEST_CASE("a ray from inside a block, on the edge of another, meets a face it goes into") {
+    std::mt19937 random{933};
+    PlacedSolids blocks;
+    blocks.add(box_block({0.5f, 2, 2}), {0, -2, 0});
+    blocks.add(box_block({2, 2, 2}), {2, -2, -2});
+    const SolidScene scene = scene_of(blocks.solids);
+    for (int i = 0; i < 200; ++i) {
+        CAPTURE(i);
+        const Vec3 from{0, -uniform_between(random, 0.002f, 0.1f), 0};
+        const Vec3 way = random_point(random, {0.05f, 0.05f, -1}, {1, 1, -0.05f});
+        const auto hit = scene.cast({from, way});
+        REQUIRE(hit);
+        CHECK(hit->distance <= rounding_of(blocks.solids, from));
+        CHECK(dot(hit->surface.normal, way) < 0);
+    }
+}
+
+TEST_CASE("a steep ray from the foot of a wall into the seam of two blocks against it meets their faces") {
+    std::mt19937 random{934};
+    for (int i = 0; i < 100; ++i) {
+        CAPTURE(i);
+        const Vec3 at = random_direction(random) * (i % 2 == 0 ? 0.f : 30.f);
+        PlacedSolids foot{{at, random_rotation(random)}};
+        foot.add(box_block({1, 2, 0.5f}), {-1, 0, -0.5f});
+        foot.add(box_block({1, 2, 1}), {-1, 0, 1});
+        for (const float side : {-1.f, 1.f})
+            foot.add(box_block({1, 1, 1.5f}), {1, side, 0.5f});
+        const float rise = uniform_between(random, 60, 68) * pi / 180;
+        CAPTURE(rise);
+        const Vec3 way{std::cos(rise), 0, std::sin(rise)};
+        const auto hit = scene_of(foot.solids).cast(foot.ray({}, way), 1);
+        REQUIRE(hit);
+        CHECK(hit->distance <= rounding_of(foot.solids, hit->center) / way.x);
+        foot.check_surface(*hit, {-1, 0, 0});
+    }
+}
+
 TEST_CASE("a ray out of the crease of a groove goes on, however narrow the groove is") {
     for (const float degrees : {5.f, 10.f, 20.f, 30.f}) {
         CAPTURE(degrees);
@@ -2479,27 +2682,39 @@ TEST_CASE("a ray that starts on a seam meets the face its solids share") {
 }
 
 TEST_CASE("a ray onto a face that solids share costs about as much as onto one of them") {
-    const auto fastest = [](const SolidScene &scene) {
+    const auto fastest = [](const SolidScene &scene, int rays, auto next_ray) {
         auto best = std::chrono::steady_clock::duration::max();
         for (int round = 0; round < 5; ++round) {
             std::mt19937 random{926};
             int hits = 0;
             const auto start = std::chrono::steady_clock::now();
-            for (int i = 0; i < 100; ++i) {
-                const Vec3 on = random_point(random, {-0.4f, -0.4f, 0}, {0.4f, 0.4f, 0});
-                const Vec3 from = random_point(random, {-1, -1, 0.5f}, {1, 1, 2});
-                hits += scene.cast({from, on - from}).has_value();
+            for (int i = 0; i < rays; ++i) {
+                const auto hit = scene.cast(next_ray(random));
+                hits += hit && hit->distance > 0;
             }
             best = std::min(best, std::chrono::steady_clock::now() - start);
-            REQUIRE(hits == 100);
+            REQUIRE(hits == rays);
         }
         return best;
     };
+    const auto down = [](std::mt19937 &random) {
+        const Vec3 on = random_point(random, {-0.4f, -0.4f, 0}, {0.4f, 0.4f, 0});
+        const Vec3 from = random_point(random, {-1, -1, 0.5f}, {1, 1, 2});
+        return Ray3{from, on - from};
+    };
     SolidScene floor;
     floor.insert(Solid{box_block({5, 5, 0.5f}), {{0, 0, -0.5f}, {}}});
-    const auto alone = fastest(floor);
+    const auto alone = fastest(floor, 100, down);
     floor.insert(Solid{box_block({0.5f, 0.5f, 0.25f}), {{0, 0, -0.25f}, {}}});
-    CHECK(fastest(floor) < 40 * alone);
+    CHECK(fastest(floor, 100, down) < 40 * alone);
+
+    const auto level = [](std::mt19937 &random) {
+        const Vec3 from{10 - uniform_between(random, 0.02f, 0.2f), uniform_between(random, -1, 1), 0};
+        const float aside = uniform_between(random, -0.6f, 0.6f);
+        return Ray3{from, {std::cos(aside), std::sin(aside), 0}};
+    };
+    CHECK(fastest(block_before_a_rise(0.0005f), 40, level) <
+          10 * fastest(block_before_a_rise(0.05f), 40, level));
 }
 
 TEST_CASE("a query allocates nothing when the caller's list has room") {
