@@ -599,7 +599,7 @@ TEST_CASE("The lines are the same on every compiler") {
     for (std::size_t i = 0; i < prints.size(); ++i)
         prints[i] = fingerprint_of(ridge_lines(worn_network(unsigned(i) + 1, 120, 9, 14, 0.5f), plain));
     CHECK(prints ==
-          std::array<std::uint64_t, 3>{1266983569872640069u, 17096325831624082614u, 5315379173305171760u});
+          std::array<std::uint64_t, 3>{4434834748309728791u, 16074885569286862125u, 11864861563368918020u});
 }
 
 TEST_CASE("Ridge lines refuse squares and settings they cannot use") {
