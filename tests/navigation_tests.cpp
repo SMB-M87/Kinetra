@@ -138,6 +138,38 @@ TEST_CASE("a route around a box is the same at every scale and away from the ori
     }
 }
 
+TEST_CASE("a corridor one cell wide is followed in each of the eight grid directions") {
+    const Vec2 steps[]{{1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}};
+    for (std::size_t heading = 0; heading < 8; ++heading)
+        for (const std::size_t turn : {std::size_t{1}, std::size_t{7}}) {
+            CAPTURE(heading);
+            CAPTURE(turn);
+            const Vec2 start{0, 0}, corner = steps[heading] * 4.f;
+            const Vec2 onward = steps[(heading + turn) % 8], goal = corner + onward * 4.f;
+            std::vector<Vec2> corridor;
+            for (int i = 0; i <= 4; ++i) {
+                corridor.push_back(steps[heading] * float(i));
+                corridor.push_back(corner + onward * float(i));
+            }
+            std::vector<Body> posts;
+            for (int y = -9; y <= 9; ++y)
+                for (int x = -9; x <= 9; ++x) {
+                    Body post;
+                    post.position = {float(x), float(y)};
+                    post.radius = 0.4f;
+                    bool open = false;
+                    for (const Vec2 cell : corridor)
+                        open = open || distance(cell, post.position) == 0;
+                    if (!open)
+                        posts.push_back(post);
+                }
+            Navigation navigation(1, 0.1f);
+            navigation.rebuild({{-9, -9}, {9, 9}}, posts);
+            check_route(frames[0], navigation.path(start, goal), {corner, goal});
+            check_route(frames[0], navigation.any_angle_path(start, goal), {corner, goal});
+        }
+}
+
 TEST_CASE("a start inside the envelope departs two grid steps at every scale") {
     for (const Frame &frame : frames) {
         CAPTURE(frame.scale);

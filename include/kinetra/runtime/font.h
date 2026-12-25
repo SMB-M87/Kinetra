@@ -72,7 +72,7 @@ constexpr char32_t next_code_point(std::string_view text, std::size_t &at) {
 }
 
 constexpr const FontGlyph &glyph(char32_t code) {
-    const auto find = [](char32_t wanted) -> const FontGlyph * {
+    const auto find = [](char32_t wanted) {
         std::size_t low = 0, high = std::size(detail::font_glyphs);
         while (low < high) {
             const std::size_t middle = (low + high) / 2;
@@ -82,11 +82,11 @@ constexpr const FontGlyph &glyph(char32_t code) {
                 high = middle;
         }
         return low < std::size(detail::font_glyphs) && detail::font_glyphs[low].code == wanted
-                   ? &detail::font_glyphs[low]
-                   : nullptr;
+                   ? low
+                   : std::size(detail::font_glyphs);
     };
-    const FontGlyph *found = find(code);
-    return found ? *found : *find(replacement);
+    const std::size_t found = find(code);
+    return detail::font_glyphs[found < std::size(detail::font_glyphs) ? found : find(replacement)];
 }
 
 constexpr int kerning(char32_t left, char32_t right) {
