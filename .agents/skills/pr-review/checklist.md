@@ -129,6 +129,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **Trial: when an exact geometric check guards a call made every frame, test it on a valid shape after turning it and moving it far from the origin**: rounding can break a property that the caller's own data has (case: SMB-M87/Kinetra#700; look again at the v0.3.0 retro).
 - **Trial: when a tolerance of the widest solid is applied to every solid, test a solid only 2 to 5 of those tolerances thick beside it**: a ray passes through it (case: SMB-M87/Kinetra#944; look again at the v0.3.0 retro).
 - **Trial: when a condition must hold for every solid beside a ray, test a ray that only skims one of them**, on both sides of the threshold: that one solid decides for all (case: SMB-M87/Kinetra#944; look again at the v0.3.0 retro).
+- **Trial: when a search may go on from the same state again, count its turns in a scene where that state lasts for metres**, such as a ray that skims a gentle rise (case: SMB-M87/Kinetra#944; look again at the v0.3.0 retro).
 - **Keep assertion operands printable** when replacing scalar checks with value types, so failures show values.
 - **Give a file that a test writes a name of its own process**, with the process id in it: CTest runs each doctest case as a process, several at a time, and a shared name makes them fail at random (case: SMB-M87/Kinetra-Lab#1479).
 - **Compare a text file a test reads by its content, never its bytes**: Windows writes `\r\n`.
