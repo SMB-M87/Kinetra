@@ -55,7 +55,7 @@ Roles also keep each session small. Every tool call reads the session's [whole c
 
 **A tester** is a session for a *Full* pull request, before the reviewer. It reads what the issue wants, tries to break the change, pushes tests to the worker's branch and reports `tests pushed <sha>: …`. The worker then repairs the code, never the tests.
 
-**A reviewer** is a session that starts at *Full* when the tester's findings are solved. It posts its review and answers `approve` or `changes: …` ([pr-review](Skill-pr-review)). The user can also ask for a review of any pull request.
+**A reviewer** is a session that starts at *Full* when the tester's findings are solved and CI is green on that commit. It reads CI as the evidence that the change builds, so started earlier it could only stop. It posts its review and answers `approve` or `changes: …` ([pr-review](Skill-pr-review)). The user can also ask for a review of any pull request.
 
 **A writer** is a subagent that starts when a pull request merges. It brings the wiki of both repositories up to date, or says in one line that nothing needs explaining. A change in both repositories gets one writer, started by whoever merged last ([writer](Skill-writer)).
 
