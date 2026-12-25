@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <numeric>
 #include <stdexcept>
@@ -181,7 +182,7 @@ std::vector<double> blurred(const std::vector<double> &values, const Neighbors &
 }
 
 std::vector<char> on_ridge(const std::vector<Square> &squares, const Neighbors &neighbors) {
-    constexpr double beside_a_ridge = 0.75;
+    constexpr double beside_a_ridge = 0.75, level = 0.9;
     constexpr int ridge_reach = 3;
     std::vector<double> values(squares.size());
     std::transform(squares.begin(), squares.end(), values.begin(), [](const Square &s) { return s.value; });
@@ -192,11 +193,26 @@ std::vector<char> on_ridge(const std::vector<Square> &squares, const Neighbors &
             at = neighbors[std::size_t(at)][std::size_t(direction)];
         return at == none ? 0 : values[std::size_t(at)];
     };
+    const auto on_level_ground = [&](std::size_t i, int direction) {
+        double lowest = squares[i].value, highest = lowest;
+        for (const int side : {direction, opposite(direction)}) {
+            auto at = Index(i);
+            for (int step = 0; step < ridge_reach; ++step) {
+                at = neighbors[std::size_t(at)][std::size_t(side)];
+                if (at == none)
+                    break;
+                lowest = std::min(lowest, squares[std::size_t(at)].value);
+                highest = std::max(highest, squares[std::size_t(at)].value);
+            }
+        }
+        return lowest >= level * highest;
+    };
     std::vector<char> ridge(squares.size());
     for (std::size_t i = 0; i < squares.size(); ++i)
-        for (int direction = 0; direction < directions / 2; ++direction)
-            if (std::max(away(i, direction), away(i, opposite(direction))) < beside_a_ridge * values[i])
-                ridge[i] = 1;
+        for (int direction = 0; direction < directions / 2 && !ridge[i]; ++direction)
+            ridge[i] =
+                std::max(away(i, direction), away(i, opposite(direction))) < beside_a_ridge * values[i] &&
+                !on_level_ground(i, direction);
     return ridge;
 }
 
@@ -215,49 +231,70 @@ constexpr std::array<bool, 256> removable_shapes() {
     return result;
 }
 
+constexpr int straight_depth = 3;
+constexpr int slanted_depth = 4;
+
+std::vector<int> depths_of(const Neighbors &neighbors) {
+    std::vector<int> depths(neighbors.size(), std::numeric_limits<int>::max());
+    const auto look = [&](std::size_t i, int direction) {
+        const Index other = neighbors[i][std::size_t(direction)];
+        depths[i] = std::min(depths[i], (other == none ? 0 : depths[std::size_t(other)]) +
+                                            (straight(direction) ? straight_depth : slanted_depth));
+    };
+    for (std::size_t i = 0; i < neighbors.size(); ++i)
+        for (int direction = 0; direction < directions; ++direction)
+            if (direction >= directions / 2 || neighbors[i][std::size_t(direction)] == none)
+                look(i, direction);
+    for (std::size_t i = neighbors.size(); i-- > 0;)
+        for (int direction = 0; direction < directions / 2; ++direction)
+            look(i, direction);
+    return depths;
+}
+
 class Thinning {
   public:
-    Thinning(const std::vector<Square> &squares, const Neighbors &neighbors)
-        : squares_(squares), neighbors_(neighbors), kept_(squares.size(), 1), listed_(squares.size()) {}
+    explicit Thinning(const Neighbors &neighbors)
+        : neighbors_(neighbors), kept_(neighbors.size(), 1), listed_(neighbors.size()) {}
 
-    void peel(const std::vector<char> *spared) {
-        std::vector<Index> next;
-        for (std::size_t i = 0; i < squares_.size(); ++i)
-            if (kept_[i])
-                next.push_back(Index(i));
-        std::array<std::vector<Index>, 4> turns;
-        while (!next.empty()) {
-            for (auto &turn : turns)
-                turn.clear();
-            for (const Index i : next) {
-                listed_[std::size_t(i)] = 0;
-                if (kept_[std::size_t(i)] && (!spared || !(*spared)[std::size_t(i)]) && on_edge(i))
-                    turns[turn_of(i)].push_back(i);
+    void peel(const std::vector<int> &turns, const std::vector<char> *spared) {
+        const auto may_go = [&](Index i) { return kept(i) && !(spared && (*spared)[std::size_t(i)]); };
+        std::vector<std::vector<Index>> waiting;
+        for (std::size_t i = 0; i < turns.size(); ++i)
+            if (may_go(Index(i))) {
+                const auto turn = std::size_t(turns[i]);
+                if (turn >= waiting.size())
+                    waiting.resize(turn + 1);
+                waiting[turn].push_back(Index(i));
             }
-            next.clear();
-            for (const auto &turn : turns)
-                for (const Index i : turn)
-                    if (removable(i)) {
+        std::vector<Index> going, gone;
+        for (std::size_t turn = 0; turn < waiting.size(); ++turn) {
+            std::vector<Index> &next = waiting[turn];
+            while (!next.empty()) {
+                gone.clear();
+                for (int side = 0; side < directions; side += 2) {
+                    going.clear();
+                    std::copy_if(next.begin(), next.end(), std::back_inserter(going), [&](Index i) {
+                        return kept(i) && !kept(neighbors_[std::size_t(i)][std::size_t(side)]) &&
+                               removable(i);
+                    });
+                    for (const Index i : going)
                         kept_[std::size_t(i)] = 0;
-                        for (const Index other : neighbors_[std::size_t(i)])
-                            if (other != none && !std::exchange(listed_[std::size_t(other)], char{1}))
-                                next.push_back(other);
-                    }
+                    gone.insert(gone.end(), going.begin(), going.end());
+                }
+                next.clear();
+                for (const Index i : gone)
+                    for (const Index other : neighbors_[std::size_t(i)])
+                        if (may_go(other) && turns[std::size_t(other)] <= int(turn) &&
+                            !std::exchange(listed_[std::size_t(other)], char{1}))
+                            next.push_back(other);
+                for (const Index i : next)
+                    listed_[std::size_t(i)] = 0;
+            }
         }
     }
     bool kept(Index i) const { return i != none && kept_[std::size_t(i)]; }
 
   private:
-    std::size_t turn_of(Index i) const {
-        const std::int64_t key = squares_[std::size_t(i)].key;
-        return std::size_t((key / row_step % 2) * 2 + key % 2);
-    }
-    bool on_edge(Index i) const {
-        for (int direction = 0; direction < directions; direction += 2)
-            if (!kept(neighbors_[std::size_t(i)][std::size_t(direction)]))
-                return true;
-        return false;
-    }
     bool removable(Index i) const {
         static constexpr auto shapes = removable_shapes();
         std::size_t around = 0;
@@ -266,34 +303,14 @@ class Thinning {
         return shapes[around];
     }
 
-    const std::vector<Square> &squares_;
     const Neighbors &neighbors_;
     std::vector<char> kept_, listed_;
 };
 
-std::vector<int> depths_of(const Neighbors &neighbors) {
-    std::vector<int> depths(neighbors.size());
-    std::vector<Index> queue;
-    queue.reserve(neighbors.size());
-    for (std::size_t i = 0; i < neighbors.size(); ++i)
-        for (int direction = 0; direction < directions; direction += 2)
-            if (depths[i] == 0 && neighbors[i][std::size_t(direction)] == none) {
-                depths[i] = 1;
-                queue.push_back(Index(i));
-            }
-    for (std::size_t head = 0; head < queue.size(); ++head)
-        for (const Index other : neighbors[std::size_t(queue[head])])
-            if (other != none && depths[std::size_t(other)] == 0) {
-                depths[std::size_t(other)] = depths[std::size_t(queue[head])] + 1;
-                queue.push_back(other);
-            }
-    return depths;
-}
-
 struct Spot {
     double x{}, y{}, value{}, shift_x{}, shift_y{};
     int squares{1};
-    int depth{};
+    double depth{}, depth_around{};
     bool ridge{};
     void absorb(const Spot &other) {
         x += other.x;
@@ -302,6 +319,7 @@ struct Spot {
         shift_y += other.shift_y;
         value = std::max(value, other.value);
         depth = std::max(depth, other.depth);
+        depth_around = std::max(depth_around, other.depth_around);
         ridge = ridge || other.ridge;
         squares += other.squares;
     }
@@ -318,35 +336,45 @@ struct Moments {
     }
 };
 
-std::vector<Moments> moments_of(const std::vector<Square> &squares) {
-    constexpr int window = 2;
-    std::vector<Moments> moments(squares.size());
-    for (std::size_t i = 0; i < squares.size(); ++i)
-        moments[i].add(squares[i].value, {});
-    for (int row = 0; row <= window; ++row)
-        for (int column = row == 0 ? 1 : -window; column <= window; ++column)
-            visit_pairs(squares, {row, column}, [&](Index a, Index b) {
-                moments[std::size_t(a)].add(squares[std::size_t(b)].value, {row, column});
-                moments[std::size_t(b)].add(squares[std::size_t(a)].value, {-row, -column});
-            });
+Moments moments_around(Index middle, const std::vector<Square> &squares, const Neighbors &neighbors) {
+    constexpr int side = 5;
+    std::array<bool, std::size_t(side) * side> seen{};
+    Moments moments;
+    const auto reach = [&](Index at, GridCell step) {
+        if (at != none && !std::exchange(seen[std::size_t((step.row + 2) * side + step.column + 2)], true))
+            moments.add(squares[std::size_t(at)].value, step);
+    };
+    const auto reach_around = [&](Index at, GridCell from) {
+        for (std::size_t direction = 0; direction < steps.size(); ++direction)
+            reach(neighbors[std::size_t(at)][direction],
+                  {from.row + steps[direction].row, from.column + steps[direction].column});
+    };
+    reach(middle, {});
+    reach_around(middle, {});
+    for (std::size_t direction = 0; direction < steps.size(); ++direction)
+        if (const Index beside = neighbors[std::size_t(middle)][direction]; beside != none)
+            reach_around(beside, steps[direction]);
     return moments;
 }
 
 class LineGraph {
   public:
     LineGraph(const std::vector<Square> &squares, const Neighbors &neighbors, const std::vector<char> &ridge,
-              const Thinning &thinning) {
-        const std::vector<int> depths = depths_of(neighbors);
-        const std::vector<Moments> moments = moments_of(squares);
+              const std::vector<int> &depths, const Thinning &thinning) {
         std::vector<Index> spot_of(squares.size(), none);
         for (std::size_t i = 0; i < squares.size(); ++i) {
             if (!thinning.kept(Index(i)))
                 continue;
             spot_of[i] = Index(spots_.size());
             const GridCell cell = cell_of(squares[i].key);
-            const Moments &around = moments[i];
+            const Moments around = moments_around(Index(i), squares, neighbors);
+            int deepest = depths[i];
+            for (const Index other : neighbors[i])
+                if (other != none)
+                    deepest = std::max(deepest, depths[std::size_t(other)]);
             spots_.push_back({double(cell.column), double(cell.row), around.highest, around.x / around.weight,
-                              around.y / around.weight, 1, depths[i], ridge[i] != 0});
+                              around.y / around.weight, 1, double(depths[i]) / straight_depth,
+                              double(deepest) / straight_depth, ridge[i] != 0});
         }
         std::vector<Joint> joints;
         for (std::size_t i = 0; i < squares.size(); ++i) {
@@ -367,13 +395,14 @@ class LineGraph {
     }
 
     void prune(int shortest) {
-        while (prune_once(shortest)) {
-        }
+        do
+            trim_ends();
+        while (prune_once(shortest));
     }
 
     void merge_near_crossings() {
         std::vector<std::vector<Index>> nearest(spots_.size());
-        const int longest = deepest_spot() + 1;
+        const double longest = deepest_spot() + 1;
         for (std::size_t i = 0; i < spots_.size(); ++i) {
             if (joined(Index(i)).size() < 3)
                 continue;
@@ -381,10 +410,11 @@ class LineGraph {
                 std::vector<Index> path = walk(Index(i), next, longest);
                 const Index other = path.back();
                 if (other == Index(i) || joined(other).size() < 3 ||
-                    int(path.size()) > std::min(spots_[i].depth, at(other).depth) + 1)
+                    length_of(path) > std::min(spots_[i].depth_around, at(other).depth_around) + 1)
                     continue;
                 std::vector<Index> &best = nearest[i];
-                if (best.empty() || std::pair(path.size(), other) < std::pair(best.size(), best.back()))
+                if (best.empty() ||
+                    std::pair(length_of(path), other) < std::pair(length_of(best), best.back()))
                     best = std::move(path);
             }
         }
@@ -403,15 +433,44 @@ class LineGraph {
     }
 
     void trim_ends() {
+        constexpr double least_slope = 0.5;
+        constexpr std::size_t look_ahead = 3;
         std::vector<Index> groups = every_spot();
         for (std::size_t i = 0; i < spots_.size(); ++i) {
             if (joined(Index(i)).size() != 1)
                 continue;
-            Index node = Index(i), next = joined(node).front();
-            while (joined(next).size() == 2 && at(next).depth > at(node).depth) {
-                groups[std::size_t(node)] = none;
-                node = std::exchange(next, other_side(node, next));
+            std::vector<Index> path =
+                walk(Index(i), joined(Index(i)).front(), std::numeric_limits<double>::infinity());
+            if (joined(path.back()).size() > 2)
+                path.pop_back();
+            std::size_t end = 0;
+            double length = 0;
+            for (std::size_t ahead = 1; ahead < path.size() && ahead <= end + look_ahead; ++ahead) {
+                length += apart(path[ahead - 1], path[ahead]);
+                if (at(path[ahead]).depth - at(path[end]).depth >= least_slope * length) {
+                    end = ahead;
+                    length = 0;
+                }
             }
+            for (std::size_t step = 0; step < end; ++step)
+                groups[std::size_t(path[step])] = none;
+        }
+        regroup(groups);
+    }
+
+    void gather_patches() {
+        const auto longest = [](double depth) { return depth / 2 + 1; };
+        const double longest_anywhere = longest(deepest_spot());
+        std::vector<Index> groups = every_spot();
+        for (std::size_t i = 0; i < spots_.size(); ++i) {
+            if (joined(Index(i)).size() != 1)
+                continue;
+            const std::vector<Index> path = walk(Index(i), joined(Index(i)).front(), longest_anywhere);
+            if (joined(path.back()).size() != 1 || length_of(path) > longest(deepest_of(path)))
+                continue;
+            const Index first = *std::min_element(path.begin(), path.end());
+            for (const Index node : path)
+                groups[std::size_t(node)] = first;
         }
         regroup(groups);
     }
@@ -570,10 +629,28 @@ class LineGraph {
         join(std::move(joints));
     }
 
-    std::vector<Index> walk(Index start, Index next, int longest) const {
+    double apart(Index a, Index b) const {
+        const double x = std::abs(at(a).x - at(b).x), y = std::abs(at(a).y - at(b).y);
+        return std::max(x, y) + std::min(x, y) * (slanted_depth - straight_depth) / straight_depth;
+    }
+    double length_of(const std::vector<Index> &path) const {
+        double length = 0;
+        for (std::size_t i = 1; i < path.size(); ++i)
+            length += apart(path[i - 1], path[i]);
+        return length;
+    }
+    double deepest_of(const std::vector<Index> &path) const {
+        double deepest = 0;
+        for (const Index node : path)
+            deepest = std::max(deepest, at(node).depth);
+        return deepest;
+    }
+    std::vector<Index> walk(Index start, Index next, double longest) const {
         std::vector<Index> path{start, next};
-        while (int(path.size()) < longest && joined(path.back()).size() == 2)
+        for (double length = apart(start, next); length <= longest && joined(path.back()).size() == 2;) {
             path.push_back(other_side(path[path.size() - 2], path.back()));
+            length += apart(path[path.size() - 2], path.back());
+        }
         return path;
     }
 
@@ -596,39 +673,62 @@ class LineGraph {
         regroup(groups);
     }
 
-    int deepest_spot() const {
-        int deepest = 0;
+    double deepest_spot() const {
+        double deepest = 0;
         for (const Spot &spot : spots_)
-            deepest = std::max(deepest, spot.depth);
+            deepest = std::max(deepest, spot.depth_around);
         return deepest;
     }
 
-    bool prune_once(int shortest) {
-        std::vector<Index> groups = every_spot();
-        const int longest = 2 * deepest_spot() + shortest + 1;
-        bool pruned = false;
+    struct Branch {
+        Index crossing{};
+        double length{};
+        std::vector<Index> path;
+    };
+
+    std::vector<Branch> short_branches(int shortest) const {
+        constexpr double corner_on_ridge = 1.5, corner = 2;
+        const double longest = corner * deepest_spot() + shortest;
+        std::vector<Branch> branches;
         for (std::size_t i = 0; i < spots_.size(); ++i) {
             if (joined(Index(i)).size() != 1)
                 continue;
             std::vector<Index> path = walk(Index(i), joined(Index(i)).front(), longest);
-            if (joined(path.back()).size() < 3)
+            const Index crossing = path.back();
+            if (joined(crossing).size() < 3)
                 continue;
-            int depth = 0, on_ridge = 0;
-            for (const Index node : path) {
-                depth = std::max(depth, at(node).depth);
-                on_ridge += at(node).ridge;
-            }
-            const int widths = 2 * on_ridge > int(path.size()) ? 1 : 2;
-            if (int(path.size()) > widths * depth + shortest)
+            const auto on_ridge =
+                std::count_if(path.begin(), path.end(), [&](Index node) { return at(node).ridge; });
+            const double depths = 2 * on_ridge > std::ssize(path) ? corner_on_ridge : corner;
+            const double length = length_of(path);
+            if (length > depths * deepest_of(path) + shortest)
                 continue;
             path.pop_back();
-            for (const Index node : path)
-                groups[std::size_t(node)] = none;
-            pruned = true;
+            branches.push_back({crossing, length, std::move(path)});
         }
-        if (pruned)
-            regroup(groups);
-        return pruned;
+        return branches;
+    }
+
+    bool prune_once(int shortest) {
+        std::vector<Branch> branches = short_branches(shortest);
+        std::sort(branches.begin(), branches.end(), [](const Branch &a, const Branch &b) {
+            return std::tie(a.crossing, b.length, a.path.front()) <
+                   std::tie(b.crossing, a.length, b.path.front());
+        });
+        std::vector<Index> groups = every_spot();
+        for (std::size_t first = 0, end = 0; first < branches.size(); first = end) {
+            const Index crossing = branches[first].crossing;
+            while (end < branches.size() && branches[end].crossing == crossing)
+                ++end;
+            const std::size_t spared = end - first == joined(crossing).size() ? 2 : 0;
+            for (std::size_t i = first + spared; i < end; ++i)
+                for (const Index node : branches[i].path)
+                    groups[std::size_t(node)] = none;
+        }
+        if (branches.empty())
+            return false;
+        regroup(groups);
+        return true;
     }
 
     std::vector<Spot> spots_;
@@ -662,14 +762,15 @@ std::vector<RidgeLine> ridge_lines(std::span<const GridValue> squares, const Rid
                             settings.largest_filled_hole);
     const Neighbors neighbors = neighbors_of(filled);
     const std::vector<char> ridge = on_ridge(filled, neighbors);
-    Thinning thinning(filled, neighbors);
-    thinning.peel(&ridge);
-    thinning.peel(nullptr);
-    LineGraph graph(filled, neighbors, ridge, thinning);
+    const std::vector<int> depths = depths_of(neighbors);
+    Thinning thinning(neighbors);
+    thinning.peel(depths, &ridge);
+    thinning.peel(std::vector<int>(filled.size()), nullptr);
+    LineGraph graph(filled, neighbors, ridge, depths, thinning);
     graph.prune(settings.shortest_branch);
     graph.merge_near_crossings();
     graph.prune(settings.shortest_branch);
-    graph.trim_ends();
+    graph.gather_patches();
     graph.center();
     graph.smooth(settings.smoothing_rounds);
     return graph.lines(settings);
