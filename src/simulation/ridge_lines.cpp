@@ -608,26 +608,23 @@ class LineGraph {
         const int longest = 2 * deepest_spot() + shortest + 1;
         bool pruned = false;
         for (std::size_t i = 0; i < spots_.size(); ++i) {
-            if (joined(Index(i)).size() == 2)
+            if (joined(Index(i)).size() != 1)
                 continue;
-            for (const Index next : joined(Index(i))) {
-                std::vector<Index> path = walk(Index(i), next, longest);
-                int depth = 0, on_ridge = 0;
-                for (const Index node : path) {
-                    depth = std::max(depth, at(node).depth);
-                    on_ridge += at(node).ridge;
-                }
-                const bool branch = joined(Index(i)).size() == 1 && joined(path.back()).size() > 2;
-                const bool loop = path.back() == Index(i);
-                if (!(branch || loop) ||
-                    int(path.size()) > (2 * on_ridge > int(path.size()) ? 1 : 2) * depth + shortest)
-                    continue;
-                path.pop_back();
-                for (const Index node : path)
-                    if (branch || node != Index(i))
-                        groups[std::size_t(node)] = none;
-                pruned = true;
+            std::vector<Index> path = walk(Index(i), joined(Index(i)).front(), longest);
+            if (joined(path.back()).size() < 3)
+                continue;
+            int depth = 0, on_ridge = 0;
+            for (const Index node : path) {
+                depth = std::max(depth, at(node).depth);
+                on_ridge += at(node).ridge;
             }
+            const int widths = 2 * on_ridge > int(path.size()) ? 1 : 2;
+            if (int(path.size()) > widths * depth + shortest)
+                continue;
+            path.pop_back();
+            for (const Index node : path)
+                groups[std::size_t(node)] = none;
+            pruned = true;
         }
         if (pruned)
             regroup(groups);
