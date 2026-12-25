@@ -991,3 +991,102 @@ TEST_CASE("A branch that is too short once two meetings became one is dropped") 
         CHECK(line.points.size() >= 10);
     }
 }
+
+TEST_CASE("Low ground beside a ridge gets no line of its own, however wide and long the strip is") {
+    int strips = 0, with_more_lines = 0;
+    for (const int length : {60, 100, 300})
+        for (int width = 6; width <= 30; width += length == 300 ? 6 : 3)
+            for (const int height : {1, 2, 3})
+                for (int first = 0; first + height <= width; ++first) {
+                    CAPTURE(length);
+                    CAPTURE(width);
+                    CAPTURE(height);
+                    CAPTURE(first);
+                    std::mt19937 random(unsigned(first + 1));
+                    const auto strip = [&](float unevenness) {
+                        return ridge_lines(painted(width, length,
+                                                   [&](int row, int) {
+                                                       const float low =
+                                                           1 + unevenness * uniform_unit(random);
+                                                       return row >= first && row < first + height ? 4 : low;
+                                                   }),
+                                           plain);
+                    };
+                    const auto even = strip(0);
+                    CHECK(even.size() == 1);
+                    CHECK(even[0].points.size() > std::size_t(length - width - 4));
+                    ++strips;
+                    with_more_lines += strip(0.5f).size() != 1;
+                }
+    CHECK(strips > 1000);
+    CHECK(with_more_lines * 200 < strips);
+}
+
+TEST_CASE("Two lanes with low ground between them are tied once and get no line between them") {
+    for (const int length : {60, 100, 300})
+        for (int gap = 3; gap <= 14; ++gap) {
+            CAPTURE(length);
+            CAPTURE(gap);
+            const auto lines = ridge_lines(painted(gap + 6, length,
+                                                   [&](int row, int) {
+                                                       const bool lane = row == 1 || row == 2 ||
+                                                                         row == gap + 3 || row == gap + 4;
+                                                       return lane ? 3.f : 1.f;
+                                                   }),
+                                           plain);
+            CHECK(lines.size() <= 5);
+            CHECK(std::count_if(lines.begin(), lines.end(), [](const RidgeLine &line) {
+                      return line.start_joined != line.end_joined;
+                  }) == 4);
+            for (const auto &line : lines)
+                if (line.start_joined && line.end_joined)
+                    CHECK(int(line.points.size()) <= gap + 4);
+        }
+}
+
+TEST_CASE("A low side road that leaves a strip with a ridge keeps its line to its end") {
+    for (const int width : {4, 8, 12, 20})
+        for (const int first : {0, width / 2 - 1, width - 2})
+            for (const int across : {2, 3, 4})
+                for (const bool above : {false, true}) {
+                    CAPTURE(width);
+                    CAPTURE(first);
+                    CAPTURE(across);
+                    CAPTURE(above);
+                    std::mt19937 random(7);
+                    const auto lines =
+                        ridge_lines(painted(width + 80, 100,
+                                            [&](int row, int column) {
+                                                const float low = 1 + uniform_unit(random) / 2;
+                                                if (row >= 40 && row < 40 + width)
+                                                    return row >= 40 + first && row < 42 + first ? 8 : low;
+                                                const bool road = column >= 48 && column < 48 + across &&
+                                                                  (row < 40) == above;
+                                                return road ? low : 0.f;
+                                            }),
+                                    plain);
+                    REQUIRE(lines.size() == 3);
+                    CHECK(distance_to(lines, {48 + float(across) / 2, above ? 2.f : float(width) + 78}) <
+                          1.5f);
+                }
+}
+
+TEST_CASE("A road of five squares or wider whose last squares are low keeps its line to its end") {
+    for (const int width : {5, 6, 8})
+        for (int low = width; low <= 12; ++low) {
+            CAPTURE(width);
+            CAPTURE(low);
+            const auto lines =
+                ridge_lines(painted(width, 60,
+                                    [&](int row, int column) {
+                                        const bool high = std::abs(2 * row + 1 - width) <= 1;
+                                        return high && column >= low && column < 60 - low ? 6.f : 1.f;
+                                    }),
+                            plain);
+            REQUIRE(lines.size() == 1);
+            const auto [first, last] =
+                std::minmax({lines[0].points.front().position.x, lines[0].points.back().position.x});
+            CHECK(first <= float(width) / 2 + 1);
+            CHECK(last >= 60 - float(width) / 2 - 1);
+        }
+}
