@@ -39,14 +39,14 @@ namespace detail {
 }
 
 [[nodiscard]] constexpr std::optional<std::uint64_t> nearest_tick(double seconds, double ticks_per_second) {
-    constexpr double past_the_last_tick = 18446744073709551616.0;
+    constexpr double past_the_last_tick = 18446744073709551616.0, rounding_error = 1e-9;
     const double ticks = seconds * ticks_per_second;
     if (!(ticks < past_the_last_tick))
         return std::nullopt;
     if (ticks <= 0)
         return 0;
     const auto whole = static_cast<std::uint64_t>(ticks);
-    return ticks - double(whole) >= 0.5 ? whole + 1 : whole;
+    return ticks - double(whole) >= 0.5 - rounding_error ? whole + 1 : whole;
 }
 
 constexpr void require_tick_rate(double ticks_per_second) {
@@ -59,7 +59,10 @@ constexpr void require_tick_rate(double ticks_per_second) {
 [[nodiscard]] constexpr std::optional<double> start_of(const Schedule &schedule, std::uint64_t occurrence) {
     if (occurrence >= detail::schedule_occurrences(schedule))
         return std::nullopt;
-    return detail::schedule_seconds(schedule, occurrence);
+    const double start = detail::schedule_seconds(schedule, occurrence);
+    if (!(start <= std::numeric_limits<double>::max()))
+        return std::nullopt;
+    return start;
 }
 
 [[nodiscard]] constexpr std::uint64_t starts_up_to(const Schedule &schedule, std::uint64_t tick,

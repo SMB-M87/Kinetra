@@ -345,6 +345,13 @@ TEST_CASE("a start on half a tick goes to the later tick, whichever occurrence i
     }
 }
 
+TEST_CASE("a start that no double can hold never happens") {
+    const Schedule schedule{.every = 1e300};
+    REQUIRE_NOTHROW(validate(schedule));
+    CHECK(start_of(schedule, 100'000'000) == 1e300 * 100'000'000.0);
+    CHECK_FALSE(start_of(schedule, 10'000'000'000));
+}
+
 TEST_CASE("a schedule does not drift in a year of ticks") {
     struct Year {
         double every;
