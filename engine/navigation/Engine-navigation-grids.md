@@ -24,7 +24,7 @@ A step costs its length times one plus the weight of the cell it enters. Take ce
 
 Steps go in eight directions. A diagonal one is allowed only when both cells beside it are free, so a route never cuts the corner of a wall.
 
-`path(start, goal, half_extents)` gives the route. `half_extents` is half the size of the mover, a box that does not turn; leave it out and the mover is a point. The box may touch a wall. Start and goal keep their exact position. An unreachable or blocked end gives an empty route.
+`path(start, goal, half_extents)` gives the route. `half_extents` is half the size of the mover, a box that does not turn; leave it out and the mover is a point. The box may touch a wall. Start and goal keep their exact position. An unreachable or blocked end gives an empty route. To rule out unreachable goals without a search, ask [which parts of the grid are connected](Engine-navigation-grids-areas).
 
 The grid differs from [`Navigation`](Engine-navigation-planning) in what it knows. `Navigation` takes a photograph of round and turned bodies anywhere. The weighted grid knows only cells, but cells with a price, and you change them one by one.
 
