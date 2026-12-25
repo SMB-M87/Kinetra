@@ -12,6 +12,7 @@
 #include <iterator>
 #include <limits>
 #include <map>
+#include <numbers>
 #include <random>
 #include <stdexcept>
 #include <utility>
@@ -21,6 +22,7 @@ using namespace kinetra;
 
 namespace {
 
+constexpr float pi = std::numbers::pi_v<float>;
 constexpr RidgeLineSettings plain{.threshold = 0.5f};
 
 template <class Value> std::vector<GridValue> painted(int rows, int columns, const Value &value) {
@@ -115,6 +117,105 @@ std::uint64_t fingerprint_of(const std::vector<RidgeLine> &lines) {
         }
     }
     return print.value();
+}
+
+std::vector<GridValue> flat_arms(Vec2 middle, const std::vector<float> &angles, float half_width) {
+    constexpr float reach = 26;
+    return painted(64, 64, [&](int row, int column) {
+        const Vec2 at{float(column) + 0.5f, float(row) + 0.5f};
+        for (const float angle : angles)
+            if (distance_to_segment(at, middle, middle + Vec2{std::cos(angle), std::sin(angle)} * reach) <
+                half_width)
+                return 1.f;
+        return 0.f;
+    });
+}
+
+template <class Check> void in_every_direction(const Check &check) {
+    for (int turn = 0; turn < 24; ++turn)
+        for (const Vec2 middle : {Vec2{32.5f, 32.5f}, {33, 32.5f}, {32.77f, 33}, {33.27f, 33}}) {
+            CAPTURE(turn);
+            CAPTURE(middle.x);
+            check(middle, float(turn) * pi / 24);
+        }
+}
+
+struct Topology {
+    int parts{};
+    int loops{};
+};
+
+Topology topology_of_ground(std::vector<std::vector<char>> ground, int largest_filled_hole) {
+    const int rows = int(ground.size()), columns = int(ground[0].size());
+    Topology topology;
+    for (const char kind : {char{0}, char{1}}) {
+        auto seen = std::vector(ground.size(), std::vector<char>(ground[0].size()));
+        for (int row = 0; row < rows; ++row)
+            for (int column = 0; column < columns; ++column) {
+                if (ground[std::size_t(row)][std::size_t(column)] != kind ||
+                    std::exchange(seen[std::size_t(row)][std::size_t(column)], char{1}))
+                    continue;
+                std::vector<GridCell> area{{row, column}};
+                bool outside = false;
+                for (std::size_t head = 0; head < area.size(); ++head)
+                    for (int down = -1; down <= 1; ++down)
+                        for (int right = -1; right <= 1; ++right) {
+                            if (!kind && down != 0 && right != 0)
+                                continue;
+                            const GridCell next{area[head].row + down, area[head].column + right};
+                            if (next.row < 0 || next.column < 0 || next.row >= rows || next.column >= columns)
+                                outside = true;
+                            else if (ground[std::size_t(next.row)][std::size_t(next.column)] == kind &&
+                                     !std::exchange(seen[std::size_t(next.row)][std::size_t(next.column)],
+                                                    char{1}))
+                                area.push_back(next);
+                        }
+                if (kind)
+                    ++topology.parts;
+                else if (!outside && int(area.size()) > largest_filled_hole)
+                    ++topology.loops;
+                else if (!outside)
+                    for (const GridCell cell : area)
+                        ground[std::size_t(cell.row)][std::size_t(cell.column)] = 1;
+            }
+    }
+    return topology;
+}
+
+Topology topology_of_lines(const std::vector<RidgeLine> &lines) {
+    std::map<std::pair<float, float>, std::size_t> meetings;
+    std::vector<std::size_t> group;
+    const auto fresh = [&] {
+        group.push_back(group.size());
+        return group.size() - 1;
+    };
+    const auto end_of = [&](const RidgePoint &point, bool joined) {
+        if (!joined)
+            return fresh();
+        const std::pair at{point.position.x, point.position.y};
+        const auto known = meetings.find(at);
+        return known != meetings.end() ? known->second : meetings[at] = fresh();
+    };
+    const auto root = [&](std::size_t node) {
+        while (group[node] != node)
+            node = group[node];
+        return node;
+    };
+    int links = 0;
+    for (const auto &line : lines) {
+        const std::size_t start = end_of(line.points.front(), line.start_joined);
+        if (line.closed || line.points.size() == 1) {
+            links += line.closed;
+            continue;
+        }
+        ++links;
+        const std::size_t end = end_of(line.points.back(), line.end_joined);
+        group[root(start)] = root(end);
+    }
+    int parts = 0;
+    for (std::size_t i = 0; i < group.size(); ++i)
+        parts += group[i] == i;
+    return {parts, links - int(group.size()) + parts};
 }
 
 }
@@ -541,4 +642,137 @@ TEST_CASE("Ridge lines refuse squares and settings they cannot use") {
                                               {{{0, -max_grid_length_cells}, 1.f}},
                                               {{{std::numeric_limits<int>::min(), 0}, 1.f}}})
         CHECK_THROWS_AS((void)ridge_lines(bad, plain), std::invalid_argument);
+}
+
+TEST_CASE("Two loose squares keep a point each, inside their own square") {
+    for (const GridCell apart : {GridCell{1, 2}, {2, 1}, {1, -2}, {2, -1}, {0, 3}, {3, 3}}) {
+        CAPTURE(apart.row);
+        CAPTURE(apart.column);
+        const std::vector<GridValue> squares{{{10, 10}, 1.f}, {{10 + apart.row, 10 + apart.column}, 1.f}};
+        const auto lines = ridge_lines(squares, plain);
+        REQUIRE(lines.size() == 2);
+        for (const auto &square : squares)
+            CHECK(std::count_if(lines.begin(), lines.end(), [&](const RidgeLine &line) {
+                      return grid_cell(line.points[0].position, 1) == square.cell;
+                  }) == 1);
+    }
+}
+
+TEST_CASE("A patch as wide as long gives one point near its middle, wherever it lies") {
+    for (int side = 1; side <= 12; ++side)
+        for (const GridCell corner : {GridCell{0, 0}, {0, 1}, {1, 0}, {1, 1}}) {
+            CAPTURE(side);
+            CAPTURE(corner.row);
+            CAPTURE(corner.column);
+            auto squares = filled(side, side);
+            for (auto &square : squares)
+                square.cell = {square.cell.row + corner.row, square.cell.column + corner.column};
+            const auto lines = ridge_lines(squares, plain);
+            REQUIRE(lines.size() == 1);
+            CHECK(lines[0].points.size() == 1);
+            const Vec2 middle{float(corner.column) + float(side) / 2, float(corner.row) + float(side) / 2};
+            for (const auto &point : lines[0].points)
+                CHECK(distance(point.position, middle) <= 1.5f);
+        }
+}
+
+TEST_CASE("A strip that turns a right angle stays one line without a twig in its corner") {
+    for (const float half_width : {1.f, 1.5f, 2.f, 3.f}) {
+        CAPTURE(half_width);
+        in_every_direction([&](Vec2 middle, float angle) {
+            CHECK(ridge_lines(flat_arms(middle, {angle, angle + pi / 2}, half_width), plain).size() == 1);
+        });
+    }
+}
+
+TEST_CASE("Two strips that cross at a right angle meet in one point in every direction") {
+    for (const float half_width : {1.f, 1.5f, 2.f, 3.f}) {
+        CAPTURE(half_width);
+        in_every_direction([&](Vec2 middle, float angle) {
+            const auto lines = ridge_lines(
+                flat_arms(middle, {angle, angle + pi / 2, angle + pi, angle + 3 * pi / 2}, half_width),
+                plain);
+            CHECK(lines.size() == 4);
+            for (const auto &line : lines)
+                CHECK(line.start_joined != line.end_joined);
+        });
+    }
+}
+
+TEST_CASE("A ring with a road to it is a line from the meeting back to it, and the road") {
+    const auto squares = painted(40, 60, [](int row, int column) {
+        const float off = std::abs(distance({float(column) + 0.5f, float(row) + 0.5f}, {20, 20}) - 10);
+        return off < 1.5f || (std::abs(row - 20) < 2 && column > 30) ? 1.f : 0.f;
+    });
+    const auto lines = ridge_lines(squares, plain);
+    REQUIRE(lines.size() == 2);
+    const bool first_is_ring = lines[0].start_joined && lines[0].end_joined;
+    const RidgeLine &ring = lines[first_is_ring ? 0 : 1], &road = lines[first_is_ring ? 1 : 0];
+    CHECK_FALSE(ring.closed);
+    CHECK(ring.start_joined);
+    CHECK(ring.end_joined);
+    CHECK(ring.points.front() == ring.points.back());
+    CHECK_FALSE(road.closed);
+    REQUIRE(road.start_joined != road.end_joined);
+    CHECK((road.start_joined ? road.points.front() : road.points.back()) == ring.points.front());
+}
+
+TEST_CASE("Lines have the parts and the loops of their ground") {
+    for (unsigned seed = 1; seed <= 300; ++seed) {
+        CAPTURE(seed);
+        std::mt19937 random(seed);
+        const int side = 12 + uniform_index(random, 24);
+        const int share = 25 + uniform_index(random, 70);
+        auto ground = std::vector(std::size_t(side), std::vector<char>(std::size_t(side)));
+        std::vector<GridValue> squares;
+        for (int row = 0; row < side; ++row)
+            for (int column = 0; column < side; ++column)
+                if (uniform_index(random, 100) < share) {
+                    ground[std::size_t(row)][std::size_t(column)] = 1;
+                    squares.push_back({{row, column}, uniform_between(random, 0.5f, 3)});
+                }
+        RidgeLineSettings settings = plain;
+        settings.bridged_gap = 0;
+        const Topology lines = topology_of_lines(ridge_lines(squares, settings));
+        const Topology expected = topology_of_ground(ground, settings.largest_filled_hole);
+        CHECK(lines.parts == expected.parts);
+        CHECK(lines.loops == expected.loops);
+    }
+}
+
+TEST_CASE("Ground far away changes no line, however wide it is") {
+    const auto network = worn_network(5, 60, 5, 6, 0.5f);
+    auto wide = filled(70, 70);
+    for (auto &square : wide)
+        square.cell = {square.cell.row - 30, square.cell.column + 160};
+    auto expected = pieces_of(ridge_lines(network, plain));
+    const auto beside = pieces_of(ridge_lines(wide, plain));
+    expected.insert(expected.end(), beside.begin(), beside.end());
+    std::sort(expected.begin(), expected.end());
+    auto both = network;
+    both.insert(both.end(), wide.begin(), wide.end());
+    CHECK(pieces_of(ridge_lines(both, plain)) == expected);
+}
+
+TEST_CASE("Uneven wear of one percent on the same ground moves no line a whole square") {
+    for (unsigned seed = 1; seed <= 10; ++seed) {
+        CAPTURE(seed);
+        const auto squares = worn_network(seed, 60, 5, 6, 0.5f);
+        const auto before = ridge_lines(squares, plain);
+        std::mt19937 random(seed);
+        for (int step = 0; step < 5; ++step) {
+            auto worn = squares;
+            for (auto &square : worn)
+                square.value =
+                    std::max(plain.threshold, square.value * uniform_between(random, 0.99f, 1.01f));
+            const auto after = ridge_lines(worn, plain);
+            CHECK(after.size() == before.size());
+            for (const auto &line : after)
+                for (const auto &point : line.points)
+                    CHECK(distance_to(before, point.position) < 1);
+            for (const auto &line : before)
+                for (const auto &point : line.points)
+                    CHECK(distance_to(after, point.position) < 1);
+        }
+    }
 }
