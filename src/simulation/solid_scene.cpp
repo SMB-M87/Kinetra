@@ -7,6 +7,7 @@
 #include <numbers>
 #include <span>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 #include <variant>
 
@@ -28,6 +29,9 @@ constexpr float seam_height = 2.5f;
 constexpr float smooth_height = 4 * beside;
 constexpr float same_place = 4;
 constexpr float passing = 2;
+constexpr float leaving_step = 3;
+constexpr std::array leaving_steps{0.5f, 1.f, 2.f, 4.f};
+constexpr std::array off_shares{0.25f, 0.5f, 1.f};
 constexpr std::array ring_radii{1.f, 3.f, 8.f};
 constexpr int ring_count = 32;
 constexpr int ring_stride = 11;
@@ -737,21 +741,58 @@ class SolidScene::SeamSearch {
           room_(path_rounding * largest(ray.origin)), side_(any_across(ray.direction)),
           other_(cross(ray.direction, side_)) {}
 
+    bool lands_on_a_shared_face(float first_side) const {
+        if (!hit_)
+            return false;
+        const Vec3 at = ray_.origin + ray_.direction * limit_;
+        const SurfacePoint own = nearest_surface(solid(*hit_), at);
+        const float toward = -dot(ray_.direction, own.normal);
+        const auto same_face = [&](const SurfacePoint &other) {
+            return other.kind == SurfaceKind::face && dot(other.normal, own.normal) > same_way;
+        };
+        const Vec3 under = at - own.normal * (seam_room * tolerance(*hit_));
+        if (!same_face(own) || !(toward > moving_away) || !same_face(nearest_surface(solid(*hit_), under)))
+            return false;
+        bool shared = true;
+        visit_along(ray_.origin, first_side, limit_, [&](const Placed &placed, const Path &path) {
+            const auto along = shared ? side_from(placed, path) : std::nullopt;
+            if (!along)
+                return false;
+            const float room = tolerance(placed);
+            const SurfacePoint other = nearest_surface(solid(placed), at);
+            shared = *along >= limit_ - seam_room * room / toward && same_face(other) &&
+                     same_face(nearest_surface(solid(placed), under)) &&
+                     std::abs(other.distance) <= at_surface * room;
+            return false;
+        });
+        return shared;
+    }
+
     std::optional<Met> run() const {
         float place = 0;
+        bool leaving = true;
         for (bool skipped = false; place < limit_ || (hit_ && place == limit_);) {
             const Sides sides = sides_at(place);
             float next = sides.next;
             if (sides.count >= 2) {
                 Closings closings;
                 const auto open = open_until(place, sides.tolerance, closings);
-                if (!open)
-                    return stop(place, sides.tolerance, closings, skipped);
-                skipped = *open > place + sides.tolerance;
+                auto free = open;
+                if (!open) {
+                    const auto met = stop(place, sides.tolerance, closings, skipped);
+                    const float step = place + leaving_step * sides.tolerance;
+                    if (met && leaving && met->distance <= step)
+                        free = free_beside(place, sides.tolerance);
+                    if (!free)
+                        return met;
+                    free = std::min(sides.next, place == 0 ? step : *free);
+                }
+                leaving = !open && place == 0;
+                skipped = *free > place + sides.tolerance;
                 if (skipped)
-                    next = *open;
+                    next = *free;
             } else {
-                skipped = false;
+                leaving = skipped = false;
             }
             place = next;
         }
@@ -765,8 +806,8 @@ class SolidScene::SeamSearch {
     };
     struct Entry {
         const Placed *placed{};
-        float along{}, toward{}, height{};
-        Vec3 normal{};
+        float along{}, distance{}, toward{}, height{};
+        Vec3 point{}, normal{};
         SurfaceKind kind{};
         float height_at(float further) const { return height - toward * further; }
     };
@@ -774,6 +815,7 @@ class SolidScene::SeamSearch {
         float ahead{-unbounded}, toward{};
         Entry entry{};
     };
+    enum class Trust { covered, edge, open };
     using Closings = std::array<Closing, ring_count>;
 
     const Solid &solid(const Placed &placed) const { return *scene_.slots_[placed.slot].solid; }
@@ -794,9 +836,62 @@ class SolidScene::SeamSearch {
         return clipped({origin, ray_.direction, start, end}, grown(placed.bounds, room_));
     }
 
+    Vec3 aside_at(int i) const {
+        const float angle = 2 * std::numbers::pi_v<float> * static_cast<float>(i * ring_stride) / ring_count;
+        return side_ * kinetra::cos(angle) + other_ * kinetra::sin(angle);
+    }
     bool leaves(const Placed &placed, Vec3 from) const {
         const Vec3 ahead = from + ray_.direction * (seam_room * tolerance(placed));
         return dot(ray_.direction, nearest_surface(solid(placed), ahead).normal) > moving_away;
+    }
+    bool nears_another(float place, float widest) const {
+        const Vec3 from = ray_.origin + ray_.direction * place;
+        const float close = (ring_radii.back() + seam_room) * widest;
+        bool found = false;
+        visit_along(ray_.origin, place, limit_, [&](const Placed &placed, const Path &path) {
+            if (found || nearest_surface(solid(placed), from).distance > close)
+                return false;
+            const auto along = side_from(placed, path);
+            found = along && *along > place + tolerance(placed);
+            return false;
+        });
+        return found;
+    }
+    std::optional<float> free_beside(float place, float widest) const {
+        std::optional<float> free;
+        if (nears_another(place, widest))
+            return free;
+        const float beyond = place + (1 + same_place) * seam_room * widest;
+        for (int i = 0; i < ring_count && free != limit_; ++i)
+            if (stays_clear(place, widest, aside_at(i) + ray_.direction * seam_room))
+                free = std::max(free.value_or(0), free_until(aside_at(i) * same_place * widest, beyond));
+        return free;
+    }
+    bool stays_clear(float place, float widest, Vec3 off) const {
+        const Vec3 from = ray_.origin + ray_.direction * place;
+        bool clear = true;
+        visit_along(ray_.origin, place, limit_, [&](const Placed &placed, const Path &path) {
+            const float room = tolerance(placed);
+            const auto along = clear ? side_from(placed, path) : std::nullopt;
+            if (!along || *along > place + room)
+                return false;
+            for (const float further : leaving_steps)
+                for (const float share : off_shares) {
+                    const Vec3 beside_it = from + (ray_.direction * further + off * share) * room;
+                    const SurfacePoint near = nearest_surface(solid(placed), beside_it);
+                    if (near.distance < at_surface * share * room ||
+                        dot(ray_.direction, near.normal) < -grazing)
+                        return clear = false;
+                }
+            return false;
+        });
+        return clear &&
+               !covered(from + (ray_.direction * seam_room + off * same_place) * widest, at_surface * widest);
+    }
+    bool goes_in(const Placed &placed, Vec3 from) const {
+        const SurfacePoint near = nearest_surface(solid(placed), from);
+        return near.distance <= at_surface * tolerance(placed) &&
+               dot(ray_.direction, near.normal) < -moving_away;
     }
     std::optional<float> side_from(const Placed &placed, const Path &path) const {
         return beside_along(solid(placed), path, tolerance(placed),
@@ -865,11 +960,18 @@ class SolidScene::SeamSearch {
         const float deepest = length(aside) + seam_height * widest;
         const float back = std::max(place - passing * length(aside), 0.f);
         std::optional<Closing> closing;
+        std::optional<Entry> crossed;
+        const auto before = [](const Entry &a, const Entry &b) {
+            return std::tuple{a.along, !(a.toward > grazing), a.distance} <
+                   std::tuple{b.along, !(b.toward > grazing), b.distance};
+        };
         const auto surface_at = [&](const Placed &placed, float along) {
-            const SurfacePoint surface = nearest_surface(solid(placed), origin + ray_.direction * along);
+            const Vec3 point = origin + ray_.direction * along;
+            const SurfacePoint surface = nearest_surface(solid(placed), point);
             const float toward = -dot(ray_.direction, surface.normal);
             const float height = surface.distance - dot(aside, surface.normal) + toward * (along - place);
-            return Entry{&placed, along, toward, height, surface.normal, surface.kind};
+            return Entry{&placed, along, surface.distance, toward,
+                         height,  point, surface.normal,   surface.kind};
         };
         const auto close = [&](const Entry &entry, float ahead) {
             if (!closing)
@@ -878,7 +980,7 @@ class SolidScene::SeamSearch {
                 closing->ahead = ahead;
                 closing->toward = entry.toward;
             }
-            if (entry.along < closing->entry.along)
+            if (before(entry, closing->entry))
                 closing->entry = entry;
         };
         const auto enters = [&](const Placed &placed, float along) {
@@ -897,29 +999,37 @@ class SolidScene::SeamSearch {
             if (path.end < place && !side)
                 return false;
             const auto first = touch(placed, path);
-            if (!first)
+            if (!first) {
+                if (where && place == 0 && goes_in(placed, origin))
+                    if (const Entry entry = surface_at(placed, -seam_room * widest);
+                        (!crossed || before(entry, *crossed)) &&
+                        trust_in(entry, place, widest) != Trust::covered)
+                        crossed = entry;
                 return false;
+            }
             if (*first > 0 && (*first > place || side) && enters(placed, *first))
                 return false;
             if (*first > place)
                 return false;
             const auto rest = part(placed, origin, !side ? place : convex(placed) ? 0 : back, unbounded);
             const auto next = rest ? touch(placed, *rest) : std::nullopt;
-            if (next && *next <= place)
-                close(surface_at(placed, place - seam_room * widest), *first > 0 ? 0 : -unbounded);
-            else if (next)
+            if (next && *next <= place) {
+                const Entry here = surface_at(placed, place);
+                close(here.distance > at_surface * widest ? here
+                                                          : surface_at(placed, place - seam_room * widest),
+                      *first > 0 ? 0 : -unbounded);
+            } else if (next)
                 enters(placed, *next);
             return false;
         });
+        if (closing && crossed && before(*crossed, closing->entry))
+            closing = Closing{std::min(closing->ahead, 0.f), crossed->toward, *crossed};
         return closing;
     }
     std::optional<float> open_until(float place, float widest, Closings &closings) const {
         for (const float radius : ring_radii)
             for (int i = 0; i < ring_count; ++i) {
-                const float angle =
-                    2 * std::numbers::pi_v<float> * static_cast<float>(i * ring_stride) / ring_count;
-                const Vec3 aside =
-                    (side_ * kinetra::cos(angle) + other_ * kinetra::sin(angle)) * radius * widest;
+                const Vec3 aside = aside_at(i) * radius * widest;
                 const auto closing = closed(aside, place, widest, radius == ring_radii[0]);
                 if (!closing)
                     return free_until(aside, place);
@@ -929,20 +1039,53 @@ class SolidScene::SeamSearch {
         return std::nullopt;
     }
 
+    bool covered(Vec3 point, float room) const {
+        bool found = false;
+        scene_.strips_.visit(
+            scene_.placed_.size(), [&] { return area_along(point, {}, 0, room); },
+            [&](std::size_t index) {
+                const Placed &placed = scene_.placed_[index];
+                found = found || (gap_to(placed.bounds, point) <= room &&
+                                  nearest_surface(solid(placed), point).distance <= room);
+                return false;
+            });
+        return found;
+    }
+    bool runs_past(const Entry &entry, float place, float widest) const {
+        return entry.height < -seam_room * widest * entry.toward &&
+               dot(nearest_surface(solid(*entry.placed), ray_.origin + ray_.direction * place).normal,
+                   entry.normal) < same_way;
+    }
+    Trust trust_in(const Entry &entry, float place, float widest) const {
+        if (!(entry.toward > grazing) || runs_past(entry, place, widest) ||
+            covered(entry.point + entry.normal * (seam_room * widest), at_surface * widest))
+            return Trust::covered;
+        return entry.kind == SurfaceKind::edge ? Trust::edge : Trust::open;
+    }
+
     std::optional<Met> stop(float place, float widest, const Closings &closings, bool skipped) const {
         const auto share = [&](const Closing &closing, Vec3 normal) {
             return closing.entry.toward > grazing &&
                    std::abs(closing.entry.height) <= smooth_height * widest &&
                    dot(closing.entry.normal, normal) > same_way;
         };
-        const auto rays_into = [&](Vec3 normal) {
-            return std::ranges::count_if(closings,
-                                         [&](const Closing &closing) { return share(closing, normal); });
+        std::array<Trust, ring_count> trust{};
+        std::ranges::transform(closings, trust.begin(), [&](const Closing &closing) {
+            return trust_in(closing.entry, place, widest);
+        });
+        const Trust best = std::ranges::max(trust);
+        const auto trusted = [&](const Closing &closing) {
+            return trust[static_cast<std::size_t>(&closing - closings.data())] == best;
         };
-        const Vec3 facing = std::ranges::max_element(closings, {}, [&](const Closing &closing) {
-                                return std::pair{std::min(rays_into(closing.entry.normal), enough_rays),
-                                                 closing.entry.toward};
-                            })->entry.normal;
+        const auto rays_into = [&](Vec3 normal) {
+            return std::ranges::count_if(
+                closings, [&](const Closing &closing) { return trusted(closing) && share(closing, normal); });
+        };
+        const Vec3 facing =
+            std::ranges::max_element(closings, {}, [&](const Closing &closing) {
+                return std::tuple{trusted(closing), std::min(rays_into(closing.entry.normal), enough_rays),
+                                  closing.entry.toward};
+            })->entry.normal;
         const Closing &last = *std::ranges::max_element(closings, {}, [&](const Closing &closing) {
             return std::pair{share(closing, facing), closing.ahead};
         });
@@ -1005,9 +1148,12 @@ std::optional<SceneHit> SolidScene::first_hit(Vec3 from, Vec3 direction, float r
             nearest = *touch;
             return true;
         });
-    if (second_closest < unbounded && second_closest <= nearest)
-        if (const auto seam = SeamSearch{*this, {from, direction}, reach, hit}.run())
-            hit = seam;
+    if (second_closest < unbounded && second_closest <= nearest) {
+        const SeamSearch search{*this, {from, direction}, reach, hit};
+        if (!search.lands_on_a_shared_face(closest))
+            if (const auto seam = search.run())
+                hit = seam;
+    }
     if (!hit)
         return std::nullopt;
     const Vec3 center = from + direction * hit->distance;
