@@ -2374,8 +2374,7 @@ TEST_CASE("the edges of a board's shadow stay in place while eight others ride c
     CHECK(step.side > 0);
 }
 
-TEST_CASE(
-    "under a sun as high as a scene has by itself a shadow's front edge steps 9 mm at most, 13 in a crowd") {
+TEST_CASE("under the default height of sun a shadow's front edge steps 9 mm at most, 13 with nine boards") {
     constexpr float widest_step = 0.004f;
     const Vec3 usual = Daylight{}.toward_sun, toward_sun{0, std::hypot(usual.x, usual.y), usual.z};
     const auto stays = [&](const EdgesAtRest &edges, float widest_step_of_front, float farthest_from_alone) {
