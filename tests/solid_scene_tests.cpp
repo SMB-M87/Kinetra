@@ -9,6 +9,7 @@
 #include <array>
 #include <atomic>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -2285,6 +2286,137 @@ TEST_CASE("solids whose bounds overflow are still found and hide nothing near") 
     const auto over = twins.scene.nearest({40, 0, 4}, 2);
     REQUIRE(over.has_value());
     CHECK(over->surface.distance == doctest::Approx(1.4f));
+}
+
+TEST_CASE("a ray from a corner into one of its solids meets a face it goes into") {
+    std::mt19937 random{922};
+    for (const float far : {0.f, 30.f})
+        for (int i = 0; i < 40; ++i) {
+            CAPTURE(far);
+            CAPTURE(i);
+            const Vec3 at = random_direction(random) * far;
+            const float turn = uniform_between(random, -pi, pi);
+            PlacedSolids room{{at, rotation_about({0, 0, 1}, turn)}};
+            const float deep = uniform_between(random, 0.5f, 3);
+            room.add(box_block({2.1f, 2.1f, deep}), {1.9f, 1.9f, -deep});
+            room.add(box_block({1, 2.1f, 1.025f}), {-1, 1.9f, 0.975f});
+            room.add(box_block({2.1f, 1, 1.025f}), {1.9f, -1, 0.975f});
+            const SolidScene scene = scene_of(room.solids);
+            for (int k = 0; k < 30; ++k) {
+                Vec3 way = random_direction(random);
+                way = {-std::abs(way.x), -std::abs(way.y), -std::abs(way.z)};
+                const std::size_t out = random() % 3;
+                (out == 0 ? way.x : out == 1 ? way.y : way.z) *= -1;
+                if (std::min({std::abs(way.x), std::abs(way.y), std::abs(way.z)}) < 0.05f)
+                    continue;
+                CAPTURE(way.x);
+                CAPTURE(way.y);
+                CAPTURE(way.z);
+                const auto hit = scene.cast(room.ray({}, way));
+                REQUIRE(hit);
+                CHECK(hit->distance <= 4 * rounding_of(room.solids, hit->center) / 0.05f);
+                const Vec3 normal = rotated(hit->surface.normal, conjugate(room.place.rotation));
+                CHECK(dot(normal, way) < 0);
+                CHECK(std::max({normal.x, normal.y, normal.z}) > 0.999f);
+            }
+        }
+}
+
+TEST_CASE("a ray that leaves a corner is stopped at a seam further on") {
+    at_many_places(923, [](std::mt19937 &random, PlacedSolids room) {
+        const float away = uniform_between(random, 0.5f, 4), seam = uniform_between(random, 0.2f, 2);
+        room.add(box_block({5, 5, 0.5f}), {4, 4, -0.5f});
+        room.add(box_block({0.1f, 5, 1.5f}), {-0.1f, 4, 1.4f});
+        room.add(box_block({5, 7, 1.5f}), {4, -7, 1.4f});
+        room.add(box_block({0.5f, seam / 2, 1.5f}), {away + 0.5f, seam / 2, 1.5f});
+        room.add(box_block({0.2f, 1.5f, 1.5f}), {away + 0.2f, seam + 1.5f, 1.5f});
+        const float up = uniform_between(random, 0.05f, 2);
+        const Vec3 to{away, seam, up};
+        const auto hit = scene_of(room.solids).cast(room.ray({}, to));
+        REQUIRE(hit);
+        const float steep = length(to) / away;
+        CHECK(std::abs(hit->distance - length(to)) <= 4 * steep * rounding_of(room.solids, hit->center));
+        room.check_surface(*hit, {-1, 0, 0});
+    });
+}
+
+TEST_CASE("a ray that starts at the foot of a step meets a face it goes into") {
+    at_many_places(924, [](std::mt19937 &random, PlacedSolids step) {
+        const float high = uniform_between(random, 0.05f, 2), deep = uniform_between(random, 0.1f, 2);
+        step.add(box_block({1.5f, 3, 0.5f}), {-1.5f, 0, -0.5f});
+        step.add(box_block({1, 2, (high + deep) / 2}), {1, 0, (high - deep) / 2});
+        const SolidScene scene = scene_of(step.solids);
+        const Vec3 from{0, uniform_between(random, -1, 1), 0};
+        for (int k = 0; k < 4; ++k) {
+            Vec3 way = random_direction(random);
+            way.x = std::copysign(std::max(std::abs(way.x), 0.05f), way.x);
+            way.z = std::copysign(std::max(std::abs(way.z), 0.05f), way.z);
+            CAPTURE(way.x);
+            CAPTURE(way.y);
+            CAPTURE(way.z);
+            const auto hit = scene.cast(step.ray(from, from + way));
+            if (way.x < 0 && way.z > 0) {
+                CHECK(!hit);
+                continue;
+            }
+            REQUIRE(hit);
+            CHECK(hit->distance <= 4 * rounding_of(step.solids, hit->center) / 0.05f);
+            const Vec3 normal = rotated(hit->surface.normal, conjugate(step.place.rotation));
+            const bool side = way.x > 0 && normal.x < -0.999f, floor = way.z < 0 && normal.z > 0.999f;
+            CHECK((side || floor));
+        }
+    });
+}
+
+TEST_CASE("a ray that starts on a seam meets the face its solids share") {
+    at_many_places(925, [](std::mt19937 &random, const PlacedSolids &empty) {
+        PlacedSolids wall = empty, four = empty, laid = empty;
+        wall.add(box_block({0.5f, 1.5f, 1.5f}), {0.5f, -1.5f, 0.5f});
+        wall.add(box_block({1, 1.5f, 1.5f}), {1, 1.5f, 0.5f});
+        wall.add(box_block({1.5f, 3, 0.5f}), {-1.5f, 0, -0.5f});
+        for (const float x : {-1.f, 1.f}) {
+            laid.add(box_block({1, 1, 0.5f}), {x, 0, -0.5f});
+            for (const float y : {-1.f, 1.f})
+                four.add(box_block({1, 1, 0.25f + 0.1f * (x + y)}), {x, y, -0.25f - 0.1f * (x + y)});
+        }
+        laid.add(box_block({0.4f, 0.8f, 0.05f}), {0.1f, 0, -0.05f});
+        const float along = uniform_between(random, -0.6f, 0.6f);
+        const Vec3 way = random_direction(random);
+        const float into = std::max(std::abs(way.z), 0.02f);
+        const auto check = [&](const PlacedSolids &solids, Vec3 from, Vec3 to, Vec3 normal) {
+            const auto hit = scene_of(solids.solids).cast(solids.ray(from, from + to));
+            REQUIRE(hit);
+            CHECK(hit->distance <= 4 * rounding_of(solids.solids, hit->center) / 0.02f);
+            CHECK(dot(hit->surface.normal, rotated(normal, solids.place.rotation)) > 0.999f);
+        };
+        check(wall, {0, 0, 1 + along}, {into, way.x, way.y}, {-1, 0, 0});
+        check(four, {0, 0, 0}, {way.x, way.y, -into}, {0, 0, 1});
+        check(laid, {0, along, 0}, {way.x, way.y, -into}, {0, 0, 1});
+    });
+}
+
+TEST_CASE("a ray onto a face that solids share costs about as much as onto one of them") {
+    const auto fastest = [](const SolidScene &scene) {
+        auto best = std::chrono::steady_clock::duration::max();
+        for (int round = 0; round < 5; ++round) {
+            std::mt19937 random{926};
+            int hits = 0;
+            const auto start = std::chrono::steady_clock::now();
+            for (int i = 0; i < 100; ++i) {
+                const Vec3 on = random_point(random, {-0.4f, -0.4f, 0}, {0.4f, 0.4f, 0});
+                const Vec3 from = random_point(random, {-1, -1, 0.5f}, {1, 1, 2});
+                hits += scene.cast({from, on - from}).has_value();
+            }
+            best = std::min(best, std::chrono::steady_clock::now() - start);
+            REQUIRE(hits == 100);
+        }
+        return best;
+    };
+    SolidScene floor;
+    floor.insert(Solid{box_block({5, 5, 0.5f}), {{0, 0, -0.5f}, {}}});
+    const auto alone = fastest(floor);
+    floor.insert(Solid{box_block({0.5f, 0.5f, 0.25f}), {{0, 0, -0.25f}, {}}});
+    CHECK(fastest(floor) < 40 * alone);
 }
 
 TEST_CASE("a query allocates nothing when the caller's list has room") {
