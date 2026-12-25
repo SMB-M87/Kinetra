@@ -1055,7 +1055,7 @@ TEST_CASE("The line of a wide ragged strip ends near its middle and not in a cor
     }
 }
 
-TEST_CASE("Low ground beside a ridge gets no line of its own, however wide and long the strip is") {
+TEST_CASE("Low ground beside a ridge gets no line of its own in a strip with straight edges, 6 to 30 wide") {
     int strips = 0, with_more_lines = 0;
     for (const int length : {60, 100, 300})
         for (int width = 6; width <= 30; width += length == 300 ? 6 : 3)
