@@ -756,6 +756,7 @@ class LineGraph {
     struct Branch {
         Index crossing{};
         double length{};
+        bool beyond_corners{};
         std::vector<Index> path;
     };
 
@@ -772,11 +773,12 @@ class LineGraph {
             const auto on_ridge =
                 std::count_if(path.begin(), path.end(), [&](Index node) { return at(node).ridge; });
             const double depths = 2 * on_ridge > std::ssize(path) ? corner_on_ridge : corner;
-            const double length = length_of(path);
-            if (length > depths * deepest_of(path) + shortest)
+            const double wider = std::max(0., at(path.front()).depth - at(crossing).depth);
+            const double length = length_of(path) + wider, corners = depths * at(crossing).depth;
+            if (length > corners + shortest)
                 continue;
             path.pop_back();
-            branches.push_back({crossing, length, std::move(path)});
+            branches.push_back({crossing, length, length > corners, std::move(path)});
         }
         return branches;
     }
@@ -792,7 +794,12 @@ class LineGraph {
             const Index crossing = branches[first].crossing;
             while (end < branches.size() && branches[end].crossing == crossing)
                 ++end;
-            const std::size_t spared = end - first == joined(crossing).size() ? 2 : 0;
+            const std::size_t longer = joined(crossing).size() - (end - first);
+            std::size_t spared = 0;
+            if (longer == 0)
+                spared = 2;
+            else if (longer == 1 && branches[first].beyond_corners)
+                spared = 1;
             for (std::size_t i = first + spared; i < end; ++i)
                 for (const Index node : branches[i].path)
                     groups[std::size_t(node)] = none;

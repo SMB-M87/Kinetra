@@ -992,6 +992,69 @@ TEST_CASE("A branch that is too short once two meetings became one is dropped") 
     }
 }
 
+TEST_CASE("A side bump near the end of a strip leaves the strip its end") {
+    for (const int turn : {0, 1, 2, 3})
+        for (const auto &[width, across, longest_bump] : {std::array{4, 4, 5}, {1, 1, 3}})
+            for (int from = 30; from <= 56 - 2 * width; ++from)
+                for (int bump = 1; bump <= longest_bump; ++bump) {
+                    CAPTURE(turn);
+                    CAPTURE(width);
+                    CAPTURE(from);
+                    CAPTURE(bump);
+                    auto squares = painted(width + bump, 60, [&](int row, int column) {
+                        return row < width || (column >= from && column < from + across) ? 1.f : 0.f;
+                    });
+                    for (auto &[cell, value] : squares) {
+                        if (turn % 2 == 1)
+                            cell.column = 59 - cell.column;
+                        if (turn >= 2)
+                            std::swap(cell.row, cell.column);
+                    }
+                    const auto lines = ridge_lines(squares, plain);
+                    REQUIRE(lines.size() == 1);
+                    const Vec2 a = lines[0].points.front().position, b = lines[0].points.back().position;
+                    const auto [first, last] = turn >= 2 ? std::minmax({a.y, b.y}) : std::minmax({a.x, b.x});
+                    CHECK(first <= float(width) / 2 + 1);
+                    CHECK(last >= 60 - float(width) / 2 - 1);
+                }
+}
+
+TEST_CASE("A road that is worn deep keeps its line when a side bump lies near its end") {
+    const auto squares = worn_network(1470, 80, 7, 9, 0.5f);
+    const auto lines = ridge_lines(squares, plain);
+    for (const auto &square : squares)
+        if (square.value >= 8)
+            CHECK(distance_to(lines, grid_cell_center(square.cell, 1)) < 6);
+}
+
+TEST_CASE("The line of a wide ragged strip ends near its middle and not in a corner") {
+    for (const int width : {20, 30}) {
+        CAPTURE(width);
+        float off = 0;
+        for (unsigned seed = 1; seed <= 100; ++seed) {
+            std::mt19937 random(seed);
+            std::vector<float> edges(std::size_t(2 * (width + 100)));
+            for (float &edge : edges)
+                edge = 2 * uniform_unit(random);
+            const auto lines = ridge_lines(
+                painted(width, 100,
+                        [&](int row, int column) {
+                            const auto edge = [&](int index) { return edges[std::size_t(index)]; };
+                            const bool inside = float(row) >= edge(column) &&
+                                                float(width - 1 - row) >= edge(100 + column) &&
+                                                float(column) >= edge(200 + row) &&
+                                                float(99 - column) >= edge(200 + width + row);
+                            return inside ? 1 + uniform_unit(random) : 0.f;
+                        }),
+                plain);
+            REQUIRE(lines.size() == 1);
+            for (const auto &end : {lines[0].points.front(), lines[0].points.back()})
+                off += std::abs(end.position.y - float(width) / 2);
+        }
+        CHECK(off / 200 < 1.5f);
+    }
+}
+
 TEST_CASE("Low ground beside a ridge gets no line of its own, however wide and long the strip is") {
     int strips = 0, with_more_lines = 0;
     for (const int length : {60, 100, 300})
@@ -1069,6 +1132,47 @@ TEST_CASE("A low side road that leaves a strip with a ridge keeps its line to it
                     CHECK(distance_to(lines, {48 + float(across) / 2, above ? 2.f : float(width) + 78}) <
                           1.5f);
                 }
+}
+
+TEST_CASE("Two roads that become one and end in a wide place have a line into the middle of the place") {
+    for (const bool ridged : {false, true})
+        for (const auto &[radius, before_the_place] : {std::pair{5.f, 4.f},
+                                                       {5.f, 8.f},
+                                                       {6.f, 2.f},
+                                                       {6.f, 9.f},
+                                                       {8.f, 2.f},
+                                                       {8.f, 10.f},
+                                                       {10.f, 0.f},
+                                                       {10.f, 12.f}})
+            for (int turn = 0; turn < 48; ++turn) {
+                CAPTURE(ridged);
+                CAPTURE(radius);
+                CAPTURE(before_the_place);
+                CAPTURE(turn);
+                const float angle = float(turn) * pi / 24;
+                const auto to = [](float direction) {
+                    return Vec2{std::cos(direction), std::sin(direction)};
+                };
+                const Vec2 place{60.3f, 60.1f}, fork = place + to(angle) * (radius + before_the_place);
+                const auto lines = ridge_lines(
+                    painted(120, 120,
+                            [&](int row, int column) {
+                                const Vec2 at = grid_cell_center({row, column}, 1);
+                                float off = distance_to_segment(at, place, fork);
+                                for (const float side : {-pi / 5, pi / 5})
+                                    off = std::min(
+                                        off, distance_to_segment(at, fork, fork + to(angle + side) * 40));
+                                const float road = off >= 2 ? 0 : ridged ? 7 - 3 * off : 1;
+                                return distance(at, place) < radius ? std::max(road, 1.f) : road;
+                            }),
+                    plain);
+                CHECK(distance_to(lines, place) < radius / 2);
+            }
+}
+
+TEST_CASE("The last part of three roads that run on together has its line into the wide ground at its end") {
+    const auto lines = ridge_lines(worn_network(136, 80, 7, 9, 0.5f), plain);
+    CHECK(distance_to(lines, {21.5f, 72.5f}) < 2);
 }
 
 TEST_CASE("A road of five squares or wider whose last squares are low keeps its line to its end") {
