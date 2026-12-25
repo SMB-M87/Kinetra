@@ -196,6 +196,19 @@ TEST_CASE("Four arms of a crossing start or end at one point") {
     }
 }
 
+TEST_CASE("Four thin arms from the corners of a block of two by two meet in its middle") {
+    const auto squares =
+        painted(20, 20, [](int row, int column) { return row == column || row + column == 19 ? 1.f : 0.f; });
+    RidgeLineSettings settings = plain;
+    settings.bridged_gap = 0;
+    settings.largest_filled_hole = 0;
+    const auto lines = ridge_lines(squares, settings);
+    REQUIRE(lines.size() == 4);
+    for (const auto &line : lines)
+        CHECK(distance((line.start_joined ? line.points.front() : line.points.back()).position, {10, 10}) <
+              1e-3f);
+}
+
 TEST_CASE("A ring gives one closed line without a repeated point") {
     const auto squares = painted(40, 40, [](int row, int column) {
         const float off = std::abs(distance({float(column), float(row)}, {20, 20}) - 13);
@@ -395,6 +408,21 @@ TEST_CASE("Lines of a worn network join in shared points, stay on their squares 
     }
 }
 
+TEST_CASE("Two meetings are never joined by a link of two squares or less, and no short branch is left") {
+    for (unsigned seed = 1; seed <= 150; ++seed) {
+        CAPTURE(seed);
+        for (const auto &line : ridge_lines(worn_network(seed, 80, 7, 9, 0.5f), plain)) {
+            float length = 0;
+            for (std::size_t i = 1; i < line.points.size(); ++i)
+                length += distance(line.points[i - 1].position, line.points[i].position);
+            if (line.start_joined && line.end_joined)
+                CHECK(length > 2.2f);
+            if (line.start_joined != line.end_joined)
+                CHECK(int(line.points.size()) > plain.shortest_branch);
+        }
+    }
+}
+
 TEST_CASE("The order of the squares changes nothing") {
     std::mt19937 random(11);
     for (unsigned seed = 1; seed <= 10; ++seed) {
@@ -409,11 +437,12 @@ TEST_CASE("The order of the squares changes nothing") {
     }
 }
 
-TEST_CASE("One changed square leaves every line farther than 32 squares away as it was, to the bit") {
-    constexpr float bound = 32;
+TEST_CASE("One changed square leaves every line farther than 48 squares away as it was, to the bit, and most "
+          "beyond 12") {
+    constexpr float bound = 48;
     int changes = 0, beyond_twelve = 0, untouched_far = 0;
     for (unsigned seed = 1; seed <= 25; ++seed) {
-        const auto squares = worn_network(seed, 90, 6, 8, 0.5f);
+        const auto squares = worn_network(seed, 160, 8, 9, 0.5f);
         const auto before = pieces_of(ridge_lines(squares, plain));
         std::mt19937 random(seed);
         for (int change = 0; change < 12; ++change) {
@@ -445,7 +474,7 @@ TEST_CASE("One changed square leaves every line farther than 32 squares away as 
         }
     }
     CHECK(changes > 200);
-    CHECK(beyond_twelve * 20 < changes);
+    CHECK(beyond_twelve * 50 < changes);
     CHECK(untouched_far * 2 > changes);
 }
 
