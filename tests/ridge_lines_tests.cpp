@@ -776,3 +776,218 @@ TEST_CASE("Uneven wear of one percent on the same ground moves no line a whole s
         }
     }
 }
+
+TEST_CASE("The same squares some rows and columns further give the same lines") {
+    for (unsigned seed = 1; seed <= 20; ++seed) {
+        CAPTURE(seed);
+        const auto squares = worn_network(seed, 60, 5, 6, 0.5f);
+        const auto lines = ridge_lines(squares, plain);
+        for (const GridCell by : {GridCell{0, 1}, {1, 0}, {1, 1}, {-7, 2}}) {
+            CAPTURE(by.row);
+            CAPTURE(by.column);
+            auto moved = squares;
+            for (auto &square : moved)
+                square.cell = {square.cell.row + by.row, square.cell.column + by.column};
+            const auto elsewhere = ridge_lines(moved, plain);
+            REQUIRE(elsewhere.size() == lines.size());
+            const Vec2 off{float(by.column), float(by.row)};
+            for (std::size_t i = 0; i < lines.size(); ++i) {
+                REQUIRE(elsewhere[i].points.size() == lines[i].points.size());
+                for (std::size_t j = 0; j < lines[i].points.size(); ++j)
+                    CHECK(distance(elsewhere[i].points[j].position - off, lines[i].points[j].position) <
+                          1e-3f);
+            }
+        }
+    }
+}
+
+TEST_CASE("A square patch turned any way gives one point near its middle") {
+    for (const float half_width : {1.f, 1.5f, 2.f, 3.f, 4.f, 6.f}) {
+        CAPTURE(half_width);
+        in_every_direction([&](Vec2 middle, float angle) {
+            const Vec2 along{std::cos(angle), std::sin(angle)};
+            const auto lines = ridge_lines(painted(64, 64,
+                                                   [&](int row, int column) {
+                                                       const Vec2 off =
+                                                           grid_cell_center({row, column}, 1) - middle;
+                                                       return std::abs(dot(off, along)) < half_width &&
+                                                                      std::abs(cross(off, along)) < half_width
+                                                                  ? 1.f
+                                                                  : 0.f;
+                                                   }),
+                                           plain);
+            REQUIRE(lines.size() == 1);
+            REQUIRE(lines[0].points.size() == 1);
+            CHECK(distance(lines[0].points[0].position, middle) < 1.5f);
+        });
+    }
+}
+
+TEST_CASE("A patch is one point or a line alike, lying and upright") {
+    for (int width = 1; width <= 12; ++width)
+        for (int longer = 0; longer <= 8; ++longer) {
+            CAPTURE(width);
+            CAPTURE(longer);
+            const auto lying = ridge_lines(filled(width, width + longer), plain);
+            const auto upright = ridge_lines(filled(width + longer, width), plain);
+            REQUIRE(lying.size() == 1);
+            REQUIRE(upright.size() == 1);
+            CHECK((lying[0].points.size() == 1) == (upright[0].points.size() == 1));
+            if (width > 1 && longer <= 1)
+                CHECK(lying[0].points.size() == 1);
+            if (longer >= width && longer > 1)
+                CHECK(lying[0].points.size() > 1);
+        }
+}
+
+TEST_CASE("Strips highest in their middle bend without a twig and cross in one point") {
+    for (const float half_width : {1.f, 1.5f, 2.f, 3.f}) {
+        CAPTURE(half_width);
+        in_every_direction([&](Vec2 middle, float angle) {
+            const auto arms = [&](int count) {
+                return painted(64, 64, [&](int row, int column) {
+                    float off = half_width;
+                    for (int arm = 0; arm < count; ++arm) {
+                        const float turned = angle + float(arm) * pi / 2;
+                        off = std::min(
+                            off, distance_to_segment(grid_cell_center({row, column}, 1), middle,
+                                                     middle + Vec2{std::cos(turned), std::sin(turned)} * 26));
+                    }
+                    return off < half_width ? 1 + half_width - off : 0.f;
+                });
+            };
+            CHECK(ridge_lines(arms(2), plain).size() == 1);
+            CHECK(ridge_lines(arms(4), plain).size() == 4);
+        });
+    }
+}
+
+TEST_CASE("Two strips that cross at 45 degrees keep two meetings") {
+    for (const float half_width : {1.f, 1.5f, 2.f, 3.f}) {
+        CAPTURE(half_width);
+        in_every_direction([&](Vec2 middle, float angle) {
+            CHECK(ridge_lines(
+                      flat_arms(middle, {angle, angle + pi / 4, angle + pi, angle + 5 * pi / 4}, half_width),
+                      plain)
+                      .size() == 5);
+        });
+    }
+}
+
+TEST_CASE("A ridge of one to three rows holds the line wherever it runs through low ground") {
+    for (const int height : {1, 2, 3})
+        for (int first = 6; first < 26 - 6 - height; ++first) {
+            CAPTURE(height);
+            CAPTURE(first);
+            std::mt19937 random(unsigned(first + 1));
+            const auto lines = ridge_lines(painted(26, 54,
+                                                   [&](int row, int) {
+                                                       const float low = 1 + uniform_unit(random) / 2;
+                                                       return row >= first && row < first + height ? 8 : low;
+                                                   }),
+                                           plain);
+            REQUIRE(lines.size() == 1);
+            CHECK(lines[0].points.size() > 25);
+            for (const auto &point : lines[0].points)
+                if (point.position.x > 10 && point.position.x < 44)
+                    CHECK(std::abs(point.position.y - float(first) - float(height) / 2) < 1);
+        }
+}
+
+TEST_CASE("A cross with four short arms keeps the line along its two longest") {
+    const auto squares = painted(20, 24, [](int row, int column) {
+        const bool lying = row >= 8 && row < 12 && column >= 3 && column < 21;
+        const bool upright = column >= 10 && column < 14 && row >= 4 && row < 16;
+        return lying || upright ? 1.f : 0.f;
+    });
+    const auto lines = ridge_lines(squares, plain);
+    REQUIRE(lines.size() == 1);
+    CHECK(std::abs(lines[0].points.back().position.x - lines[0].points.front().position.x) > 10);
+    for (const auto &point : lines[0].points)
+        CHECK(std::abs(point.position.y - 10) < 1);
+}
+
+TEST_CASE("Flat ground that grows wider and narrower keeps the line in its middle in every direction") {
+    const auto off_the_middle = [](const auto &half_width) {
+        float farthest = 0;
+        in_every_direction([&](Vec2 middle, float angle) {
+            const Vec2 along{std::cos(angle), std::sin(angle)};
+            const auto lines = ridge_lines(
+                painted(64, 64,
+                        [&](int row, int column) {
+                            const Vec2 off = grid_cell_center({row, column}, 1) - middle;
+                            return std::abs(cross(off, along)) < half_width(std::abs(dot(off, along))) ? 1.f
+                                                                                                       : 0.f;
+                        }),
+                plain);
+            REQUIRE(lines.size() == 1);
+            CHECK(lines[0].points.size() > 20);
+            for (const auto &point : lines[0].points)
+                if (const Vec2 off = point.position - middle; std::abs(dot(off, along)) < 15)
+                    farthest = std::max(farthest, std::abs(cross(off, along)));
+        });
+        return farthest;
+    };
+    CHECK(off_the_middle([](float along) { return 10 * std::sqrt(std::max(0.f, 1 - along * along / 784)); }) <
+          1);
+    CHECK(off_the_middle([](float along) { return along < 28 ? 10 - along / 5 : 0.f; }) < 1);
+}
+
+TEST_CASE("The points of a line keep the distance of their squares however the values along it differ") {
+    for (unsigned seed = 1; seed <= 20; ++seed) {
+        CAPTURE(seed);
+        std::mt19937 random(seed);
+        const auto lines =
+            ridge_lines(painted(1, 40, [&](int, int) { return uniform_between(random, 0.5f, 8); }), plain);
+        REQUIRE(lines.size() == 1);
+        REQUIRE(lines[0].points.size() == 40);
+        for (std::size_t i = 0; i < 40; ++i)
+            CHECK(std::abs(lines[0].points[i].position.x - (float(i) + 0.5f)) < 1e-3f);
+    }
+}
+
+TEST_CASE("On flat ground a side branch needs more length the wider the strips are") {
+    for (const int width : {4, 6, 8, 10, 12})
+        for (const bool turned : {false, true}) {
+            CAPTURE(width);
+            CAPTURE(turned);
+            const auto count = [&](int length) {
+                return ridge_lines(painted(80, 80,
+                                           [&](int row, int column) {
+                                               const int across = turned ? column : row;
+                                               const int along = turned ? row : column;
+                                               const bool strip = across >= 30 && across < 30 + width;
+                                               const bool branch = across >= 30 &&
+                                                                   across < 30 + width + length &&
+                                                                   along >= 40 && along < 40 + width;
+                                               return strip || branch ? 1.f : 0.f;
+                                           }),
+                                   plain)
+                    .size();
+            };
+            CHECK(count(width * 3 / 2 + 1) == 1);
+            CHECK(count(width * 3 / 2 + 6) == 3);
+        }
+}
+
+TEST_CASE("A branch that is too short once two meetings became one is dropped") {
+    const std::array<std::array<Vec2, 2>, 3> strips{
+        {{{{14, 33}, {10, 12}}}, {{{18, 24}, {29, 16}}}, {{{20, 31}, {7, 11}}}}};
+    const auto lines =
+        ridge_lines(painted(40, 40,
+                            [&](int row, int column) {
+                                const Vec2 at = grid_cell_center({row, column}, 1);
+                                return std::any_of(strips.begin(), strips.end(),
+                                                   [&](const auto &strip) {
+                                                       return distance_to_segment(at, strip[0], strip[1]) < 1;
+                                                   })
+                                           ? 1.f
+                                           : 0.f;
+                            }),
+                    plain);
+    REQUIRE(lines.size() == 3);
+    for (const auto &line : lines) {
+        CHECK(line.start_joined != line.end_joined);
+        CHECK(line.points.size() >= 10);
+    }
+}
