@@ -1707,6 +1707,59 @@ TEST_CASE("a ray that rises into the seam of two thin panels on a large ground i
                 }
 }
 
+TEST_CASE("a ray that starts in a corner on a large floor goes on, however little it rises") {
+    std::mt19937 random{928};
+    for (const float far : {0.f, 3.f})
+        for (const float rise : {0.f, 0.003f, 0.008f, 0.009f, 0.0095f, 0.0099f, 0.0101f, 0.012f})
+            for (int i = 0; i < 25; ++i) {
+                CAPTURE(far);
+                CAPTURE(rise);
+                CAPTURE(i);
+                const Vec3 at = random_direction(random) * uniform_between(random, 0, far);
+                const float turn = i % 2 == 0 ? 0 : uniform_between(random, -pi, pi);
+                PlacedSolids corner{{at, rotation_about({0, 0, 1}, turn)}};
+                corner.add(box_block({100, 100, 0.5f}), {0, 0, -0.5f});
+                corner.add(box_block({0.5f, 2, 1.5f}), {-0.5f, 1, 1.5f});
+                corner.add(box_block({1.5f, 0.5f, 1.5f}), {1.5f, -0.5f, 1.5f});
+                const SolidScene scene = scene_of(corner.solids);
+                for (int k = 0; k < 8; ++k) {
+                    const float aside = uniform_between(random, 0, pi / 2);
+                    CAPTURE(aside);
+                    const float level = std::sqrt(1 - rise * rise);
+                    const Vec3 way{level * std::cos(aside), level * std::sin(aside), rise};
+                    CHECK(!scene.cast(corner.ray({}, way), 1));
+                }
+            }
+}
+
+TEST_CASE("a ray from the foot of a wall is stopped by thin panels just before the wall") {
+    std::mt19937 random{929};
+    for (const float ground : {100.f, 500.f})
+        for (const float gap : {0.1f, 0.3f, 0.6f, 1.f})
+            for (const float tolerances : {2.5f, 3.f, 4.f})
+                for (int i = 0; i < 50; ++i) {
+                    CAPTURE(ground);
+                    CAPTURE(gap);
+                    CAPTURE(tolerances);
+                    CAPTURE(i);
+                    const Vec3 at = random_direction(random) * uniform_between(random, 0, 30);
+                    const float turn = uniform_between(random, -pi, pi);
+                    PlacedSolids panels{{at, rotation_about({0, 0, 1}, turn)}};
+                    const float tolerance = promised_rounding * (ground + 30);
+                    const float before = gap * tolerance, thick = tolerances * tolerance;
+                    panels.add(box_block({ground, ground, 0.5f}), {0, 0, -0.5f});
+                    panels.add(box_block({0.5f, 2, 1}), {-0.5f, 0, 1});
+                    for (const float side : {-1.f, 1.f})
+                        panels.add(box_block({thick / 2, 1, 1}), {before + thick / 2, side, 1});
+                    const float rise = uniform_between(random, 20, 65) * pi / 180;
+                    CAPTURE(rise);
+                    const Vec3 way{std::cos(rise), 0, std::sin(rise)};
+                    const auto hit = scene_of(panels.solids).cast(panels.ray({}, way), 1);
+                    REQUIRE(hit);
+                    CHECK(hit->distance <= before / way.x + rounding_of(panels.solids, hit->center));
+                }
+}
+
 TEST_CASE("a ray out of the crease of a groove goes on, however narrow the groove is") {
     for (const float degrees : {5.f, 10.f, 20.f, 30.f}) {
         CAPTURE(degrees);
