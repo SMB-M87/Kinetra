@@ -1451,17 +1451,19 @@ struct EdgeStage : MapStage {
     };
     static constexpr float height_of_board = 0.3f;
     static constexpr int samples = 600;
-    const Vec3 middle{0, -height_of_board, 0}, beside{0.6f, -height_of_board, 0},
-        ahead{0, -2 * height_of_board, 0};
-    const EyeView close = [] {
-        EyeView near = eye_at({0, -height_of_board - 0.02f, 2}, {0.25f, -height_of_board - 0.12f, 0});
+    static constexpr Vec3 halfway_up{0, 1, 1};
+    const Vec3 sun;
+    const float behind = height_of_board * sun.y / sun.z;
+    const Vec3 middle{0, -behind, 0}, beside{0.6f, -behind, 0}, ahead{0, -behind - height_of_board, 0};
+    const EyeView close = [this] {
+        EyeView near = eye_at({0, -behind - 0.02f, 2}, {0.25f, -behind - 0.12f, 0});
         near.field_of_view = 0.3f;
         return near;
     }();
     std::vector<int> open_beside, open_ahead;
 
-    EdgeStage() {
-        picture(boards_at({}, low_board(), {0, 1, 1}), close);
+    explicit EdgeStage(Vec3 toward_sun = halfway_up) : sun(toward_sun) {
+        picture(boards_at({}, low_board(), sun), close);
         open_beside = line(beside);
         open_ahead = line(ahead);
     }
@@ -1484,48 +1486,61 @@ struct EdgeStage : MapStage {
         picture(scene, close);
         return {edge(beside, open_beside), edge(ahead, open_ahead)};
     }
-    static LitScene ride(float apart, int others, float aside = 0) {
+    static LitScene ride(float apart, int others, float aside = 0, Vec3 toward_sun = halfway_up) {
         std::vector<Vec3> places{{aside, 0, height_of_board}, {0.13f, apart, height_of_board}};
         for (int i = 0; i < others; ++i)
             places.emplace_back(static_cast<float>(i % 3) * 9 - 29, 12 + 9 * static_cast<float>(i / 3),
                                 height_of_board);
-        return boards_at(places, low_board(), {0, 1, 1});
+        return boards_at(places, low_board(), toward_sun);
     }
 };
+
+struct EdgesAtRest {
+    EdgeStage::Edges step, from_alone;
+};
+
+void widen(EdgeStage::Edges &most, const EdgeStage::Edges &a, const EdgeStage::Edges &b) {
+    most.side = std::max(most.side, std::abs(a.side - b.side));
+    most.front = std::max(most.front, std::abs(a.front - b.front));
+}
+
+EdgesAtRest edges_while_two_ride(EdgeStage &stage, int others) {
+    constexpr int frames = 140;
+    EdgesAtRest most{};
+    for (const float aside : {0.f, 0.003f, 0.006f}) {
+        CAPTURE(aside);
+        LitScene left = EdgeStage::ride(7.5f, others, aside, stage.sun);
+        left.moving.erase(left.moving.begin() + 1);
+        const auto alone =
+            stage.edges(boards_at({left.moving.front().pose.position}, low_board(), stage.sun));
+        std::optional<EdgeStage::Edges> before;
+        for (int frame = 0; frame <= frames + 1; ++frame) {
+            CAPTURE(frame);
+            const float share = static_cast<float>(frame) / frames,
+                        apart = 0.5f + 7 * std::abs(1 - 2 * share);
+            const auto now =
+                stage.edges(frame > frames ? left : EdgeStage::ride(apart, others, aside, stage.sun));
+            widen(most.from_alone, now, alone);
+            if (before)
+                widen(most.step, now, *before);
+            before = now;
+        }
+    }
+    return most;
+}
 }
 
 TEST_CASE("the edges of a shadow stay in place while riders ride together, apart and away") {
     constexpr float widest_step = 0.004f, farthest_from_alone = 0.005f;
-    constexpr int frames = 140;
     EdgeStage stage;
     for (const int others : {0, 7}) {
         CAPTURE(others);
-        float side = 0, front = 0;
-        for (const float aside : {0.f, 0.003f, 0.006f}) {
-            CAPTURE(aside);
-            LitScene left = EdgeStage::ride(7.5f, others, aside);
-            left.moving.erase(left.moving.begin() + 1);
-            const auto alone =
-                stage.edges(boards_at({left.moving.front().pose.position}, low_board(), {0, 1, 1}));
-            std::optional<EdgeStage::Edges> before;
-            for (int frame = 0; frame <= frames + 1; ++frame) {
-                CAPTURE(frame);
-                const float share = static_cast<float>(frame) / frames;
-                const auto now = stage.edges(
-                    frame > frames ? left
-                                   : EdgeStage::ride(0.5f + 7 * std::abs(1 - 2 * share), others, aside));
-                if (before) {
-                    side = std::max(side, std::abs(now.side - before->side));
-                    front = std::max(front, std::abs(now.front - before->front));
-                }
-                CHECK(std::abs(now.side - alone.side) <= farthest_from_alone);
-                CHECK(std::abs(now.front - alone.front) <= farthest_from_alone);
-                before = now;
-            }
-        }
-        CHECK(side <= widest_step);
-        CHECK(front <= widest_step);
-        CHECK(side > 0);
+        const auto [step, from_alone] = edges_while_two_ride(stage, others);
+        CHECK(from_alone.side <= farthest_from_alone);
+        CHECK(from_alone.front <= farthest_from_alone);
+        CHECK(step.side <= widest_step);
+        CHECK(step.front <= widest_step);
+        CHECK(step.side > 0);
     }
 }
 
@@ -2312,24 +2327,16 @@ TEST_CASE("in random fields of up to 1000 pieces the low board near the eye keep
 }
 
 namespace {
-struct EdgesAtRest {
-    EdgeStage::Edges step, from_alone;
-};
-
-void widen(EdgeStage::Edges &most, const EdgeStage::Edges &a, const EdgeStage::Edges &b) {
-    most.side = std::max(most.side, std::abs(a.side - b.side));
-    most.front = std::max(most.front, std::abs(a.front - b.front));
-}
-
-EdgesAtRest edges_at_rest(int count, float wide, const std::vector<unsigned int> &seeds, int frames) {
+EdgesAtRest edges_at_rest(int count, float wide, const std::vector<unsigned int> &seeds, int frames,
+                          Vec3 toward_sun = EdgeStage::halfway_up) {
     constexpr float per_frame = 0.1f;
     constexpr Vec2 next_to_it{1.2f, 0.7f};
     EdgesAtRest most{};
     for (const unsigned int seed : seeds) {
         CAPTURE(seed);
-        EdgeStage stage;
+        EdgeStage stage(toward_sun);
         RandomField field(seed, count, wide, EdgeStage::height_of_board);
-        const auto alone = stage.edges(boards_at({field.places.front()}, low_board(), {0, 1, 1}));
+        const auto alone = stage.edges(boards_at({field.places.front()}, low_board(), toward_sun));
         std::vector<Vec3> ways{{}};
         while (ways.size() < field.places.size()) {
             const float way = field.between(-half_turn, half_turn);
@@ -2340,7 +2347,7 @@ EdgesAtRest edges_at_rest(int count, float wide, const std::vector<unsigned int>
             CAPTURE(frame);
             for (std::size_t i = 0; i < ways.size(); ++i)
                 field.places[i] = field.places[i] + ways[i];
-            const LitScene scene = boards_at(field.places, low_board(), {0, 1, 1});
+            const LitScene scene = boards_at(field.places, low_board(), toward_sun);
             std::optional<EdgeStage::Edges> now;
             if (field.clear_around_first(next_to_it))
                 now = stage.edges(scene);
@@ -2365,6 +2372,23 @@ TEST_CASE("the edges of a board's shadow stay in place while eight others ride c
     CHECK(from_alone.side <= widest_step);
     CHECK(from_alone.front <= farthest_from_alone);
     CHECK(step.side > 0);
+}
+
+TEST_CASE(
+    "under a sun as high as a scene has by itself a shadow's front edge steps 9 mm at most, 13 in a crowd") {
+    constexpr float widest_step = 0.004f;
+    const Vec3 usual = Daylight{}.toward_sun, toward_sun{0, std::hypot(usual.x, usual.y), usual.z};
+    const auto stays = [&](const EdgesAtRest &edges, float widest_step_of_front, float farthest_from_alone) {
+        CHECK(edges.step.side <= widest_step);
+        CHECK(edges.step.front <= widest_step_of_front);
+        CHECK(edges.from_alone.side <= widest_step);
+        CHECK(edges.from_alone.front <= farthest_from_alone);
+        CHECK(edges.step.side > 0);
+    };
+    stays(edges_at_rest(9, 20, {1, 15, 32, 35}, 120, toward_sun), 0.013f, 0.017f);
+    EdgeStage stage(toward_sun);
+    stays(edges_while_two_ride(stage, 0), 0.0065f, 0.0076f);
+    stays(edges_while_two_ride(stage, 7), 0.009f, 0.013f);
 }
 
 TEST_CASE("the edges of a board's shadow stay in place while up to 119 others ride through a wide park") {
