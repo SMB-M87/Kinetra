@@ -42,7 +42,7 @@ The two complement each other. A route knows the walls, but not that somebody is
 
 ## Planning and following
 
-**Finding the way.** There are two planners. `Navigation` takes a photograph of round and square bodies anywhere in the world and [plans between them](Engine-navigation-planning). `WeightedGrid` is for worlds that are made of cells, such as a maze. There a cell can have a price, and you can [search for a place](Engine-navigation-grids) without knowing where it is.
+**Finding the way.** There are two planners. `Navigation` takes a photograph of round and square bodies anywhere in the world and [plans between them](Engine-navigation-planning). `WeightedGrid` is for worlds that are made of cells, such as a maze. There a cell can have a price, and you can [search for a place](Engine-navigation-grids) without knowing where it is. If walls cut such a world into [separate parts](Engine-navigation-grids-areas), you can rule out a goal without planning.
 
 **Keeping to it.** A `RouteFollower` remembers [one trip](Engine-navigation-following): the goal, the points still ahead, and when to plan again. If the corners of a route look stiff, you can [smooth it](Engine-navigation-smoothing) in between, without telling the follower.
 

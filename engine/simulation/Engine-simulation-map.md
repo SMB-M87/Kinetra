@@ -63,6 +63,8 @@ All files are in [include/kinetra/simulation](https://github.com/SMB-M87/Kinetra
 
 **A route for a circle between obstacles.** [navigation.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/navigation.h). **For a box on a grid with busy and quiet cells.** [weighted_grid.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/weighted_grid.h). **For many agents to one goal.** [distance_field.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/distance_field.h). **Walls that change while you plan.** [occupancy_raster.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/occupancy_raster.h). All four are in [navigation](Engine-navigation).
 
+**Whether two places on a grid are cut off from each other.** [grid_areas.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/grid_areas.h), in [which parts of a grid are connected](Engine-navigation-grids-areas).
+
 **Following a route, and rounding its corners.** [route_follower.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/route_follower.h) and [path_smoothing.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/path_smoothing.h), also in [navigation](Engine-navigation-following).
 
 **A detour past other boxes.** [box_route.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/box_route.h), in [routing a box around boxes](Engine-simulation-box-routes).
