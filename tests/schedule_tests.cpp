@@ -8,6 +8,7 @@
 #include <limits>
 #include <optional>
 #include <stdexcept>
+#include <vector>
 
 namespace {
 
@@ -260,6 +261,111 @@ TEST_CASE("each start is the tick nearest to its own second, at every tick rate"
                     }
                 }
             }
+}
+
+TEST_CASE("every answer follows the starts and ends worked out in whole milliseconds") {
+    struct Span {
+        std::uint64_t begin, end;
+    };
+    constexpr std::uint64_t ticks_asked = 80;
+    std::uint64_t compared = 0;
+    for (const std::uint64_t rate : {1ull, 10ull, 24ull, 60ull, 144ull, 1000ull})
+        for (const std::uint64_t first : {0ull, 7ull, 130ull, 1100ull})
+            for (const std::uint64_t every : {0ull, 3ull, 70ull, 333ull, 2510ull})
+                for (const std::uint64_t times : {0ull, 1ull, 2ull, 5ull})
+                    for (const std::uint64_t lasting : {0ull, 1ull, 3ull, 69ull, 70ull, 333ull, 2510ull}) {
+                        if (every == 0 ? times > 1 : lasting > every)
+                            continue;
+                        const auto on_half_a_tick = [&](std::uint64_t milliseconds) {
+                            return milliseconds * rate % 1000 == 500;
+                        };
+                        const auto nearest = [&](std::uint64_t milliseconds) {
+                            return (milliseconds * rate + 500) / 1000;
+                        };
+                        std::vector<Span> spans;
+                        bool half = false;
+                        for (std::uint64_t n = 0; every == 0 ? n < 1 : times == 0 || n < times; ++n) {
+                            const std::uint64_t start = first + n * every;
+                            half = half || on_half_a_tick(start) || on_half_a_tick(start + lasting);
+                            const std::uint64_t begin = nearest(start);
+                            spans.push_back({begin, lasting == 0
+                                                        ? begin
+                                                        : std::max(begin + 1, nearest(start + lasting))});
+                            if (begin > ticks_asked)
+                                break;
+                        }
+                        if (half)
+                            continue;
+                        const Schedule schedule{double(first) / 1000, double(every) / 1000, times,
+                                                double(lasting) / 1000};
+                        REQUIRE_NOTHROW(validate(schedule));
+                        CAPTURE(rate);
+                        CAPTURE(first);
+                        CAPTURE(every);
+                        CAPTURE(times);
+                        CAPTURE(lasting);
+                        for (std::uint64_t tick = 0; tick < ticks_asked; ++tick) {
+                            std::uint64_t started = 0;
+                            bool starts = false, running = false;
+                            std::optional<std::uint64_t> wait;
+                            for (const Span &span : spans) {
+                                started += span.begin <= tick;
+                                starts = starts || span.begin == tick;
+                                running = running || (span.begin <= tick && tick < span.end);
+                                if (!wait && span.begin > tick)
+                                    wait = span.begin - tick;
+                            }
+                            CAPTURE(tick);
+                            REQUIRE(starts_up_to(schedule, tick, double(rate)) == started);
+                            REQUIRE(starts_at(schedule, tick, double(rate)) == starts);
+                            REQUIRE(running_at(schedule, tick, double(rate)) == running);
+                            REQUIRE(ticks_to_next_start(schedule, tick, double(rate)) == wait);
+                        }
+                        ++compared;
+                    }
+    CHECK(compared > 500);
+}
+
+TEST_CASE("a start on half a tick goes to the later tick, whichever occurrence it is") {
+    struct Half {
+        double every;
+        std::uint64_t occurrence;
+        double rate;
+        std::uint64_t tick;
+    };
+    for (const Half &half :
+         {Half{0.25, 3, 10, 8}, Half{0.025, 1, 60, 2}, Half{0.01, 29, 50, 15}, Half{0.01, 205, 30, 62},
+          Half{0.51, 5, 50, 128}, Half{1.665, 5, 60, 500}, Half{0.255, 5, 100, 128}}) {
+        CAPTURE(half.every);
+        CAPTURE(half.occurrence);
+        CAPTURE(half.rate);
+        const Schedule schedule{.every = half.every};
+        CHECK(starts_up_to(schedule, half.tick - 1, half.rate) == half.occurrence);
+        CHECK(starts_at(schedule, half.tick, half.rate));
+    }
+}
+
+TEST_CASE("a schedule does not drift in a year of ticks") {
+    struct Year {
+        double every;
+        std::uint64_t occurrences, ticks;
+        double rate;
+    };
+    for (const Year &year :
+         {Year{0.07, 5, 21, 60}, Year{0.1, 5, 12, 24}, Year{0.7, 5, 504, 144}, Year{0.1, 1, 100'000, 1e6}}) {
+        CAPTURE(year.every);
+        CAPTURE(year.rate);
+        const Schedule schedule{.every = year.every, .lasting = year.every / 2};
+        const auto rounds =
+            static_cast<std::uint64_t>(365.0 * 24 * 3600 / (year.every * double(year.occurrences)));
+        const std::uint64_t tick = rounds * year.ticks;
+        CHECK(starts_at(schedule, tick, year.rate));
+        CHECK(starts_up_to(schedule, tick, year.rate) == rounds * year.occurrences + 1);
+        CHECK(starts_up_to(schedule, tick - 1, year.rate) == rounds * year.occurrences);
+        CHECK(running_at(schedule, tick, year.rate));
+        CHECK_FALSE(running_at(schedule, tick - 1, year.rate));
+        CHECK(starts_up_to(schedule, tick + year.ticks, year.rate) == (rounds + 1) * year.occurrences + 1);
+    }
 }
 
 TEST_CASE("a start before half a tick is tick 0, and one at half a tick is tick 1") {
