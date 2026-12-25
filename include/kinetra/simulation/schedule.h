@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -39,13 +40,14 @@ namespace detail {
 }
 
 [[nodiscard]] constexpr std::optional<std::uint64_t> nearest_tick(double seconds, double ticks_per_second) {
-    constexpr double past_the_last_tick = 18446744073709551616.0, rounding_error = 1e-9;
+    constexpr double past_the_last_tick = 18446744073709551616.0;
     const double ticks = seconds * ticks_per_second;
     if (!(ticks < past_the_last_tick))
         return std::nullopt;
     if (ticks <= 0)
         return 0;
     const auto whole = static_cast<std::uint64_t>(ticks);
+    const double rounding_error = std::clamp(4 * std::numeric_limits<double>::epsilon() * ticks, 1e-9, 0.125);
     return ticks - double(whole) >= 0.5 - rounding_error ? whole + 1 : whole;
 }
 

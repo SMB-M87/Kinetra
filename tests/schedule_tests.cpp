@@ -335,7 +335,9 @@ TEST_CASE("a start on half a tick goes to the later tick, whichever occurrence i
     };
     for (const Half &half :
          {Half{0.25, 3, 10, 8}, Half{0.025, 1, 60, 2}, Half{0.01, 29, 50, 15}, Half{0.01, 205, 30, 62},
-          Half{0.51, 5, 50, 128}, Half{1.665, 5, 60, 500}, Half{0.255, 5, 100, 128}}) {
+          Half{0.51, 5, 50, 128}, Half{1.665, 5, 60, 500}, Half{0.255, 5, 100, 128},
+          Half{0.015, 5'592'417, 100, 8'388'626}, Half{0.075, 1'864'141, 60, 8'388'635},
+          Half{0.0000375, 213'335, 1'000'000, 8'000'063}}) {
         CAPTURE(half.every);
         CAPTURE(half.occurrence);
         CAPTURE(half.rate);
