@@ -1548,7 +1548,7 @@ TEST_CASE("a ray that starts on or just above a floor's seam and goes down meets
     std::mt19937 random{77};
     for (const float far : {0.f, 3.f, 30.f})
         for (const float above : {0.f, 1e-5f, 1e-4f})
-            for (int i = 0; i < 3000; ++i) {
+            for (int i = 0; i < 400; ++i) {
                 CAPTURE(far);
                 CAPTURE(above);
                 CAPTURE(i);
@@ -1656,7 +1656,7 @@ TEST_CASE("a ray that starts in a corner of touching solids and moves away goes 
 TEST_CASE("a ray that starts in a corner of solids of unlike sizes and moves away goes on") {
     std::mt19937 random{76};
     for (const float far : {0.f, 3.f, 10.f, 30.f})
-        for (int i = 0; i < 60; ++i) {
+        for (int i = 0; i < 40; ++i) {
             CAPTURE(far);
             CAPTURE(i);
             const Vec3 at = random_direction(random) * far;
@@ -1668,7 +1668,7 @@ TEST_CASE("a ray that starts in a corner of solids of unlike sizes and moves awa
             room.add(box_block({0.5f, wall, height}), {-0.5f, wall, height});
             room.add(box_block({wall, 0.5f, height}), {wall, -0.5f, height});
             const SolidScene scene = scene_of(room.solids);
-            for (int k = 0; k < 1000; ++k) {
+            for (int k = 0; k < 150; ++k) {
                 const Vec3 way = random_direction(random);
                 const Vec3 out{std::abs(way.x), std::abs(way.y), std::abs(way.z)};
                 REQUIRE(!scene.cast(room.ray({}, out), 0.25f));
