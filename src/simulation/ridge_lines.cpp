@@ -312,6 +312,7 @@ struct Spot {
     int squares{1};
     double depth{}, depth_around{};
     bool ridge{};
+    bool beside_its_twin{};
     void absorb(const Spot &other) {
         x += other.x;
         y += other.y;
@@ -321,6 +322,7 @@ struct Spot {
         depth = std::max(depth, other.depth);
         depth_around = std::max(depth_around, other.depth_around);
         ridge = ridge || other.ridge;
+        beside_its_twin = beside_its_twin && other.beside_its_twin;
         squares += other.squares;
     }
 };
@@ -372,9 +374,12 @@ class LineGraph {
             for (const Index other : neighbors[i])
                 if (other != none)
                     deepest = std::max(deepest, depths[std::size_t(other)]);
+            const Index first_peeled = neighbors[i][0];
+            const bool beside_its_twin = first_peeled != none && !thinning.kept(first_peeled) &&
+                                         depths[std::size_t(first_peeled)] == depths[i];
             spots_.push_back({double(cell.column), double(cell.row), around.highest, around.x / around.weight,
                               around.y / around.weight, 1, double(depths[i]) / straight_depth,
-                              double(deepest) / straight_depth, ridge[i] != 0});
+                              double(deepest) / straight_depth, ridge[i] != 0, beside_its_twin});
         }
         std::vector<Joint> joints;
         for (std::size_t i = 0; i < squares.size(); ++i) {
@@ -460,13 +465,16 @@ class LineGraph {
 
     void gather_patches() {
         const auto longest = [](double depth) { return depth / 2 + 1; };
-        const double longest_anywhere = longest(deepest_spot());
+        const double longest_anywhere = longest(deepest_spot()) + 1;
         std::vector<Index> groups = every_spot();
         for (std::size_t i = 0; i < spots_.size(); ++i) {
             if (joined(Index(i)).size() != 1)
                 continue;
             const std::vector<Index> path = walk(Index(i), joined(Index(i)).front(), longest_anywhere);
-            if (joined(path.back()).size() != 1 || length_of(path) > longest(deepest_of(path)))
+            const bool one_longer =
+                std::all_of(path.begin(), path.end(), [&](Index node) { return at(node).beside_its_twin; });
+            if (joined(path.back()).size() != 1 ||
+                length_of(path) > longest(deepest_of(path)) + (one_longer ? 1 : 0))
                 continue;
             const Index first = *std::min_element(path.begin(), path.end());
             for (const Index node : path)
