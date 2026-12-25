@@ -1677,6 +1677,36 @@ TEST_CASE("a ray that starts in a corner of solids of unlike sizes and moves awa
         }
 }
 
+TEST_CASE("a ray that rises into the seam of two thin panels on a large ground is stopped at its start") {
+    std::mt19937 random{927};
+    for (const float ground : {100.f, 500.f})
+        for (const float sunk : {0.f, 0.1f})
+            for (const float tolerances : {2.5f, 3.f, 4.f, 5.f})
+                for (int i = 0; i < 100; ++i) {
+                    CAPTURE(ground);
+                    CAPTURE(sunk);
+                    CAPTURE(tolerances);
+                    CAPTURE(i);
+                    const Vec3 at = random_direction(random) * uniform_between(random, 0, 30);
+                    const float turn = uniform_between(random, -pi, pi);
+                    PlacedSolids panels{{at, rotation_about({0, 0, 1}, turn)}};
+                    panels.add(box_block({ground, ground, 1}), {0, 0, -1});
+                    const float thick = tolerances * promised_rounding * (ground + 30);
+                    const float half = uniform_between(random, 0.5f, 2);
+                    const float high = uniform_between(random, 0.5f, 2);
+                    for (const float side : {-1.f, 1.f})
+                        panels.add(box_block({thick / 2, half, (high + sunk) / 2}),
+                                   {thick / 2, side * half, (high - sunk) / 2});
+                    const float rise = uniform_between(random, 25, 65) * pi / 180;
+                    CAPTURE(rise);
+                    const Vec3 way{std::cos(rise), 0, std::sin(rise)};
+                    const auto hit = scene_of(panels.solids).cast(panels.ray({}, way));
+                    REQUIRE(hit);
+                    CHECK(hit->distance <= rounding_of(panels.solids, hit->center));
+                    CHECK(dot(hit->surface.normal, rotated(Vec3{-1, 0, 0}, panels.place.rotation)) > 0.999f);
+                }
+}
+
 TEST_CASE("a ray out of the crease of a groove goes on, however narrow the groove is") {
     for (const float degrees : {5.f, 10.f, 20.f, 30.f}) {
         CAPTURE(degrees);
