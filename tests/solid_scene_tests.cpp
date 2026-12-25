@@ -1630,6 +1630,29 @@ TEST_CASE("a ray that starts in a corner of touching solids and moves away goes 
     });
 }
 
+TEST_CASE("a ray that starts in a corner of solids of unlike sizes and moves away goes on") {
+    std::mt19937 random{76};
+    for (const float far : {0.f, 3.f, 10.f, 30.f})
+        for (int i = 0; i < 60; ++i) {
+            CAPTURE(far);
+            CAPTURE(i);
+            const Vec3 at = random_direction(random) * far;
+            PlacedSolids room{{at, i % 2 ? random_rotation(random) : Quaternion{}}};
+            const float wall = uniform_between(random, 0.5f, 20);
+            const float beyond = uniform_between(random, 0.5f, 20);
+            const float height = uniform_between(random, 0.3f, 3);
+            room.add(box_block({wall + beyond, wall + beyond, 0.5f}), {wall, wall, -0.5f});
+            room.add(box_block({0.5f, wall, height}), {-0.5f, wall, height});
+            room.add(box_block({wall, 0.5f, height}), {wall, -0.5f, height});
+            const SolidScene scene = scene_of(room.solids);
+            for (int k = 0; k < 1000; ++k) {
+                const Vec3 way = random_direction(random);
+                const Vec3 out{std::abs(way.x), std::abs(way.y), std::abs(way.z)};
+                REQUIRE(!scene.cast(room.ray({}, out), 0.25f));
+            }
+        }
+}
+
 TEST_CASE("a ray out of the crease of a groove goes on, however narrow the groove is") {
     for (const float degrees : {5.f, 10.f, 20.f, 30.f}) {
         CAPTURE(degrees);
