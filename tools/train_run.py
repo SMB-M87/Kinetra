@@ -8,8 +8,8 @@
 `find` names the run of ci.yml that the push of this head started, as `train_run=<id>` on stdout
 and in $GITHUB_OUTPUT, or nothing when the pull request must build: no run turned up within
 APPEARS seconds, it was cancelled, or, with `--paired-lab`, a Lab pull request belongs to this
-Kinetra pull request, which the run of the push may not have built. Every failure to read GitHub
-means building. The caller checks first that the merge commit holds the same files as the head.
+Kinetra pull request or to the step that the push merged, so the run of the push may have built
+another Lab than this pull request would. Every failure to read GitHub means building. The caller checks first that the merge commit holds the same files as the head.
 
 `wait` follows the run to its end. Exit codes: 0 it succeeded, 1 it did not or it could not be read.
 Reads the REST API with $GITHUB_TOKEN when set. See
@@ -53,9 +53,10 @@ def find(api: Api, repo: str, branch: str, sha: str, paired_pr: int | None, note
     try:
         if paired_pr is not None:
             unread: list[str] = []
-            lab = resolve(api, paired_pr, None, unread.append)
-            if lab["pull"] or any(line.startswith("::warning") for line in unread):
-                note("A Lab pull request belongs to this one, or that could not be read: this run builds.")
+            pairs = [resolve(api, pr, commit, unread.append)["pull"] for pr, commit in ((paired_pr, None), (None, sha))]
+            if any(pairs) or any(line.startswith("::warning") for line in unread):
+                note("A Lab pull request belongs to this one or to the last step, or that could not be read: "
+                     "this run builds.")
                 return None
         waited = 0
         while True:
