@@ -96,6 +96,31 @@ class FindTests(unittest.TestCase):
         self.assertEqual(find(GitHub(runs(push(42)), lab=[pair]), 8)[0], 42)
         self.assertEqual(find(GitHub(runs(push(42)), lab=[pair]))[0], 42)
 
+    def test_a_lab_that_cannot_be_read_means_building(self) -> None:
+        class LabDown(GitHub):
+            def __call__(self, path: str) -> object:
+                if path.startswith(f"repos/{lr.LAB}/"):
+                    raise RuntimeError("HTTP 502")
+                return super().__call__(path)
+
+        self.assertIsNone(find(LabDown(runs(push(42))), 7)[0])
+        self.assertEqual(find(LabDown(runs(push(42))))[0], 42)
+
+    def test_a_run_that_built_the_lab_pull_request_of_the_last_step_means_building(self) -> None:
+        pair = {"number": 9, "body": f"With {lr.KINETRA}#5", "head": {"ref": "x", "repo": {"full_name": lr.LAB}}}
+
+        class StepMerged(GitHub):
+            def __call__(self, path: str) -> object:
+                if path == f"repos/{lr.KINETRA}/commits/{SHA}/pulls":
+                    return [{"number": 7, "merge_commit_sha": "c" * 40}, {"number": 5, "merge_commit_sha": SHA}]
+                return super().__call__(path)
+
+        api = StepMerged(runs(push(42, "completed", "success")), lab=[pair])
+        self.assertEqual(lr.resolve(api, None, SHA, lambda line: None)["pull"], "9")
+        self.assertEqual(lr.resolve(api, 7, None, lambda line: None)["ref"], "main")
+        self.assertIsNone(find(api, 7)[0], "the run built Lab's pull request 9, but this pull request must fit Lab main")
+        self.assertEqual(find(StepMerged(runs(push(42, "completed", "success"))), 7)[0], 42)
+
 
 class WaitTests(unittest.TestCase):
     def test_it_follows_the_run_to_its_end(self) -> None:
@@ -111,6 +136,10 @@ class WaitTests(unittest.TestCase):
         green, notes = wait(GitHub(down))
         self.assertFalse(green)
         self.assertIn("Re-run this job", notes)
+
+    def test_short_outages_far_apart_do_not_add_up(self) -> None:
+        outage = [RuntimeError("HTTP 502")] * (tr.MISSES - 1)
+        self.assertTrue(wait(GitHub(*outage, push(42), *outage, push(42, "completed", "success")))[0])
 
 
 class MainTests(unittest.TestCase):

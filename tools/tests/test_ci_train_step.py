@@ -142,6 +142,33 @@ class TrainStepCi(unittest.TestCase):
                 self.assertEqual(self.reported(values, "skipped", result) == 0, passes)
         self.assertNotEqual(self.reported(context("main", "failure", train_run="42"), "skipped", "success"), 0)
 
+    def test_a_train_that_reads_a_run_is_still_red_when_a_build_of_its_own_did_not_pass(self) -> None:
+        for job in HEAVY:
+            for result in ("failure", "cancelled"):
+                with self.subTest(job=job, result=result):
+                    script = self.jobs["checks"]["steps"][0]["run"]
+                    env = {"CHANGES": "success", "SKIP": "false", "TRAIN_STEP": "false", "TRAIN_RUN": "42",
+                           "TRAIN": "success", **{name.upper(): "skipped" for name in HEAVY}, job.upper(): result}
+                    with tempfile.TemporaryDirectory() as folder:
+                        self.assertNotEqual(run_step(script, Path(folder), env).returncode, 0)
+
+    def test_a_train_waits_as_long_as_the_run_of_its_branch_may_take(self) -> None:
+        longest = (self.jobs["changes"]["timeout-minutes"] + max(self.jobs[job]["timeout-minutes"] for job in HEAVY)
+                   + self.jobs["checks"]["timeout-minutes"])
+        self.assertGreaterEqual(self.jobs["train"]["timeout-minutes"], longest,
+                                "a run that ends green within its own limits would make the train red")
+
+    def test_every_job_that_reads_a_run_may_read_it(self) -> None:
+        readers = {name: job for name, job in self.jobs.items()
+                   if any("tools/train_run.py" in step.get("run", "") for step in job["steps"])}
+        self.assertEqual(set(readers), {"changes", "train"})
+        for name, job in readers.items():
+            with self.subTest(job=name):
+                self.assertEqual(job["permissions"].get("actions"), "read")
+                step = next(s for s in job["steps"] if "tools/train_run.py" in s.get("run", ""))
+                self.assertEqual(step["env"]["GITHUB_TOKEN"], "${{ github.token }}")
+        self.assertEqual(readers["changes"]["permissions"].get("pull-requests"), "read")
+
     def test_only_a_train_of_this_repository_into_main_looks_for_a_run(self) -> None:
         step = next(s for s in self.jobs["changes"]["steps"] if s.get("id") == "train")
         for base, head, repo, skip, looks in (("main", "integration/views", "o/r", "false", True),
