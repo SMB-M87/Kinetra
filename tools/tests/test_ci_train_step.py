@@ -21,13 +21,13 @@ DOCS_STEP = "Documentation links (no build needed)"
 
 
 def context(base: str | None, changes: str = "success", skip_build: str = "false", train_run: str = "",
-            ref: str = "refs/heads/main") -> dict:
+            ref: str = "refs/heads/main", own_gate: str = "false") -> dict:
     pull = {"number": 7, "base": {"ref": base}} if base else None
     return {
         "github": {"event": {"pull_request": pull, "before": "before"}, "repository": "o/r",
                    "event_name": "pull_request" if base else "push", "ref": "refs/pull/7/merge" if base else ref},
         "needs": {"changes": {"result": changes, "outputs": {"skip_build": skip_build, "train_run": train_run}}},
-        "steps": {"decide": {"outputs": {"skip_build": skip_build}}},
+        "steps": {"decide": {"outputs": {"skip_build": skip_build, "own_gate": own_gate}}},
         "functions": {"cancelled": False, "always": True},
     }
 
@@ -179,6 +179,15 @@ class TrainStepCi(unittest.TestCase):
             with self.subTest(base=base, head=head, repo=repo, skip=skip):
                 values = context(base, skip_build=skip)
                 values["github"]["event"]["pull_request"]["head"] = {"ref": head, "repo": {"full_name": repo}}
+                self.assertEqual(holds(step["if"], values), looks)
+
+    def test_a_train_that_changes_what_reads_the_run_builds(self) -> None:
+        step = next(s for s in self.jobs["changes"]["steps"] if s.get("id") == "train")
+        for own_gate, looks in (("false", True), ("true", False), ("", False)):
+            with self.subTest(own_gate=own_gate):
+                values = context("main", own_gate=own_gate)
+                values["github"]["event"]["pull_request"]["head"] = {"ref": "integration/views",
+                                                                     "repo": {"full_name": "o/r"}}
                 self.assertEqual(holds(step["if"], values), looks)
 
     def test_a_train_behind_main_does_not_look_for_a_run(self) -> None:

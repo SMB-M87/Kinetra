@@ -7,9 +7,11 @@
 
 `find` names the run of ci.yml that the push of this head started, as `train_run=<id>` on stdout
 and in $GITHUB_OUTPUT, or nothing when the pull request must build: no run turned up within
-APPEARS seconds, it was cancelled, or, with `--paired-lab`, a Lab pull request belongs to this
+APPEARS seconds, it was cancelled, it started more than FRESH seconds ago, or, with `--paired-lab`, a Lab pull request belongs to this
 Kinetra pull request or to the step that the push merged, so the run of the push may have built
-another Lab than this pull request would. Every failure to read GitHub means building. The caller checks first that the merge commit holds the same files as the head.
+another Lab than this pull request would. Every failure to read GitHub means building.
+What remains: Lab's main may have moved, or a Lab pull request may have been closed or unlinked,
+in the time since the run started, at most FRESH seconds. The caller checks first that the merge commit holds the same files as the head.
 
 `wait` follows the run to its end. Exit codes: 0 it succeeded, 1 it did not or it could not be read.
 Reads the REST API with $GITHUB_TOKEN when set. See
@@ -19,6 +21,7 @@ https://github.com/SMB-M87/Kinetra/wiki/Work-workflow-lab#merge-trains.
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import os
 import sys
 import time
@@ -30,6 +33,7 @@ from lab_ref import github_api, resolve  # noqa: E402
 
 WORKFLOW = "ci.yml"
 STOPPED = ("cancelled", "skipped", "stale", "startup_failure")
+FRESH = 3600
 APPEARS = 60
 LOOK_AGAIN = 10
 POLL = 60
@@ -39,17 +43,25 @@ Api = Callable[[str], object]
 Sleep = Callable[[float], None]
 
 
-def run_of_push(api: Api, repo: str, branch: str, sha: str) -> int | None:
+def started(run: dict) -> float:
+    try:
+        return dt.datetime.fromisoformat(str(run.get("created_at")).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0
+
+
+def run_of_push(api: Api, repo: str, branch: str, sha: str, now: float) -> int | None:
     answer = api(f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?event=push&head_sha={sha}&per_page=100")
     runs = answer.get("workflow_runs", []) if isinstance(answer, dict) else []
     usable = [run for run in runs
               if run.get("event") == "push" and run.get("head_sha") == sha and run.get("head_branch") == branch
+              and now - started(run) <= FRESH
               and not (run.get("status") == "completed" and run.get("conclusion") in STOPPED)]
     return max((int(run["id"]) for run in usable), default=None)
 
 
 def find(api: Api, repo: str, branch: str, sha: str, paired_pr: int | None, note: Callable[[str], None],
-         sleep: Sleep = time.sleep) -> int | None:
+         sleep: Sleep = time.sleep, clock: Callable[[], float] = time.time) -> int | None:
     try:
         if paired_pr is not None:
             unread: list[str] = []
@@ -60,13 +72,13 @@ def find(api: Api, repo: str, branch: str, sha: str, paired_pr: int | None, note
                 return None
         waited = 0
         while True:
-            run = run_of_push(api, repo, branch, sha)
+            run = run_of_push(api, repo, branch, sha, clock())
             if run is not None:
                 note(f"::notice title=The train's run is read::The push to {branch} at {sha[:7]} runs the full CI in "
                      f"https://github.com/{repo}/actions/runs/{run}; this run waits for it instead of building again.")
                 return run
             if waited >= APPEARS:
-                note(f"No run of a push to {branch} at {sha[:7]}: this run builds.")
+                note(f"No run of a push to {branch} at {sha[:7]} that started within the hour: this run builds.")
                 return None
             sleep(LOOK_AGAIN)
             waited += LOOK_AGAIN

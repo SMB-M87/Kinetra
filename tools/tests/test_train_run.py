@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import io
 import os
 import sys
@@ -19,9 +20,13 @@ SHA = "a" * 40
 BRANCH = "integration/views"
 
 
+def at(minutes_ago: float) -> str:
+    return (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=minutes_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def push(number: int, status: str = "in_progress", conclusion: str | None = None, **other: str) -> dict:
     return {"id": number, "event": "push", "head_sha": SHA, "head_branch": BRANCH, "status": status,
-            "conclusion": conclusion, **other}
+            "conclusion": conclusion, "created_at": at(0), **other}
 
 
 class GitHub:
@@ -69,6 +74,12 @@ class FindTests(unittest.TestCase):
                     push(42, head_sha="b" * 40), push(42, event="pull_request")):
             with self.subTest(run=run):
                 self.assertIsNone(find(GitHub(runs(run)))[0])
+
+    def test_only_a_run_of_the_last_hour_is_read(self) -> None:
+        for created_at, read in ((at(55), True), (at(65), False), ("", False), ("yesterday", False)):
+            with self.subTest(created_at=created_at):
+                found = find(GitHub(runs(push(42, "completed", "success", created_at=created_at))))[0]
+                self.assertEqual(found, 42 if read else None)
 
     def test_the_newest_run_is_read(self) -> None:
         self.assertEqual(find(GitHub(runs(push(41), push(43), push(42))))[0], 43)

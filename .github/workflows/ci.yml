@@ -50,6 +50,11 @@ jobs:
           else
             echo "workflows=false" >> "$GITHUB_OUTPUT"
           fi
+          if grep -q -x -E '\.github/workflows/ci\.yml|tools/(train_run|lab_ref)\.py' <<< "$files"; then
+            echo "own_gate=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "own_gate=false" >> "$GITHUB_OUTPUT"
+          fi
           docs='(\.md$|^docs/|^\.agents/|^$)'
           read_anyway='^tools/verify/impact\.md$'
           needs_build() {
@@ -101,7 +106,8 @@ jobs:
       - name: Find the full run of this train's branch
         id: train
         if: >-
-          ${{ steps.decide.outputs.skip_build != 'true' && github.event_name == 'pull_request'
+          ${{ steps.decide.outputs.skip_build != 'true' && steps.decide.outputs.own_gate == 'false'
+          && github.event_name == 'pull_request'
           && startsWith(github.event.pull_request.head.ref, 'integration/')
           && !startsWith(github.event.pull_request.base.ref, 'integration/')
           && github.event.pull_request.head.repo.full_name == github.repository }}
@@ -121,7 +127,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.train_run != '' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 90
     permissions:
       contents: read
       actions: read
@@ -580,6 +586,7 @@ jobs:
           else
             built="Built $lab at ${LAB_SHA:0:7} with external/Kinetra at Kinetra $GITHUB_REF_NAME ${KINETRA_SHA:0:7}."
             next="Lab's pointer pull request will fail the same way: open the Lab fix as a pull request that moves external/Kinetra ($DOCS)."
+            [ "$GITHUB_REF_NAME" = main ] || next="Open the Lab fix as a pull request that links the train's pull request and moves external/Kinetra: the train then builds with it ($DOCS)."
           fi
           if [ -n "$unfinished" ]; then
             slower="this change"
@@ -628,7 +635,7 @@ jobs:
           fi
           if [ "$CHANGES" = success ] && { [ "$SKIP" = true ] || [ "$TRAIN_STEP" = true ]; } && [ "$LINUX" = skipped ] && [ "$WINDOWS" = skipped ] && [ "$WEB" = skipped ] && [ "$LAB" = skipped ]; then
             if [ "$TRAIN_STEP" = true ]; then
-              echo "::notice title=Light checks only::This pull request goes into an integration branch: the builds and tests run on the train's pull request into main."
+              echo "::notice title=Light checks only::This pull request goes into an integration branch: the builds and tests run on the push that merges it there, under the gate 'checks (train)'."
             fi
             exit 0
           fi

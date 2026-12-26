@@ -24,7 +24,8 @@ light checks, once one of the two gates is there, and never counts as docs-only.
 another base, such as ``main``, its head still has no build, so it is refused until a run for that
 base has given it GATE; from then on the old TRAIN_STEP does not count, and neither does
 the full run on the train's own branch, whose gate is TRAIN_BRANCH (SMB-M87/Kinetra#955): GATE
-read that run, or a run of the merge with the base replaced it. Into ``main`` every pull
+read that run, or a run of the merge with the base replaced it. Until that run has its gate, its
+unfinished jobs still refuse. Into ``main`` every pull
 request needs GATE on its head, because an admin can bypass the ruleset that requires it. With usage numbers, it replaces the last ``Effort: counted by the orchestrator at the merge``
 in the description with the effort line and its hidden usage block (https://github.com/SMB-M87/Kinetra/wiki/Work-usage#the-effort-line).
 ``--step-model`` adds the family of the model a step subagent built the pull request with
