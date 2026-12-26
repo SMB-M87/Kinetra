@@ -133,16 +133,17 @@ stateDiagram-v2
 
 ```mermaid
 flowchart LR
-    P1["Related pull requests: one concept,<br/>a stack, or the same files"] --> I["integration/&lt;concept&gt;<br/>light checks per step"]
-    I -->|"the train's pull request:<br/>one full CI run on the whole"| M[main]
+    P1["Related pull requests: one concept,<br/>a stack, or the same files"] --> I["integration/&lt;concept&gt;<br/>light checks per step,<br/>full CI after its merge"]
+    I -->|"the train's pull request:<br/>reads the last full CI run"| M[main]
     P2[Independent pull requests] -->|green on their own head| M
 ```
 
-*Takeaway:* related work rides one train with one full CI run; independent work merges on its own.
+*Takeaway:* related work rides one train, with a full CI run after every step; independent work merges on its own.
 
-1. **Merge train** when two or more workers work on tasks that depend on each other, or a stack touches the same files: each approved pull request, a *train step*, merges into `integration/<concept>`, and the train's own pull request from there into `main` runs the full CI once on the whole (decided with the user on 2026-12-22, SMB-M87/Kinetra#741):
+1. **Merge train** when two or more workers work on tasks that depend on each other, or a stack touches the same files: each approved pull request, a *train step*, merges into `integration/<concept>`, and every such merge runs the full CI on the branch, which the train's own pull request into `main` reads when it holds the same files, and else runs itself (decided with the user on 2026-12-22 and 2026-12-26, SMB-M87/Kinetra#741 and SMB-M87/Kinetra#955):
    - **A train step** gets only CI's light checks, under the gate `checks (train step)`. Its worker verifies locally, and that run in *Verification* is the build evidence the tester and the reviewer read instead of CI.
-   - **Open the train's pull request** once its last step has merged: every step that merges while it is open cancels its run and starts a new one.
+   - **After a step's merge**, whoever merged it reads the gate `checks (train)` on the branch's head once that run ends. It blocks no merge into the branch; a red one is repaired in the next step.
+   - **Open the train's pull request** once its last step has merged: every step that merges while it is open cancels its run and starts a new one, but never the branch's own run.
    - **A train step moved to `main`**, also by GitHub when its integration branch is deleted, has no build on its head: `merge_pr.py` refuses it until its worker merges `main` in and pushes. Never merge it another way: GitHub misses the required `checks` too, but an admin can bypass that.
 2. **Everything else** merges alone.
 3. The [merge rule](https://github.com/SMB-M87/Kinetra/wiki/Work-agent-guide#git) always holds: merge commit, never squash; required checks green on the current head (for a train step its light checks); no conflict; threads resolved; prerequisites merged; Kinetra before Lab; stacks bottom-up; no merge on a red `main` but its repair, docs-only (not a train step) or pointer-only.
