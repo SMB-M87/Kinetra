@@ -47,6 +47,7 @@ add_library(kinetra_simulation
     src/simulation/random.cpp
     src/simulation/reservations.cpp
     src/simulation/roadmap.cpp
+    src/simulation/ridge_lines.cpp
     src/simulation/rolling_body.cpp
     src/simulation/rounded_ridge.cpp
     src/simulation/slot_tracking.cpp
@@ -355,6 +356,8 @@ if(BUILD_TESTING)
         SOURCES tests/geometry_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_quaternion_tests PREFIX kinetra_quaternion
         SOURCES tests/quaternion_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_ridge_lines_tests PREFIX kinetra_ridge_lines
+        SOURCES tests/ridge_lines_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_rolling_body_tests PREFIX kinetra_rolling_body
         SOURCES tests/rolling_body_tests.cpp tests/rolling_body_contract_tests.cpp
             tests/rolling_body_inside_tests.cpp tests/rolling_body_board_tests.cpp
