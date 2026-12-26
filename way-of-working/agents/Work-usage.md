@@ -64,7 +64,7 @@ Eleven sessions of workers were measured in December 2026. This is what sat in t
 flowchart TD
     T[A piece of work] --> Q1{"Smaller than<br/>one start-up?"}
     Q1 -->|yes| Y["Do it yourself:<br/>a few tool calls"]
-    Q1 -->|no| Q2{"A pull request of its own,<br/>or a tester or reviewer at Full?"}
+    Q1 -->|no| Q2{"A pull request of its own,<br/>or a reviewer at Full?"}
     Q2 -->|yes| S["A session: its own context,<br/>its own line in the ledger"]
     Q2 -->|no| A["A subagent: only its<br/>answer stays in your context"]
 ```
@@ -87,7 +87,7 @@ flowchart TD
 
 *Takeaway:* without a warning the orchestrator plans ahead; with one, the user's percentage decides, and the line is at 97%.
 
-- **What counts is a *workstream*:** a manager, or a worker alone, with at most two worker sessions under it. Testers, reviewers and subagents do not count.
+- **What counts is a *workstream*:** a manager, or a worker alone, with at most two worker sessions under it. Reviewers and subagents do not count.
 - **Only the weekly limit is asked,** not the one per five hours.
 - **Every answer is kept.** The orchestrator posts it in the sprint log as a point for the [ledger](Work-usage-ledger), and asks once more before it stops.
 - **Finishing means:** the worker commits, pushes, writes in its pull request how to go on, and reports "stopped at a safe point". At a hand-over every branch is pushed and the sprint log ends with a last point.

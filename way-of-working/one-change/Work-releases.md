@@ -66,7 +66,7 @@ The orchestrator keeps the course like this ([the steps](Skill-orchestrate-steps
 - **It reacts to reports, not to the clock,** because every turn reads its whole context again. A worker's report is the check-in. One reminder about every two hours only looks for a worker that went silent. That reminder is a trial, counted at the look back after the sprint.
 - **It says what waits on the user,** and which issues that answer holds back.
 - **A small deviation it corrects and notes.** A large one is a change of course, and the user decides.
-- **It hands over** at the end of an epic, or at about 340,000 tokens of context. It writes a comment in the sprint log, and its successor reads only that.
+- **It hands over** at the end of an epic, or at about 340,000 tokens of context. It writes a comment in the sprint log, and its successor reads only that. The successor sends its session id to every manager and worker that is still running, and they go on: a restart would make each of them read its plan and state again. It also has the idle sessions archived whose work is done.
 
 How a worker gets from its brief to its merge is on [roles](Work-roles#the-life-of-a-worker). How much work may start at once follows from [the limits](Work-usage#the-limits).
 

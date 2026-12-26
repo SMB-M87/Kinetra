@@ -23,8 +23,8 @@ flowchart TD
     O -->|"a brief per task of steps"| M[Manager]
     M -->|"a step prompt per step"| S[Step subagent]
     W -->|"Targeted: starts"| C["Check subagent:<br/>tests, then reviews"]
-    W -->|"Full: starts first"| T[Tester]
-    W -->|"Full: then starts"| R[Reviewer]
+    W -->|"Full: starts first"| T["Tester subagent"]
+    W -->|"Full: then starts"| R["Reviewer session"]
     W -->|"at its merge: starts"| WR[Writer]
     W -->|"pull request, one-line reports"| G["GitHub: issues, pull requests, wiki"]
     O -->|"merges, sprint log"| G
@@ -53,9 +53,9 @@ Roles also keep each session small. Every tool call reads the session's [whole c
 
 **A check subagent** looks at a *Targeted* pull request with fresh eyes. It writes tests and then reviews, in one pass, and answers `checked <sha>: …` or `raise to Full: <why>` ([tester](Skill-tester)).
 
-**A tester** is a session for a *Full* pull request, before the reviewer. It reads what the issue wants, tries to break the change, pushes tests to the worker's branch and reports `tests pushed <sha>: …`. The worker then repairs the code, never the tests.
+**A tester** is a fresh subagent for a *Full* pull request, before the reviewer. It works in the worker's checkout and reuses its build, while the worker waits. It reads what the issue wants, tries to break the change, pushes tests to the branch and returns `tests pushed <sha>: …`. The worker then repairs the code, never the tests.
 
-**A reviewer** is a session that starts at *Full* when the tester's findings are solved and CI is green on that commit. It reads CI as the evidence that the change builds, so started earlier it could only stop. It posts its review and answers `approve` or `changes: …` ([pr-review](Skill-pr-review)). The user can also ask for a review of any pull request.
+**A reviewer** is a session that starts at *Full* when the tester's findings are solved and pushed. It does not wait for CI and builds nothing: the worker's local results in *Verification* are its evidence, and it asks the worker for a run it misses. It posts its review and answers `approve` or `changes: …` ([pr-review](Skill-pr-review)). The user can also ask for a review of any pull request; that one does wait for a green CI.
 
 **A writer** is a subagent that starts when a pull request merges. It brings the wiki of both repositories up to date, or says in one line that nothing needs explaining. A change in both repositories gets one writer, started by whoever merged last ([writer](Skill-writer)).
 
@@ -69,17 +69,17 @@ How hard a change is checked depends on how much it can break. That is its *risk
 | --- | --- | --- |
 | Docs | Nobody: CI on the head is enough | The worker, with `merge_pr.py` |
 | Targeted | One check subagent: tests, then reviews | The orchestrator, on `CI green on <sha>, approved` |
-| Full | A tester session, then a reviewer session | The orchestrator, on `CI green on <sha>, approved` |
+| Full | A tester subagent, then a reviewer session | The orchestrator, on `CI green on <sha>, approved` |
 
-On a [train step](Work-workflow-lab#merge-trains) CI builds nothing, so whoever checks it reads the worker's local run in *Verification* instead. A manager merges its own steps by the same table. The [review of a release](Work-releases#the-release-review) is something else: a newcomer's look at a finished version, when the user asks for it.
+The worker follows CI while the reviewer reads, and reports only when both are done. A manager merges its own steps by the same table. The [review of a release](Work-releases#the-release-review) is something else: a newcomer's look at a finished version, when the user asks for it.
 
 ## Session, subagent or yourself
 
 Every start costs something. A session needs a container, a setup, a build and the required reading, and a subagent begins with an empty context too. A session that asked the user one question already held 81,000 tokens and cost $0.19. So give each piece of work to the cheapest place that keeps your own context small:
 
 - **Do it yourself** when it is smaller than one start: a few tool calls, one section of one file.
-- **Use a subagent** for work inside your pull request that needs a lot of reading: a manager's step, a measurement, a broad search, a writer, a *Targeted* check. Only its conclusion stays with you.
-- **Use a session** for each pull request the orchestrator hands out and for the tester and reviewer of a *Full* one. A manager may use one for at most two steps that need a context of their own or would hold up the rest.
+- **Use a subagent** for work inside your pull request that needs a lot of reading: a manager's step, a measurement, a broad search, a writer, a *Targeted* check, the tester of a *Full* one. Only its conclusion stays with you.
+- **Use a session** for each pull request the orchestrator hands out and for the reviewer of a *Full* one. A manager may use one for at most two steps that need a context of their own or would hold up the rest.
 
 A subagent that writes on another branch works in a worktree that its starter adds: `git worktree add ../wt-<issue>-<step> -b <branch> <base>`.
 
@@ -87,7 +87,7 @@ Sessions share no files. A session and its subagents do, and they use that for t
 
 ## The workstream
 
-How much may run at once is counted in *workstreams*: a manager, or a worker alone, with at most two worker sessions under it. Testers, reviewers and subagents do not count. A sprint runs at most three at the same time, and fewer when [the limit](Work-usage#the-limits) is near.
+How much may run at once is counted in *workstreams*: a manager, or a worker alone, with at most two worker sessions under it. Reviewers and subagents do not count. A sprint runs at most three at the same time, and fewer when [the limit](Work-usage#the-limits) is near.
 
 ## The life of a worker
 

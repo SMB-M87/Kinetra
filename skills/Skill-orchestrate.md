@@ -15,8 +15,8 @@ A version is too much work for one session. This skill makes one session the orc
 
 | Situation | Example request | Result |
 | --- | --- | --- |
-| A version has a milestone of ten issues | “/orchestrate v0.4.0” | A sprint issue as the log, workers started one per issue in a planned order with a short brief, each code pull request checked by risk level (one check subagent at Targeted, a tester and then a reviewer session at Full), started by its worker, each merged in one step. |
-| An epic is done, the orchestrator's context is large (about 340k), or the user asks for a hand-over | “Epic 1 is klaar” | A handover comment in the sprint log; the orchestrator starts the next orchestrator itself, with the model and effort the user chose, and that one reads only the handover. |
+| A version has a milestone of ten issues | “/orchestrate v0.4.0” | A sprint issue as the log, workers started one per issue in a planned order with a short brief, each code pull request checked by risk level (one check subagent at Targeted, a tester subagent and then a reviewer session at Full), started by its worker, each merged in one step. |
+| An epic is done, the orchestrator's context is large (about 340k), or the user asks for a hand-over | “Epic 1 is klaar” | A handover comment in the sprint log; the orchestrator starts the next orchestrator itself, with the model and effort the user chose, and that one reads only the handover. Running managers and workers get its session id and go on; none is restarted. |
 | An issue's plan has several steps | “Orkestreer #\<n>” | One manager session that writes the plan, runs each step in a subagent that carries its pull request to the merge, and reports one line per closed issue; no context grows across steps and no step pays a session's start-up. |
 | Two steps touch the same files | “Orkestreer #\<n> stap 3 en 4” | Both pull requests ride one [merge train](Work-workflow-lab#merge-trains): each merges into `integration/<concept>` on light checks, then the train's own pull request into `main` runs the full CI once. |
 | The weekly limit is close | “Hoeveel kunnen we nog doen?” | A form that asks the percentage used, and a plan that only finishes running work to a mergeable state. |
@@ -43,7 +43,7 @@ sequenceDiagram
     W->>O: plan ready, then ends its turn
     O->>W: go, with points
     W->>G: pull request
-    W->>R: by risk level: a check subagent (Targeted),<br/>or a tester and a reviewer session (Full)
+    W->>R: by risk level: a check subagent (Targeted),<br/>or a tester subagent, then a reviewer session (Full)
     R->>G: tests and findings
     R->>W: approve, or changes in one line
     W->>G: fixes in new commits, CI green
@@ -66,4 +66,4 @@ sequenceDiagram
 
 ## Related skills
 
-Each worker runs [feature](Skill-feature), with [verify](Skill-verify), and [pr-feedback](Skill-pr-feedback) for feedback on GitHub. Each worker has its code pull request checked by risk level: at Targeted one subagent runs [tester](Skill-tester) and then reviews; at Full a tester session runs [tester](Skill-tester), and then a reviewer session runs [pr-review](Skill-pr-review). The orchestrator asks the user like [grilling](Skill-grilling) does, and keeps issues with [roadmap](Skill-roadmap).
+Each worker runs [feature](Skill-feature), with [verify](Skill-verify), and [pr-feedback](Skill-pr-feedback) for feedback on GitHub. Each worker has its code pull request checked by risk level: at Targeted one subagent runs [tester](Skill-tester) and then reviews; at Full a tester subagent runs [tester](Skill-tester), and then a reviewer session runs [pr-review](Skill-pr-review). The orchestrator asks the user like [grilling](Skill-grilling) does, and keeps issues with [roadmap](Skill-roadmap).
