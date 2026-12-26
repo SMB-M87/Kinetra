@@ -57,6 +57,8 @@ All files are in [include/kinetra/simulation](https://github.com/SMB-M87/Kinetra
 
 **An amount per square, or a world made in pieces.** [cell_grid.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/cell_grid.h) and [chunk_cache.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/chunk_cache.h), in [cells and chunks](Engine-simulation-cells).
 
+**Smooth lines through the high squares of a grid.** [ridge_lines.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/ridge_lines.h), in [lines in a grid](Engine-simulation-ridge-lines).
+
 **How deep a dead end in a maze goes.** [dead_end.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/dead_end.h), in [how deep a dead end goes](Engine-simulation-cells#how-deep-a-dead-end-goes).
 
 ## Finding a way

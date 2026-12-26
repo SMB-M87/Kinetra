@@ -17,7 +17,7 @@ This is the half of Kinetra that computes. It moves bodies, lets them collide, f
 
 [Project overview](Project-overview) · [Documentation index](Home)
 
-Subpages: *moving* [routing a box](Engine-simulation-box-routes) · [planning in space and time](Engine-simulation-reservations) · [dividing work and deadlocks](Engine-simulation-fleet) · [a body that must turn](Engine-simulation-heading) · [points near each other](Engine-simulation-neighbors) · [cells and chunks](Engine-simulation-cells); *thinking* [searching a game](Engine-simulation-game-search) · [searching over several frames](Engine-simulation-game-search-slices) · [Monte Carlo](Engine-simulation-monte-carlo) · [the pursuit game](Engine-simulation-pursuit) · [solving a game backwards](Engine-simulation-retrograde); *running* [building a tick](Engine-simulation-tick) · [a paused simulation](Engine-simulation-diagnostics) · [same seed, same run](Engine-simulation-determinism) · [scaling a scene](Engine-simulation-scaling) · [tolerances and exact signs](Engine-simulation-tolerances) · [rules and open points](Engine-simulation-rules) · [where to find a mechanism](Engine-simulation-map) · [tests](Engine-simulation-tests)
+Subpages: *moving* [routing a box](Engine-simulation-box-routes) · [planning in space and time](Engine-simulation-reservations) · [dividing work and deadlocks](Engine-simulation-fleet) · [a body that must turn](Engine-simulation-heading) · [points near each other](Engine-simulation-neighbors) · [cells and chunks](Engine-simulation-cells) · [lines in a grid](Engine-simulation-ridge-lines); *thinking* [searching a game](Engine-simulation-game-search) · [searching over several frames](Engine-simulation-game-search-slices) · [Monte Carlo](Engine-simulation-monte-carlo) · [the pursuit game](Engine-simulation-pursuit) · [solving a game backwards](Engine-simulation-retrograde); *running* [building a tick](Engine-simulation-tick) · [a paused simulation](Engine-simulation-diagnostics) · [same seed, same run](Engine-simulation-determinism) · [scaling a scene](Engine-simulation-scaling) · [tolerances and exact signs](Engine-simulation-tolerances) · [rules and open points](Engine-simulation-rules) · [where to find a mechanism](Engine-simulation-map) · [tests](Engine-simulation-tests)
 
 ## What it does for you
 
@@ -51,7 +51,7 @@ A body has a shape, a place and a speed. A world moves many of them at once and 
 
 ## Creatures, plants and large worlds
 
-Evo's creatures cannot walk sideways; they [have to turn first](Engine-simulation-heading). They look for [others nearby](Engine-simulation-neighbors), and that also shows which of them form a group. The plants they eat are an amount per square of ground, which spreads without a grain being lost. And a world too large to hold is made in pieces around the camera. Those last two are in [cells and chunks](Engine-simulation-cells).
+Evo's creatures cannot walk sideways; they [have to turn first](Engine-simulation-heading). They look for [others nearby](Engine-simulation-neighbors), and that also shows which of them form a group. The plants they eat are an amount per square of ground, which spreads without a grain being lost. And a world too large to hold is made in pieces around the camera. Those last two are in [cells and chunks](Engine-simulation-cells). Squares that are used more than others can be [turned into smooth lines](Engine-simulation-ridge-lines), to show paths on a map.
 
 ## Thinking ahead
 
