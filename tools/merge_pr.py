@@ -22,7 +22,10 @@ A train step, a pull request into ``integration/*``, skips the builds too, and i
 TRAIN_STEP instead of GATE (SMB-M87/Kinetra#741). It merges into its integration branch on its
 light checks, once one of the two gates is there, and never counts as docs-only. After a move to
 another base, such as ``main``, its head still has no build, so it is refused until a run for that
-base has given it GATE; from then on the old TRAIN_STEP does not count. Into ``main`` every pull
+base has given it GATE; from then on the old TRAIN_STEP does not count, and neither does
+the full run on the train's own branch, whose gate is TRAIN_BRANCH (SMB-M87/Kinetra#955): GATE
+read that run, or a run of the merge with the base replaced it. Until that run has its gate, its
+unfinished jobs still refuse. Into ``main`` every pull
 request needs GATE on its head, because an admin can bypass the ruleset that requires it. With usage numbers, it replaces the last ``Effort: counted by the orchestrator at the merge``
 in the description with the effort line and its hidden usage block (https://github.com/SMB-M87/Kinetra/wiki/Work-usage#the-effort-line).
 ``--step-model`` adds the family of the model a step subagent built the pull request with
@@ -68,6 +71,7 @@ MAIN = "main"
 TRAINS = "integration/"
 GATE = "checks"
 TRAIN_STEP = "checks (train step)"
+TRAIN_BRANCH = "checks (train)"
 
 Api = Callable[..., object]
 
@@ -178,7 +182,18 @@ def gate_problem(base: str, runs: list[dict]) -> str | None:
 
 
 def superseded(base: str, runs: list[dict]) -> tuple[str, ...]:
-    return (TRAIN_STEP,) if not base.startswith(TRAINS) and has_run(runs, GATE) else ()
+    return (TRAIN_STEP, TRAIN_BRANCH) if not base.startswith(TRAINS) and has_run(runs, GATE) else ()
+
+
+def suite_of(run: dict) -> int | None:
+    return (run.get("check_suite") or {}).get("id")
+
+
+def counted(base: str, runs: list[dict]) -> list[dict]:
+    if base.startswith(TRAINS) or not has_run(runs, GATE):
+        return runs
+    trains = {suite_of(run) for run in runs if run.get("name") == TRAIN_BRANCH} - {None}
+    return [run for run in runs if suite_of(run) not in trains]
 
 
 def docs_only(runs: list[dict]) -> bool:
@@ -252,7 +267,7 @@ def merge(args: argparse.Namespace, api: Api = gh_api,
     filled = f'"session":"{args.session}"' in (pull.get("body") or "") if args.session else False
     edits = bool(args.session) and not filled and not args.dry_run
     base = (pull.get("base") or {}).get("ref") or ""
-    bad = failed_checks(runs, superseded(base, runs) + (RESTARTED if edits else ()))
+    bad = failed_checks(counted(base, runs), superseded(base, runs) + (RESTARTED if edits else ()))
     if bad:
         return False, f"not merged {name}: checks {', '.join(bad)}"
     problem = gate_problem(base, runs)
@@ -273,7 +288,7 @@ def merge(args: argparse.Namespace, api: Api = gh_api,
         if not args.dry_run:
             api("PATCH", f"repos/{args.repo}/pulls/{args.pr}", {"body": body})
             runs = wait_for_restart(api, args.repo, args.sha, restarted_ids(runs), args.wait, sleep)
-            bad = failed_checks(runs, superseded(base, runs))
+            bad = failed_checks(counted(base, runs), superseded(base, runs))
             if bad:
                 return False, f"not merged {name}: after the effort line, checks {', '.join(bad)}"
 

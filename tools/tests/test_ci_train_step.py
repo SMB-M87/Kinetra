@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -19,12 +20,14 @@ HEAVY = ("linux", "windows", "web", "lab")
 DOCS_STEP = "Documentation links (no build needed)"
 
 
-def context(base: str | None, changes: str = "success", skip_build: str = "false") -> dict:
+def context(base: str | None, changes: str = "success", skip_build: str = "false", train_run: str = "",
+            ref: str = "refs/heads/main", own_gate: str = "false") -> dict:
     pull = {"number": 7, "base": {"ref": base}} if base else None
     return {
-        "github": {"event": {"pull_request": pull}},
-        "needs": {"changes": {"result": changes, "outputs": {"skip_build": skip_build}}},
-        "steps": {"decide": {"outputs": {"skip_build": skip_build}}},
+        "github": {"event": {"pull_request": pull, "before": "before"}, "repository": "o/r",
+                   "event_name": "pull_request" if base else "push", "ref": "refs/pull/7/merge" if base else ref},
+        "needs": {"changes": {"result": changes, "outputs": {"skip_build": skip_build, "train_run": train_run}}},
+        "steps": {"decide": {"outputs": {"skip_build": skip_build, "own_gate": own_gate}}},
         "functions": {"cancelled": False, "always": True},
     }
 
@@ -48,13 +51,13 @@ class TrainStepCi(unittest.TestCase):
 
     def gate(self, step: str, changes: str, skip: str, result: str, **other: str) -> int:
         script = self.jobs["checks"]["steps"][0]["run"]
-        env = {"CHANGES": changes, "SKIP": skip, "TRAIN_STEP": step,
+        env = {"CHANGES": changes, "SKIP": skip, "TRAIN_STEP": step, "TRAIN_RUN": "", "TRAIN": "skipped",
                **{job.upper(): other.get(job, result) for job in HEAVY}}
         with tempfile.TemporaryDirectory() as folder:
             return run_step(script, Path(folder), env).returncode
 
     def test_every_job_but_the_light_ones_is_heavy(self) -> None:
-        self.assertEqual(set(self.jobs) - {"changes", "checks"}, set(HEAVY))
+        self.assertEqual(set(self.jobs) - {"changes", "checks", "train"}, set(HEAVY))
 
     def test_a_step_never_starts_a_heavy_job(self) -> None:
         for changes in ("success", "failure"):
@@ -107,7 +110,120 @@ class TrainStepCi(unittest.TestCase):
         self.assertNotEqual(self.reported(values, "skipped"), 0)
         self.assertEqual(self.reported(values, "success"), 0)
 
-    def reported(self, values: dict, result: str) -> int:
+    def test_a_push_to_a_train_runs_everything_under_a_gate_of_its_own(self) -> None:
+        values = context(None, ref="refs/heads/integration/views")
+        self.assertEqual(self.heavy(values), set(HEAVY))
+        self.assertEqual(render(self.jobs["checks"]["name"], values), mp.TRAIN_BRANCH)
+        self.assertEqual(self.reported(values, "success"), 0)
+        self.assertNotEqual(self.reported(values, "skipped"), 0)
+
+    def test_a_push_to_a_train_is_compared_with_main_and_not_with_the_step_before(self) -> None:
+        base = next(s for s in self.jobs["changes"]["steps"] if s.get("id") == "decide")["env"]["BASE"]
+        self.assertEqual(render(base, context(None, ref="refs/heads/integration/views")), "origin/main")
+        self.assertEqual(render(base, context(None)), "before")
+
+    def test_only_main_saves_the_compiler_cache(self) -> None:
+        saves = [step for job in HEAVY for step in self.jobs[job]["steps"]
+                 if step.get("name") == "Save the compiler cache (main only)"]
+        self.assertEqual(len(saves), 3)
+        for step in saves:
+            self.assertTrue(holds(step["if"], context(None)))
+            self.assertFalse(holds(step["if"], context(None, ref="refs/heads/integration/views")))
+            self.assertFalse(holds(step["if"], context("main")))
+
+    def test_a_train_reads_the_run_of_its_branch_and_builds_nothing(self) -> None:
+        values = context("main", train_run="42")
+        self.assertEqual(self.heavy(values), set())
+        self.assertTrue(holds(self.jobs["train"]["if"], values))
+        self.assertFalse(holds(self.jobs["train"]["if"], context("main")))
+        self.assertEqual(render(self.jobs["checks"]["name"], values), mp.GATE)
+        for result, passes in (("success", True), ("failure", False), ("cancelled", False), ("skipped", False)):
+            with self.subTest(result=result):
+                self.assertEqual(self.reported(values, "skipped", result) == 0, passes)
+        self.assertNotEqual(self.reported(context("main", "failure", train_run="42"), "skipped", "success"), 0)
+
+    def test_a_train_that_reads_a_run_is_still_red_when_a_build_of_its_own_did_not_pass(self) -> None:
+        for job in HEAVY:
+            for result in ("failure", "cancelled"):
+                with self.subTest(job=job, result=result):
+                    script = self.jobs["checks"]["steps"][0]["run"]
+                    env = {"CHANGES": "success", "SKIP": "false", "TRAIN_STEP": "false", "TRAIN_RUN": "42",
+                           "TRAIN": "success", **{name.upper(): "skipped" for name in HEAVY}, job.upper(): result}
+                    with tempfile.TemporaryDirectory() as folder:
+                        self.assertNotEqual(run_step(script, Path(folder), env).returncode, 0)
+
+    def test_a_train_waits_as_long_as_the_run_of_its_branch_may_take(self) -> None:
+        longest = (self.jobs["changes"]["timeout-minutes"] + max(self.jobs[job]["timeout-minutes"] for job in HEAVY)
+                   + self.jobs["checks"]["timeout-minutes"])
+        self.assertGreaterEqual(self.jobs["train"]["timeout-minutes"], longest,
+                                "a run that ends green within its own limits would make the train red")
+
+    def test_every_job_that_reads_a_run_may_read_it(self) -> None:
+        readers = {name: job for name, job in self.jobs.items()
+                   if any("tools/train_run.py" in step.get("run", "") for step in job["steps"])}
+        self.assertEqual(set(readers), {"changes", "train"})
+        for name, job in readers.items():
+            with self.subTest(job=name):
+                self.assertEqual(job["permissions"].get("actions"), "read")
+                step = next(s for s in job["steps"] if "tools/train_run.py" in s.get("run", ""))
+                self.assertEqual(step["env"]["GITHUB_TOKEN"], "${{ github.token }}")
+        self.assertEqual(readers["changes"]["permissions"].get("pull-requests"), "read")
+
+    def test_only_a_train_of_this_repository_into_main_looks_for_a_run(self) -> None:
+        step = next(s for s in self.jobs["changes"]["steps"] if s.get("id") == "train")
+        for base, head, repo, skip, looks in (("main", "integration/views", "o/r", "false", True),
+                                              ("main", "feat/x", "o/r", "false", False),
+                                              ("main", "integration/views", "fork/r", "false", False),
+                                              ("main", "integration/views", "o/r", "true", False),
+                                              ("integration/all", "integration/views", "o/r", "false", False)):
+            with self.subTest(base=base, head=head, repo=repo, skip=skip):
+                values = context(base, skip_build=skip)
+                values["github"]["event"]["pull_request"]["head"] = {"ref": head, "repo": {"full_name": repo}}
+                self.assertEqual(holds(step["if"], values), looks)
+
+    def test_a_train_that_changes_what_reads_the_run_builds(self) -> None:
+        step = next(s for s in self.jobs["changes"]["steps"] if s.get("id") == "train")
+        for own_gate, looks in (("false", True), ("true", False), ("", False)):
+            with self.subTest(own_gate=own_gate):
+                values = context("main", own_gate=own_gate)
+                values["github"]["event"]["pull_request"]["head"] = {"ref": "integration/views",
+                                                                     "repo": {"full_name": "o/r"}}
+                self.assertEqual(holds(step["if"], values), looks)
+
+    def test_a_train_behind_main_does_not_look_for_a_run(self) -> None:
+        script = next(s for s in self.jobs["changes"]["steps"] if s.get("id") == "train")["run"]
+        for behind in (False, True):
+            with self.subTest(behind=behind), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+
+                def git(*args: str) -> str:
+                    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                                          cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+
+                def commit(name: str) -> None:
+                    (root / name).write_text(name)
+                    git("add", name)
+                    git("commit", "-q", "-m", name)
+
+                git("init", "-q", "-b", "main")
+                commit("base")
+                git("checkout", "-q", "-b", "integration/views")
+                commit("step")
+                head = git("rev-parse", "HEAD")
+                git("checkout", "-q", "main")
+                if behind:
+                    commit("newer")
+                git("merge", "-q", "--no-ff", "-m", "merge", "integration/views")
+                (root / "bin").mkdir()
+                (root / "bin/python3").write_text("#!/bin/sh\necho LOOKED \"$@\"\n")
+                (root / "bin/python3").chmod(0o755)
+                done = run_step(script, root, {"HEAD": head, "BRANCH": "integration/views", "PR": "7",
+                                               "GITHUB_REPOSITORY": "o/r", "PATH": f"{root / 'bin'}:/usr/bin:/bin"})
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual("LOOKED" in done.stdout, not behind)
+
+    def reported(self, values: dict, result: str, train: str = "skipped") -> int:
+        values["needs"]["train"] = {"result": train}
         for job in HEAVY:
             values["needs"][job] = {"result": result}
         step = self.jobs["checks"]["steps"][0]

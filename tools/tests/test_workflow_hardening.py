@@ -139,6 +139,13 @@ class ActionlintGate(unittest.TestCase):
                 self.assertEqual(found.get("workflows"), "false")
                 self.assertFalse(self.runs_actionlint(found["workflows"]))
 
+    def test_a_change_of_what_decides_a_trains_gate_is_named(self) -> None:
+        for changed, own in ((".github/workflows/ci.yml", "true"), ("tools/train_run.py", "true"),
+                             ("tools/lab_ref.py", "true"), ("tools/merge_pr.py", "false"),
+                             ("docs/tools/lab_ref.py", "false"), (".github/workflows/record.yml", "false")):
+            with self.subTest(changed=changed):
+                self.assertEqual(self.decide(changed).get("own_gate"), own)
+
     def test_an_unknown_change_runs_actionlint(self) -> None:
         found = self.decide("src/a.cpp", base="0" * 40)
         self.assertNotIn("workflows", found)

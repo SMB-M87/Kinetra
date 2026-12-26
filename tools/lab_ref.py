@@ -7,7 +7,7 @@ A Kinetra change that breaks Lab on purpose comes with a Lab pull request that l
 moves `external/Kinetra`; the job builds that Lab pull request instead of Lab `main`.
 
     python3 tools/lab_ref.py --pr 370          # a Kinetra pull request
-    python3 tools/lab_ref.py --commit <sha>    # a push to main: the pull request it merged
+    python3 tools/lab_ref.py --commit <sha>    # a push to main or to a train: the pull request it merged
 
 Only a Lab pull request whose branch is in Kinetra-Lab itself is paired, never a fork's: the
 run on main saves the compiler cache that every pull request restores, so it must not build
@@ -125,7 +125,7 @@ def main(argv: list[str] | None = None, api: Api = github_api) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     which = parser.add_mutually_exclusive_group()
     which.add_argument("--pr", type=int, help="the Kinetra pull request under test")
-    which.add_argument("--commit", help="a commit on Kinetra main: the pull request it merged")
+    which.add_argument("--commit", help="a commit on Kinetra main or a train: the pull request it merged")
     args = parser.parse_args(argv)
     result = resolve(api, args.pr, args.commit, print)
     lines = [f"{key}={value}" for key, value in result.items()]

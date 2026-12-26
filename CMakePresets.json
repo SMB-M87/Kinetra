@@ -135,6 +135,11 @@
       "execution": { "noTestsAction": "error" }
     },
     {
+      "name": "parallel",
+      "hidden": true,
+      "execution": { "jobs": 4, "noTestsAction": "error" }
+    },
+    {
       "name": "no-graphics",
       "hidden": true,
       "inherits": "base",
@@ -148,7 +153,7 @@
       "filter": { "exclude": { "label": "^(graphics|soak|slow)$" } }
     },
     { "name": "release", "configurePreset": "release", "inherits": "no-graphics" },
-    { "name": "headless", "configurePreset": "headless", "inherits": "base" },
+    { "name": "headless", "configurePreset": "headless", "inherits": ["parallel", "base"] },
     { "name": "asan", "configurePreset": "asan", "inherits": "base" },
     {
       "name": "software-gl",
@@ -157,11 +162,11 @@
       "environment": { "SDL_VIDEODRIVER": "offscreen", "LIBGL_ALWAYS_SOFTWARE": "1" }
     },
     { "name": "graphics", "configurePreset": "graphics", "inherits": "software-gl" },
-    { "name": "ci", "configurePreset": "ci", "inherits": "software-gl" },
+    { "name": "ci", "configurePreset": "ci", "inherits": ["parallel", "software-gl"] },
     {
       "name": "gles3",
       "configurePreset": "gles3",
-      "inherits": "software-gl",
+      "inherits": ["parallel", "software-gl"],
       "filter": { "include": { "label": "^graphics$" } }
     },
     {
@@ -174,10 +179,10 @@
     {
       "name": "windows-native",
       "configurePreset": "windows-native",
-      "inherits": "base",
+      "inherits": ["parallel", "base"],
       "environment": { "GALLIUM_DRIVER": "llvmpipe" }
     },
-    { "name": "windows-headless", "configurePreset": "windows-headless", "inherits": "base" }
+    { "name": "windows-headless", "configurePreset": "windows-headless", "inherits": ["parallel", "base"] }
   ],
   "workflowPresets": [
     {

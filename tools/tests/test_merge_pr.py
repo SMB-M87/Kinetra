@@ -396,6 +396,40 @@ class TrainStep(unittest.TestCase):
                 self.assertEqual(run(self.fake("integration/views", runs))[0], 1)
                 self.assertEqual(run(self.fake("main", train_step(conclusion) + [{**gate, "conclusion": "failure"}]))[0], 1)
 
+    def test_the_run_on_the_trains_branch_never_replaces_or_blocks_the_gate_of_main(self):
+        gate = {"id": 9, "name": mp.GATE, "status": "completed", "conclusion": "success"}
+        for conclusion in ("success", "failure"):
+            with self.subTest(conclusion):
+                branch = {"id": 8, "name": mp.TRAIN_BRANCH, "status": "completed", "conclusion": conclusion}
+                self.assertEqual(run(self.fake("main", [branch]))[0], 1)
+                self.assertEqual(run(self.fake("main", [branch, gate]))[0], 0)
+                self.assertEqual(run(self.fake("main", [branch, {**gate, "conclusion": "failure"}]))[0], 1)
+
+    def test_a_red_job_of_the_run_on_the_trains_branch_does_not_block_a_green_gate_of_main(self):
+        def job(number: int, name: str, conclusion: str, suite: int) -> dict:
+            return {"id": number, "name": name, "status": "completed", "conclusion": conclusion,
+                    "check_suite": {"id": suite}}
+
+        def both(own_lab: str, own_gate: str) -> list[dict]:
+            return [job(1, "changes", "success", 100), job(2, "changes", "success", 200),
+                    job(3, "lab", own_lab, 100), job(4, "lab", "failure", 200),
+                    job(5, mp.GATE, own_gate, 100), job(6, mp.TRAIN_BRANCH, "failure", 200)]
+
+        self.assertEqual(run(self.fake("main", both("failure", "failure")))[0], 1)
+        self.assertEqual(run(self.fake("main", both("success", "success"))), (0, f"merged {REPO}#7 at {'b' * 40}"))
+
+    def test_a_train_that_read_the_run_of_its_branch_is_not_docs_only(self):
+        built = [{"id": number, "name": name, "status": "completed", "conclusion": "success"}
+                 for number, name in ((1, "changes"), (2, "linux"), (3, "windows (CLANG64)"), (4, mp.TRAIN_BRANCH))]
+        read = [{"id": number, "name": name, "status": "completed", "conclusion": conclusion}
+                for number, name, conclusion in ((11, "changes", "success"), (12, "linux", "skipped"),
+                                                 (13, "windows (CLANG64)", "skipped"), (14, "train", "success"),
+                                                 (15, mp.GATE, "success"))]
+        self.assertEqual(run(self.fake("main", built + read))[0], 0)
+        code, line = run(self.fake("main", built + read, [RED]))
+        self.assertEqual(code, 1)
+        self.assertIn("main is red", line)
+
     def test_a_docs_only_run_for_main_makes_a_moved_step_docs_only(self):
         gate = {"id": 9, "name": mp.GATE, "status": "completed", "conclusion": "success"}
         self.assertEqual(run(self.fake("main", train_step() + [gate], [RED]))[0], 0)
