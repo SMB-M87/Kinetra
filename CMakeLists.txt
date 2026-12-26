@@ -450,10 +450,14 @@ if(BUILD_TESTING)
         SOURCES tests/simulation_tests.cpp LIBRARIES Kinetra::Simulation)
 endif()
 if(BUILD_TESTING AND KINETRA_BUILD_RUNTIME AND KINETRA_TEST_GRAPHICS)
+    set(shares_the_desktop)
+    if(WIN32)
+        set(shares_the_desktop ALONE)
+    endif()
     kinetra_add_doctest(kinetra_engine_runtime_tests PREFIX kinetra_engine_graphics
         SOURCES tests/runtime_tests.cpp tests/frame_history_drawing_tests.cpp
         LIBRARIES Kinetra::Launcher Kinetra::Simulation Kinetra::Film SDL2::SDL2 OpenGL::GL
-        LABELS graphics)
+        LABELS graphics ${shares_the_desktop})
     kinetra_add_doctest(kinetra_scene_drawing_tests PREFIX kinetra_scene_graphics
         SOURCES tests/scene_drawing_tests.cpp tests/smooth_edges_tests.cpp tests/view_switch_drawing_tests.cpp
         tests/lit_scene_tests.cpp tests/cast_shadows_tests.cpp tests/surface_materials_tests.cpp
