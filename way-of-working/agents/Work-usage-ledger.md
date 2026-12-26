@@ -54,10 +54,11 @@ A `post` block may hold more. The ledger ignores a key it does not know.
 A subagent's cost cannot be read by itself. The agent tool returns only its total number of tokens, without the split between written and read, and without dollars. So it is counted in the session that started it, and that session names its role with `with`.
 
 - **The check of a *Targeted* pull request** is one subagent that tests and then reviews: `"with":["tester","reviewer"]`. What it found is in the worker's `found`, on the block that has that `with`. It counts in the split per model only, and not in the tables per role and per pull request.
-- **The merge tool does not write `with` yet.** Until it does, the worker's *Review notes* hold the line `Check: Targeted, <k> tokens (Agent total), <n> findings`.
-- **A manager's steps** are in the manager's totals and merge without numbers. The cost of one of its pull requests is its last total, plus its testers and reviewers, divided by the steps that merged.
+- **The tester of a *Full* pull request** is a subagent too: `"with":["tester"]`, with its findings in the worker's `found`. The reviewer has a session and a block of its own.
+- **The merge tool does not write `with` yet.** Until it does, the worker's *Review notes* hold the line `Check: Targeted, <k> tokens (Agent total), <n> findings`, or at *Full* `Tester: <k> tokens (Agent total), <n> findings`.
+- **A manager's steps** are in the manager's totals and merge without numbers. The cost of one of its pull requests is its last total, plus its reviewers, divided by the steps that merged.
 
-A worker, tester or reviewer whose session shows no usage writes no block at all. For a worker the merge tool writes one; for the other two, their worker or the orchestrator posts it, with their role.
+A worker or reviewer whose session shows no usage writes no block at all. For a worker the merge tool writes one; for a reviewer, its worker or the orchestrator posts it, with that role.
 
 ## What the page tells
 

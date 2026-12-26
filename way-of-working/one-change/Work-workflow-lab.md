@@ -50,7 +50,7 @@ flowchart LR
 
 *Takeaway:* a step gets only the light checks of CI; the train's own pull request gets every build and test.
 
-- **The worker's local run is the evidence for a step.** CI checks only comments, documentation links and changed workflows, under the gate `checks (train step)`. So the worker verifies locally and writes the commands and results in *Verification*. The tester and the reviewer read that where they would otherwise read CI.
+- **The worker's local run is the evidence for a step.** CI checks only comments, documentation links and changed workflows, under the gate `checks (train step)`. So the worker verifies locally and writes the commands and results in *Verification*. The review rests on that, and a step without it is not approved.
 - **Open the train's pull request after its last step has merged.** Every step that merges while it is open cancels its run and starts a new one.
 - **A step that moves to `main` must be built first.** GitHub moves it by itself when the integration branch is deleted, and CI does not run at a move. The [merge tool](Tools-merge#what-the-merge-tool-asks) refuses it until you merge `main` into its branch and push.
 
