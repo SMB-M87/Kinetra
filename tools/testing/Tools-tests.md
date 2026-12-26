@@ -75,7 +75,7 @@ python3 -B -m unittest discover -s tools/tests
 
 Most scripts have a file of their own there; `check_copies.py`, `make_icon.py`, `lab_pointer.sh` and `format_changes.sh` have none. Some tests guard more than one script:
 
-- `test_ci_concurrency.py` works out which CI runs would cancel each other: two runs on `main` never, two runs of one pull request always. If `ci.yml` gets another trigger, look at it again.
+- `test_ci_concurrency.py` works out which CI runs would cancel each other: two runs on `main` or on a merge train's branch never, two runs of one pull request always. If `ci.yml` gets another trigger, look at it again.
 - `test_workflow_hardening.py` guards the rights of the workflows and that foreign actions are pinned to a commit.
 - `test_impact_table.py` compares the [table of targeted tests](Tools-verify-impact) with the build.
 - `test_project_sync.py` also reads the workflow's triggers, so that a round of label changes starts no runs.

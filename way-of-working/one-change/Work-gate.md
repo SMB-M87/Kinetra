@@ -22,7 +22,8 @@ flowchart LR
     Ch -->|yes| D["changes runs the<br/>docs check itself"]
     Ch -->|"no, or in doubt"| B["linux, windows x2,<br/>web, lab"]
     Step["train step: pull request<br/>into integration/*"] --> L["light checks only"]
-    L -->|"merge, then the train's<br/>own pull request"| PR
+    L -->|merge| T["full run on the branch:<br/>checks (train)"]
+    T -->|"its result, through the<br/>train's pull request"| K
     D --> K["checks: the one<br/>required status"]
     B --> K
     K -->|green on the head| M["merge_pr.py:<br/>all checks, no conflict,<br/>main not red"]
@@ -32,7 +33,7 @@ flowchart LR
     Stop -->|"repair merges"| Main
 ```
 
-*Takeaway:* every pull request into `main` ends at one required result, `checks`, whichever path it took. The merge itself also asks whether `main` is red. A [train step](Work-workflow-lab#merge-trains) is built only when its whole train goes to `main`.
+*Takeaway:* every pull request into `main` ends at one required result, `checks`, whichever path it took. The merge itself also asks whether `main` is red. A [train step](Work-workflow-lab#merge-trains) is built after its merge, on the train's branch.
 
 What each of these jobs builds and tests is on [what CI checks](Tools-testing-ci).
 
@@ -43,9 +44,15 @@ GitHub can refuse a merge until a named check has passed. The rules on Kinetra's
 - **The jobs change, the rule does not.** Only the user can edit the rules on GitHub. When a job is added, only `checks` has to learn about it, and that is an ordinary change to a file.
 - **A skipped job is not a passed one.** GitHub counts a required job that was skipped as passed. That would let a change through that nobody built. So `checks` always runs and reads the result of every other job itself.
 
-For a pull request into `main` it passes in two cases only: `linux`, both `windows` jobs, `web` and `lab` all succeeded, or the pull request took the [docs-only path](#the-docs-only-path) and all of them were skipped for that reason. A cancelled run fails, and so does a job that was skipped for another reason.
+For a pull request into `main` it passes in three cases only:
 
-A train step skips the builds too, whatever it changes. Its gate passes on the light checks alone, and therefore has another name: `checks (train step)`. So a head that nobody built never carries the required `checks`.
+- `linux`, both `windows` jobs, `web` and `lab` all succeeded;
+- the pull request took the [docs-only path](#the-docs-only-path), and all of them were skipped for that reason;
+- it is a merge train whose branch already had [a full run of the same files](Work-workflow-lab#merge-trains), and that run succeeded.
+
+A cancelled run fails, and so does a job that was skipped for another reason.
+
+A train step skips the builds too, whatever it changes. Its gate passes on the light checks alone, and therefore has another name: `checks (train step)`. So a head that nobody built never carries the required `checks`. The full run on the train's branch is called `checks (train)`, because it tests the branch without the newest changes of `main`.
 
 ## What a merge asks on top
 

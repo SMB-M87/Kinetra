@@ -39,20 +39,28 @@ flowchart LR
 
 ## Merge trains
 
-In a sprint several workers may build parts of one concept, or change the same files. Testing each part in full, and then `main` after each merge, keeps the machines busy for hours while other work waits. So the parts first come together on a branch of their own, `integration/<concept>`, and the builds and tests run once, on the whole. That is a *merge train*, and each pull request into its branch is a *train step*.
+In a sprint several workers may build parts of one concept, or change the same files. Testing each part in full before it merges, and `main` again after it, keeps everyone waiting. So the parts first come together on a branch of their own, `integration/<concept>`. That is a *merge train*, and each pull request into its branch is a *train step*. A step merges on light checks; the builds and tests run on the branch right after.
 
 ```mermaid
 flowchart LR
-    S1["train step"] -->|"light checks"| I["integration/&lt;concept&gt;"]
-    S2["train step"] -->|"light checks"| I
-    I -->|"the train's pull request:<br/>full CI, once"| M[main]
+    S["train step"] -->|"light checks"| I["integration/&lt;concept&gt;"]
+    I -->|"after every step"| F["full CI:<br/>checks (train)"]
+    I -->|"the train's pull request:<br/>reads the last full run"| M[main]
 ```
 
-*Takeaway:* a step gets only the light checks of CI; the train's own pull request gets every build and test.
+*Takeaway:* nobody waits for the full run to merge a step, yet a fault shows at the step that brought it.
 
 - **The worker's local run is the evidence for a step.** CI checks only comments, documentation links and changed workflows, under the gate `checks (train step)`. So the worker verifies locally and writes the commands and results in *Verification*. The review rests on that, and a step without it is not approved.
-- **Open the train's pull request after its last step has merged.** Every step that merges while it is open cancels its run and starts a new one.
+- **Whoever merges a step reads the full run that follows,** under the gate `checks (train)` on the branch. A red one blocks no merge into the branch; the next step repairs it. A later step does not cancel it.
+- **Open the train's pull request after its last step has merged.** Every step that merges while it is open cancels that pull request's own run and starts a new one.
 - **A step that moves to `main` must be built first.** GitHub moves it by itself when the integration branch is deleted, and CI does not run at a move. The [merge tool](Tools-merge#what-the-merge-tool-asks) refuses it until you merge `main` into its branch and push.
+
+The train's pull request waits for the branch's run and takes over its result, instead of building the same files again. If that run is red, repair the branch, or run its failed jobs again and then the job `train`. The pull request builds everything itself when the other run would prove too little:
+
+- `main` holds changes that the branch does not have;
+- the run started more than an hour ago, was cancelled or cannot be found;
+- in Kinetra, a Lab pull request belongs to the train or to its last step, so the run may have built another Lab;
+- the train changes the workflow `ci.yml` or, in Kinetra, a script that makes this choice ([train_run.py](https://github.com/SMB-M87/Kinetra/blob/main/tools/train_run.py), `lab_ref.py`).
 
 Only the base decides. A pull request against the branch below it in a stack still gets the full run, unless that branch is an integration branch.
 
