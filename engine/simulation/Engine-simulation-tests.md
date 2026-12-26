@@ -52,6 +52,8 @@ Four habits return in many suites, so they are not repeated below:
 
 [kinetra_cell_grid](https://github.com/SMB-M87/Kinetra/blob/main/tests/cell_grid_tests.cpp) guards that spreading never changes the total, and [kinetra_chunk_cache](https://github.com/SMB-M87/Kinetra/blob/main/tests/chunk_cache_tests.cpp) that chunks appear and disappear at the right moment.
 
+[kinetra_ridge_lines](https://github.com/SMB-M87/Kinetra/blob/main/tests/ridge_lines_tests.cpp) covers the lines found in a grid: strips, crossings, rings and patches in many directions, and how far one changed square reaches. It also compares three networks with a recorded fingerprint.
+
 ## Routes
 
 - **Planning.** [kinetra_navigation](https://github.com/SMB-M87/Kinetra/blob/main/tests/navigation_tests.cpp) covers circles between obstacles, [kinetra_weighted_navigation](https://github.com/SMB-M87/Kinetra/blob/main/tests/weighted_navigation_tests.cpp) boxes on a grid with busy cells, and also `priority_steer`.

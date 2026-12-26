@@ -25,6 +25,7 @@
 - [Rounding errors, tolerances and exact signs](Engine-simulation-tolerances)
 - [Finding points near each other](Engine-simulation-neighbors)
 - [Dividing a world into cells and chunks](Engine-simulation-cells)
+- [Finding smooth lines in the squares of a grid](Engine-simulation-ridge-lines)
 - [Looking inside a paused simulation](Engine-simulation-diagnostics)
 - [The simulation library's rules and open points](Engine-simulation-rules)
 - [How the simulation library is tested](Engine-simulation-tests)
