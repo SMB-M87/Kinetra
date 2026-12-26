@@ -21,7 +21,7 @@ kinetra_add_doctest(kinetra_traffic_tests PREFIX kinetra_traffic
     SOURCES tests/traffic_tests.cpp LIBRARIES Kinetra::Simulation)
 ```
 
-A case is called `<prefix>:<case name>`, so `ctest -R '^kinetra_traffic'` runs this suite. Every case gets the label `unit`. `LABELS` adds more, such as `slow` or `graphics`, and `TIMEOUT` gives a time limit in seconds. `SKIP` takes a text: a case that prints it is listed as skipped, for a suite that needs a program that is not installed. In a web build the suite runs under Node, where it can read and write real files as elsewhere.
+A case is called `<prefix>:<case name>`, so `ctest -R '^kinetra_traffic'` runs this suite. Every case gets the label `unit`. `LABELS` adds more, such as `slow` or `graphics`, and `TIMEOUT` gives a time limit in seconds. `SKIP` takes a text: a case that prints it is listed as skipped, for a suite that needs a program that is not installed. `ALONE` keeps other tests from running at the same time as its cases, for a suite that needs something they would take from it, such as the keyboard focus of the desktop. In a web build the suite runs under Node, where it can read and write real files as elsewhere.
 
 `kinetra_add_test` registers a plain program whose exit status is the result, for one that cannot use doctest. Both are in [KinetraTesting.cmake](https://github.com/SMB-M87/Kinetra/blob/main/cmake/KinetraTesting.cmake); [writing a test](Tools-testing-writing) tells what goes into the suite.
 
