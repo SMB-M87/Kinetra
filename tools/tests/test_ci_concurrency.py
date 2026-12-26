@@ -163,6 +163,12 @@ def push_to_main(run_id: str) -> dict:
     }
 
 
+def push_to_train(run_id: str) -> dict:
+    context = push_to_main(run_id)
+    context["github"].update(ref="refs/heads/integration/views", ref_name="integration/views")
+    return context
+
+
 def pull_request(number: int, run_id: str, branch: str = "feature/x") -> dict:
     return {
         "github": {
@@ -194,6 +200,9 @@ class CiConcurrencyTest(unittest.TestCase):
             first, second, "a merge to main would cancel the run of the merge before it"
         )
 
+    def test_a_merged_train_step_does_not_cancel_the_run_of_the_step_before_it(self) -> None:
+        self.assertNotEqual(self.group(push_to_train("1003")), self.group(push_to_train("1004")))
+
     def test_runs_of_one_pull_request_share_a_group_and_cancel(self) -> None:
         first = self.group(pull_request(7, "2001"))
         second = self.group(pull_request(7, "2002"))
@@ -223,7 +232,7 @@ class CiConcurrencyTest(unittest.TestCase):
     def test_the_triggers_are_those_the_group_was_designed_for(self) -> None:
         triggers = self.workflow.get("on", self.workflow.get(True))
         self.assertEqual(set(triggers), {"pull_request", "push"})
-        self.assertEqual(triggers["push"]["branches"], ["main"])
+        self.assertEqual(triggers["push"]["branches"], ["main", "integration/**"])
 
 
 if __name__ == "__main__":

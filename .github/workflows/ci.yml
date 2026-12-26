@@ -3,13 +3,13 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'integration/**']
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  group: ci-${{ github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -19,8 +19,13 @@ jobs:
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     outputs:
       skip_build: ${{ steps.decide.outputs.skip_build }}
+      train_run: ${{ steps.train.outputs.train_run }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -30,7 +35,7 @@ jobs:
       - name: Decide whether build and tests are needed
         id: decide
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || startsWith(github.ref, 'refs/heads/integration/') && 'origin/main' || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           git cat-file -e "$HEAD" 2>/dev/null || git fetch -q origin "$HEAD" || true
@@ -93,9 +98,45 @@ jobs:
           git fetch -q --depth 1 origin "+$branch:refs/remotes/origin/$branch"
           python3 tools/check_docs.py
 
+      - name: Find the full run of this train's branch
+        id: train
+        if: >-
+          ${{ steps.decide.outputs.skip_build != 'true' && github.event_name == 'pull_request'
+          && startsWith(github.event.pull_request.head.ref, 'integration/')
+          && !startsWith(github.event.pull_request.base.ref, 'integration/')
+          && github.event.pull_request.head.repo.full_name == github.repository }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$(git rev-parse "HEAD^{tree}")" != "$(git rev-parse "$HEAD^{tree}")" ]; then
+            echo "main holds changes that this branch does not have yet: this run builds the merge of both."
+            exit 0
+          fi
+          python3 -B tools/train_run.py find --repo "$GITHUB_REPOSITORY" --branch "$BRANCH" --sha "$HEAD" --pr "$PR" --paired-lab
+
+  train:
+    needs: changes
+    if: ${{ needs.changes.outputs.train_run != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Wait for the full run of the train's branch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN: ${{ needs.changes.outputs.train_run }}
+        run: python3 -B tools/train_run.py wait --repo "$GITHUB_REPOSITORY" --run "$RUN"
+
   linux:
     needs: changes
-    if: ${{ !cancelled() && !startsWith(github.event.pull_request.base.ref, 'integration/') && (needs.changes.result != 'success' || needs.changes.outputs.skip_build != 'true') }}
+    if: ${{ !cancelled() && !startsWith(github.event.pull_request.base.ref, 'integration/') && (needs.changes.result != 'success' || (needs.changes.outputs.skip_build != 'true' && !needs.changes.outputs.train_run)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     container: ubuntu:24.04
@@ -220,7 +261,7 @@ jobs:
         run: ccache --show-stats
 
       - name: Save the compiler cache (main only)
-        if: ${{ !cancelled() && github.event_name == 'push' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@v6
         with:
           path: .cache/ccache
@@ -228,7 +269,7 @@ jobs:
 
   web:
     needs: changes
-    if: ${{ !cancelled() && !startsWith(github.event.pull_request.base.ref, 'integration/') && (needs.changes.result != 'success' || needs.changes.outputs.skip_build != 'true') }}
+    if: ${{ !cancelled() && !startsWith(github.event.pull_request.base.ref, 'integration/') && (needs.changes.result != 'success' || (needs.changes.outputs.skip_build != 'true' && !needs.changes.outputs.train_run)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -306,7 +347,7 @@ jobs:
 
   windows:
     needs: changes
-    if: ${{ !cancelled() && !startsWith(github.event.pull_request.base.ref, 'integration/') && (needs.changes.result != 'success' || needs.changes.outputs.skip_build != 'true') }}
+    if: ${{ !cancelled() && !startsWith(github.event.pull_request.base.ref, 'integration/') && (needs.changes.result != 'success' || (needs.changes.outputs.skip_build != 'true' && !needs.changes.outputs.train_run)) }}
     name: windows (${{ matrix.msystem }})
     runs-on: windows-latest
     timeout-minutes: 45
@@ -419,7 +460,7 @@ jobs:
         run: ccache --show-stats
 
       - name: Save the compiler cache (main only)
-        if: ${{ !cancelled() && github.event_name == 'push' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@v6
         with:
           path: .cache/ccache
@@ -427,7 +468,7 @@ jobs:
 
   lab:
     needs: changes
-    if: ${{ !cancelled() && !startsWith(github.event.pull_request.base.ref, 'integration/') && (needs.changes.result != 'success' || needs.changes.outputs.skip_build != 'true') }}
+    if: ${{ !cancelled() && !startsWith(github.event.pull_request.base.ref, 'integration/') && (needs.changes.result != 'success' || (needs.changes.outputs.skip_build != 'true' && !needs.changes.outputs.train_run)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -537,7 +578,7 @@ jobs:
             [ -z "$LAB_PULL" ] && next="$next If it is green, first look for an open Lab pull request that moves external/Kinetra for a change already on Kinetra main: it may hold the fix, so re-run this job after it merges."
             next="$next Otherwise open the Lab fix as a pull request that links this one and moves external/Kinetra, then re-run this job ($DOCS)."
           else
-            built="Built $lab at ${LAB_SHA:0:7} with external/Kinetra at Kinetra main ${KINETRA_SHA:0:7}."
+            built="Built $lab at ${LAB_SHA:0:7} with external/Kinetra at Kinetra $GITHUB_REF_NAME ${KINETRA_SHA:0:7}."
             next="Lab's pointer pull request will fail the same way: open the Lab fix as a pull request that moves external/Kinetra ($DOCS)."
           fi
           if [ -n "$unfinished" ]; then
@@ -555,15 +596,15 @@ jobs:
         run: ccache --show-stats
 
       - name: Save the compiler cache (main only)
-        if: ${{ !cancelled() && github.event_name == 'push' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@v6
         with:
           path: .cache/ccache-lab
           key: ccache-lab-${{ github.run_id }}-${{ github.run_attempt }}
 
   checks:
-    name: ${{ startsWith(github.event.pull_request.base.ref, 'integration/') && 'checks (train step)' || 'checks' }}
-    needs: [changes, linux, windows, web, lab]
+    name: ${{ startsWith(github.event.pull_request.base.ref, 'integration/') && 'checks (train step)' || startsWith(github.ref, 'refs/heads/integration/') && 'checks (train)' || 'checks' }}
+    needs: [changes, train, linux, windows, web, lab]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -577,8 +618,14 @@ jobs:
           WINDOWS: ${{ needs.windows.result }}
           WEB: ${{ needs.web.result }}
           LAB: ${{ needs.lab.result }}
+          TRAIN_RUN: ${{ needs.changes.outputs.train_run }}
+          TRAIN: ${{ needs.train.result }}
         run: |
-          echo "changes: $CHANGES, skip_build: $SKIP, train step: $TRAIN_STEP, linux: $LINUX, windows: $WINDOWS, web: $WEB, lab: $LAB"
+          echo "changes: $CHANGES, skip_build: $SKIP, train step: $TRAIN_STEP, linux: $LINUX, windows: $WINDOWS, web: $WEB, lab: $LAB, run of the train: ${TRAIN_RUN:-none} $TRAIN"
+          if [ "$CHANGES" = success ] && [ -n "$TRAIN_RUN" ] && [ "$LINUX" = skipped ] && [ "$WINDOWS" = skipped ] && [ "$WEB" = skipped ] && [ "$LAB" = skipped ]; then
+            test "$TRAIN" = success
+            exit
+          fi
           if [ "$CHANGES" = success ] && { [ "$SKIP" = true ] || [ "$TRAIN_STEP" = true ]; } && [ "$LINUX" = skipped ] && [ "$WINDOWS" = skipped ] && [ "$WEB" = skipped ] && [ "$LAB" = skipped ]; then
             if [ "$TRAIN_STEP" = true ]; then
               echo "::notice title=Light checks only::This pull request goes into an integration branch: the builds and tests run on the train's pull request into main."

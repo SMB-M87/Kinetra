@@ -396,6 +396,15 @@ class TrainStep(unittest.TestCase):
                 self.assertEqual(run(self.fake("integration/views", runs))[0], 1)
                 self.assertEqual(run(self.fake("main", train_step(conclusion) + [{**gate, "conclusion": "failure"}]))[0], 1)
 
+    def test_the_run_on_the_trains_branch_never_replaces_or_blocks_the_gate_of_main(self):
+        gate = {"id": 9, "name": mp.GATE, "status": "completed", "conclusion": "success"}
+        for conclusion in ("success", "failure"):
+            with self.subTest(conclusion):
+                branch = {"id": 8, "name": mp.TRAIN_BRANCH, "status": "completed", "conclusion": conclusion}
+                self.assertEqual(run(self.fake("main", [branch]))[0], 1)
+                self.assertEqual(run(self.fake("main", [branch, gate]))[0], 0)
+                self.assertEqual(run(self.fake("main", [branch, {**gate, "conclusion": "failure"}]))[0], 1)
+
     def test_a_docs_only_run_for_main_makes_a_moved_step_docs_only(self):
         gate = {"id": 9, "name": mp.GATE, "status": "completed", "conclusion": "success"}
         self.assertEqual(run(self.fake("main", train_step() + [gate], [RED]))[0], 0)

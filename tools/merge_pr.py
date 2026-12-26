@@ -22,7 +22,8 @@ A train step, a pull request into ``integration/*``, skips the builds too, and i
 TRAIN_STEP instead of GATE (SMB-M87/Kinetra#741). It merges into its integration branch on its
 light checks, once one of the two gates is there, and never counts as docs-only. After a move to
 another base, such as ``main``, its head still has no build, so it is refused until a run for that
-base has given it GATE; from then on the old TRAIN_STEP does not count. Into ``main`` every pull
+base has given it GATE; from then on the old TRAIN_STEP does not count, and neither does
+TRAIN_BRANCH, the gate of the full run on the train's own branch (SMB-M87/Kinetra#955). Into ``main`` every pull
 request needs GATE on its head, because an admin can bypass the ruleset that requires it. With usage numbers, it replaces the last ``Effort: counted by the orchestrator at the merge``
 in the description with the effort line and its hidden usage block (https://github.com/SMB-M87/Kinetra/wiki/Work-usage#the-effort-line).
 ``--step-model`` adds the family of the model a step subagent built the pull request with
@@ -68,6 +69,7 @@ MAIN = "main"
 TRAINS = "integration/"
 GATE = "checks"
 TRAIN_STEP = "checks (train step)"
+TRAIN_BRANCH = "checks (train)"
 
 Api = Callable[..., object]
 
@@ -178,7 +180,7 @@ def gate_problem(base: str, runs: list[dict]) -> str | None:
 
 
 def superseded(base: str, runs: list[dict]) -> tuple[str, ...]:
-    return (TRAIN_STEP,) if not base.startswith(TRAINS) and has_run(runs, GATE) else ()
+    return (TRAIN_STEP, TRAIN_BRANCH) if not base.startswith(TRAINS) and has_run(runs, GATE) else ()
 
 
 def docs_only(runs: list[dict]) -> bool:
