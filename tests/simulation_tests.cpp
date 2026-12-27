@@ -303,6 +303,64 @@ TEST_CASE(
     CHECK(lead_angle(target, projectile, angle) == kinetra::asin(kinetra::sin(angle) * target / projectile));
 }
 
+TEST_CASE("the peak height is where a rising point stops against a constant deceleration") {
+    SUBCASE("a rising point gains its speed squared over twice the deceleration") {
+        CHECK(peak_height(at_run_time(1.f), at_run_time(2.f), at_run_time(4.f)) == 1.5f);
+        CHECK(peak_height(-3, 2, 4) == -2.5f);
+    }
+    SUBCASE("a point that rests or falls is at its peak already") {
+        for (const float height : {-2.5f, 0.f, 1.3f})
+            for (const float speed : {0.f, -0.f, -1e-3f, -7.f, -std::numeric_limits<float>::max()})
+                CHECK(peak_height(height, speed, 9.81f) == height);
+    }
+    SUBCASE("it agrees with stepping the motion") {
+        constexpr double step = 1e-4;
+        for (const float rising : {0.5f, 2.f, 6.f})
+            for (const float deceleration : {1.5f, 4.f, 9.81f}) {
+                double height = 1, speed = rising;
+                while (speed > 0) {
+                    height += speed * step;
+                    speed -= deceleration * step;
+                }
+                CHECK(std::abs(peak_height(1, rising, deceleration) - height) <= rising * step);
+            }
+    }
+    SUBCASE("a speed whose square overflows a float still gives its height") {
+        CHECK(peak_height(0, 1e20f, 1e10f) == doctest::Approx(5e29));
+    }
+    SUBCASE("without a finite positive deceleration there is no peak, whichever way the point moves") {
+        for (const float bad :
+             {0.f, -4.f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()}) {
+            CHECK_THROWS_AS(peak_height(1, 2, bad), std::invalid_argument);
+            CHECK_THROWS_AS(peak_height(1, -2, bad), std::invalid_argument);
+        }
+    }
+    SUBCASE("NaN in the height or the speed stays visible") {
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        CHECK(std::isnan(peak_height(nan, 2, 4)));
+        CHECK(std::isnan(peak_height(1, nan, 4)));
+    }
+}
+
+TEST_CASE("a rising point keeps the same peak at every moment of its rise") {
+    CHECK(peak_height(1, 2, 4) == 1.5f);
+    CHECK(peak_height(1.375f, 1, 4) == 1.5f);
+    CHECK(peak_height(1.46875f, 0.5f, 4) == 1.5f);
+    CHECK(peak_height(1.5f, 0, 4) == 1.5f);
+    CHECK(peak_height(1.375f, -1, 4) == 1.375f);
+}
+
+TEST_CASE("the peak height holds at the smallest and the largest deceleration of a float") {
+    CHECK(peak_height(0, 0x1p-75f, std::numeric_limits<float>::denorm_min()) == 0.25f);
+    CHECK(peak_height(2, 0x1p64f, 0x1p127f) == 3.f);
+    CHECK_THROWS_AS(peak_height(1, 2, -std::numeric_limits<float>::denorm_min()), std::invalid_argument);
+    CHECK_THROWS_AS(peak_height(1, 2, -std::numeric_limits<float>::infinity()), std::invalid_argument);
+}
+
+TEST_CASE("the peak height rounds to a float once, after the height and the gain are added") {
+    CHECK(peak_height(0x1p24f, 0x1.001p0f, 0x1.002p-1f) == 0x1p24f + 2);
+}
+
 namespace {
 float lab_intercept_time(Vec2 offset, Vec2 velocity, float bolt_speed) {
     const float a = velocity.x * velocity.x + velocity.y * velocity.y - bolt_speed * bolt_speed;

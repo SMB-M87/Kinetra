@@ -87,8 +87,8 @@ void Navigation::rebuild(kinetra::Aabb bounds, const std::vector<kinetra::Body> 
                 continue;
             const int next = y * width + x;
             if (next > id && !blocked[slot(next)] && clear(point(id), point(next))) {
-                links[slot(id)] |= 1 << direction;
-                links[slot(next)] |= 1 << (7 - direction);
+                links[slot(id)] |= static_cast<std::uint8_t>(1 << direction);
+                links[slot(next)] |= static_cast<std::uint8_t>(1 << (7 - direction));
             }
         }
     }
