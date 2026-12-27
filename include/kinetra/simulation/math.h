@@ -101,6 +101,13 @@ inline std::optional<float> intercept_time(Vec2 offset, Vec2 target_velocity, fl
     return time;
 }
 
+inline float peak_height(float height, float rising_speed, float deceleration) {
+    if (!std::isfinite(deceleration) || deceleration <= 0)
+        throw std::invalid_argument("A peak height needs a finite positive deceleration");
+    const double speed = std::max(double(rising_speed), 0.0);
+    return static_cast<float>(double(height) + speed * speed / (2 * double(deceleration)));
+}
+
 inline float cos(float x) {
     return static_cast<float>(std::cos(static_cast<double>(x)));
 }

@@ -265,6 +265,30 @@ TEST_CASE("text decodes UTF-8 and draws a replacement for what the font lacks") 
     }
 }
 
+TEST_CASE("every glyph of the font table is found by its own code point") {
+    for (const kinetra::FontGlyph &entry : kinetra::detail::font_glyphs) {
+        CAPTURE(static_cast<std::uint32_t>(entry.code));
+        CHECK(&kinetra::font::glyph(entry.code) == &entry);
+    }
+}
+
+TEST_CASE("a code point the font lacks looks up the replacement, also at compile time") {
+    namespace font = kinetra::font;
+    static_assert(font::glyph(U' ').code == U' ');
+    static_assert(font::glyph(U'\u20AC').code == U'\u20AC');
+    static_assert(font::glyph(char32_t{0}).code == font::replacement);
+    static_assert(font::glyph(U'\u20AD').code == font::replacement);
+    static_assert(kinetra::text_width("\xFF") == kinetra::text_width("?"));
+    const kinetra::FontGlyph *replacement = &font::glyph(font::replacement);
+    REQUIRE(replacement->code == U'?');
+    for (const char32_t missing :
+         {char32_t{0}, char32_t{0x1F}, char32_t{0x7F}, char32_t{0x20AD}, char32_t{0xFFFD}, char32_t{0x10FFFF},
+          std::numeric_limits<char32_t>::max()}) {
+        CAPTURE(static_cast<std::uint32_t>(missing));
+        CHECK(&font::glyph(missing) == replacement);
+    }
+}
+
 TEST_CASE("the fitting prefix ends between code points") {
     using kinetra::fitting_prefix;
     using kinetra::text_width;
