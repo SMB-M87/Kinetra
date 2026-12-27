@@ -630,13 +630,14 @@ class Stepper {
         const SolidHandle handle = near_[near].solid;
         const Solid &solid = scene_.solid(handle);
         const float radius = bar_rounding * set_.wheel_radius, half = set_.wheelbase / 2;
+        const float sure = reach + rounding_;
         const auto behind = [&](const Plane &plane) {
             return std::min(dot(plane.normal, bar.front), dot(plane.normal, bar.back)) - plane.offset -
                        radius >
-                   reach;
+                   sure;
         };
         const float away = std::max(length(bar.front - searched_), length(bar.back - searched_));
-        if (near_[near].surface.distance - away - radius > reach)
+        if (near_[near].surface.distance - away - radius > sure)
             return std::nullopt;
         if (const Field *field = std::get_if<Field>(&solid.shape());
             field && above_field(*field, solid.pose(), bar, reach + radius))
@@ -649,7 +650,7 @@ class Stepper {
         if (const auto &seen = sights_[side][kept ? near : 0]; kept && seen) {
             const float moved =
                 std::max(length(bar.front - seen->bar.front), length(bar.back - seen->bar.back));
-            if (seen->clear - moved > reach)
+            if (seen->clear - moved > sure)
                 return std::nullopt;
         }
         const auto distance = [&](float part) { return nearest_surface(solid, bar.at(part)).distance; };
@@ -670,7 +671,7 @@ class Stepper {
             const float clear = least - radius - half * static_cast<float>(spacing) / bar_parts;
             if (kept)
                 sights_[side][near] = Sight{bar, clear};
-            return clear > reach;
+            return clear > sure;
         };
         if (out_of_reach(bar_parts))
             return std::nullopt;
@@ -689,7 +690,7 @@ class Stepper {
         float at_inner = distance(inner), at_outer = distance(outer);
         for (int round = 0; round < bar_rounds; ++round) {
             const float unseen = (high - low) * golden_share * set_.wheelbase;
-            if (std::min(at_inner, at_outer) - radius - unseen - rounding_ > reach)
+            if (std::min(at_inner, at_outer) - radius - unseen > sure)
                 return std::nullopt;
             if (at_inner < at_outer) {
                 high = outer;
@@ -835,7 +836,7 @@ class Stepper {
             const float part = static_cast<float>(i) / static_cast<float>(strides);
             const Place at{lerp(start.position, end.position, part),
                            slerp(start.rotation, end.rotation, part), lerp(start.weight, end.weight, part)};
-            const float after = board_gap(at, rounding_ - deepest, touching);
+            const float after = board_gap(at, -deepest, touching);
             if (after < -deepest) {
                 const float free = std::clamp(board_gap(before, travel, touching), 0.f, travel);
                 return (static_cast<float>(i - 1) + (free + deepest / 2) / (free - after)) /
