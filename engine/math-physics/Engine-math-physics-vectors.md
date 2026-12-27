@@ -9,6 +9,7 @@ Everything in a simulated world has a place, a direction and a speed, and all th
 - [Boxes and routes](#boxes-and-routes)
 - [Tiny moves that disappear](#tiny-moves-that-disappear)
 - [Aiming at something that moves](#aiming-at-something-that-moves)
+- [How high a rise still goes](#how-high-a-rise-still-goes)
 - [Which side of a line](#which-side-of-a-line)
 
 [Math and physics](Engine-math-physics) · [Documentation index](Home)
@@ -56,6 +57,14 @@ An archer who aims at where a runner *is* always misses. Two functions answer wh
 `intercept_time` gives the first moment at which a projectile of a given speed can meet a target that keeps its velocity. The aim point is then the target's offset plus its velocity times that moment. The answer is empty when the target cannot be reached, for example because it runs away faster than the projectile flies. When both are about equally fast, the usual formula divides by almost zero, so within a tolerance the caller chooses (in squared speed) a simpler equation takes over. How far ahead an enemy is *allowed* to aim is a rule of the game, not of this function.
 
 `lead_angle` gives the same lead as an angle, from the two speeds and the angle at which the target moves. It uses Kinetra's own sine and arcsine, so a recorded game that aims with it plays back the same everywhere.
+
+## How high a rise still goes
+
+A ball thrown upward slows down evenly until it hangs still for a moment, and that is its highest point. `peak_height` tells where that will be while the ball is still rising, from its height, its upward speed and its deceleration. For a body that only gravity slows, the deceleration is the strength of gravity as a positive number. From 1 m, rising at 2 m/s and slowing by 4 m/s², it reaches 1.5 m.
+
+The answer is `height + rising_speed² / (2 × deceleration)`. A point that rests or falls is at its peak already, so its own height comes back.
+
+The deceleration must be finite and above zero, because without one the rise never ends. Any other value throws `std::invalid_argument`, even when the point falls, so a wrong setting shows at once. A NaN in the height or the speed comes back as NaN.
 
 ## Which side of a line
 
