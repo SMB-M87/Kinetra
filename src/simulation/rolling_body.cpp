@@ -640,7 +640,7 @@ class Stepper {
         if (near_[near].surface.distance - away - radius > sure)
             return std::nullopt;
         if (const Field *field = std::get_if<Field>(&solid.shape());
-            field && above_field(*field, solid.pose(), bar, reach + radius))
+            field && above_field(*field, solid.pose(), bar, sure + radius))
             return std::nullopt;
         const bool kept = near < most_sights, flat_sided = std::holds_alternative<Block>(solid.shape());
         if (const SurfacePoint &seen = near_[near].surface; kept && flat_sided && !planes_[near])
