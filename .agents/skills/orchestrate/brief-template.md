@@ -1,6 +1,6 @@
 # Worker brief template
 
-The forms of the short brief that starts a worker session: the orchestrator's brief, the manager's, a manager's step brief, the step prompt a manager gives a step subagent, and the check prompt a worker gives the subagent that checks a Targeted pull request. The brief carries only the task and what differs; the worker's rule set is the [worker skill](../worker/SKILL.md), which the brief invokes and the worker reads in the repository itself, with the [pitfalls](pitfalls.md). *Why:* on 2026-12-09 every brief was printed and pasted again in the orchestrator's context, about 8k tokens per worker that each later tool call read again (SMB-M87/Kinetra#287); since SMB-M87/Kinetra#297 the rules live in a skill, so a brief is one line. The [orchestrate skill](SKILL.md) says when each form applies.
+The forms of the short brief that starts a worker session: the orchestrator's brief, the manager's, a manager's step brief, the step prompt a manager gives a step subagent, and the prompts a worker gives the subagent that checks a Targeted pull request and the one that tests a Full one. The brief carries only the task and what differs; the worker's rule set is the [worker skill](../worker/SKILL.md), which the brief invokes and the worker reads in the repository itself, with the [pitfalls](pitfalls.md). *Why:* on 2026-12-09 every brief was printed and pasted again in the orchestrator's context, about 8k tokens per worker that each later tool call read again (SMB-M87/Kinetra#287); since SMB-M87/Kinetra#297 the rules live in a skill, so a brief is one line. The [orchestrate skill](SKILL.md) says when each form applies.
 
 ## Table of contents
 
@@ -10,6 +10,7 @@ The forms of the short brief that starts a worker session: the orchestrator's br
 - [The step prompt](#the-step-prompt)
 - [The step brief](#the-step-brief)
 - [The check prompt](#the-check-prompt)
+- [The tester prompt](#the-tester-prompt)
 - [The writer prompt](#the-writer-prompt)
 
 [Instructions for agents](SKILL.md) · [Skill guide](https://github.com/SMB-M87/Kinetra/wiki/Skill-orchestrate) · [Skills overview](https://github.com/SMB-M87/Kinetra/wiki/Skills)
@@ -48,7 +49,7 @@ An agent without skill commands gets the same line as "Run the `worker` skill (`
 
 **In `create_session`, open the prompt with "Run the `worker` skill with: <arguments>"**, never with "/": a prompt that opens with "/" is read as a command and is not sent as a brief.
 
-**Set `effort` on every `create_session`** (decided with the user on 2026-12-10, SMB-M87/Kinetra-Lab#699): `low` or `medium` for docs and small fixes, `medium` for a code step from a plan, `high` for a plan, a design choice or a hard bug. A tester runs at the effort of the session or step that wrote the code, a reviewer at the effort of the [pr-review skill's table](../pr-review/SKILL.md#levels) (SMB-M87/Kinetra-Lab#699, 2026-12-20; SMB-M87/Kinetra#526's first review ran at `medium` and was repeated; Lab #1082's reviewer at `xhigh` cost $9.29 in two rounds). A reviewer that says its effort is too low is restarted higher instead of reviewing. The v0.3.0 retro counts reviews repeated for effort.
+**Set `effort` on every `create_session`** (decided with the user on 2026-12-10, SMB-M87/Kinetra-Lab#699): `low` or `medium` for docs and small fixes, `medium` for a code step from a plan, `high` for a plan, a design choice or a hard bug. A tester subagent runs at the effort of the session or step that wrote the code, a reviewer at the effort of the [pr-review skill's table](../pr-review/SKILL.md#levels) (SMB-M87/Kinetra-Lab#699, 2026-12-20; SMB-M87/Kinetra#526's first review ran at `medium` and was repeated; Lab #1082's reviewer at `xhigh` cost $9.29 in two rounds). A reviewer that says its effort is too low is restarted higher instead of reviewing. The v0.3.0 retro counts reviews repeated for effort.
 
 ## The manager brief
 
@@ -90,9 +91,21 @@ Run the `tester` skill's section "Targeted: test, then review" as a check subage
 Read the notes file <path> first, only *Paths* and *Commands that work*, and append your findings under *Findings* before you return. Read the diff and the contract through subagents and stay under 150k context. Test, push your tests, then review the whole diff, also for what an engine could own or another lab has (the checklist's *Kinetra and Lab*); post one `**Agent review**` comment on the pull request. Return one line: `checked <sha>: <n> tests, <k> fail; review: approve | changes: …`, or `raise to Full: <why>`.
 ```
 
-For the second check after a blocking point, add: "Confirm the fixes since <sha>." The prompt holds only these arguments, never the worker's reasoning or a summary of its tests: that is the independence a tester session gives (SMB-M87/Kinetra#401), at the cost of one subagent (SMB-M87/Kinetra#431).
+For the second check after a blocking point, add: "Confirm the fixes since <sha>." The prompt holds only these arguments, never the worker's reasoning or a summary of its tests: that is the independence SMB-M87/Kinetra#401 asks for, at the cost of one subagent (SMB-M87/Kinetra#431).
 
 **The context budget** of a check subagent, a tester and a reviewer: 150k, reached by reading the diff and the contract through subagents (SMB-M87/Kinetra#554: Lab #1082's tester reached 222k and its reviewer 262k, $15 together, while the small Full checks of the same day cost $0.56 to $1.55 each). The v0.3.0 retro compares cost and context per check by size.
+
+## The tester prompt
+
+What a worker (or a manager, for a step) writes straight into the `Agent` call, in the foreground, that tests its *Full* code pull request ([merging by risk level](../worker/SKILL.md#how-you-work)), once the pull request is open and every commit is pushed:
+
+```markdown
+Run the `tester` skill as a tester subagent for <repo>#<n>, in the worktree <path> on branch <branch>, verify <code | lab>.
+
+Read the notes file <path> first, only *Paths* and *Commands that work*, and append your findings under *Findings* before you return. Read the diff and the contract through subagents and stay under 150k context. Work in this worktree and its build tree, push your tests, and post your findings as one comment on the pull request. Return one line: `tests pushed <sha>: <n> tests, <k> fail: <one phrase per finding>`, or `tests pushed <sha>: <n> tests, all pass`.
+```
+
+The prompt holds only these arguments, as the check prompt does. *Why a subagent:* it reuses the worker's build; as a session it paid a cold build of its own (decided with the user on 2026-12-26, SMB-M87/Kinetra#955).
 
 ## The writer prompt
 
