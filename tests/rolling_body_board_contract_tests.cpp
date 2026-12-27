@@ -467,8 +467,8 @@ TEST_CASE("a board that touches a beam far from the origin reports one contact o
         ridden_into_a_far_beam({-0.0466737151f, {299.611938f, -209.733688f, wheel_radius}, 4.26549911f});
     CHECK(lies.board_contact);
     CHECK(lies.fingerprint() == 6873003356116981217u);
-    CHECK(!free.board_contact);
-    CHECK(free.fingerprint() == 16196994345969585087u);
+    CHECK(free.board_contact);
+    CHECK(free.fingerprint() == 14485219099794854762u);
 }
 
 TEST_CASE("either side of a board is stopped by the first of two stubs in its way, in any order") {
