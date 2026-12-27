@@ -342,6 +342,25 @@ TEST_CASE("the peak height is where a rising point stops against a constant dece
     }
 }
 
+TEST_CASE("a rising point keeps the same peak at every moment of its rise") {
+    CHECK(peak_height(1, 2, 4) == 1.5f);
+    CHECK(peak_height(1.375f, 1, 4) == 1.5f);
+    CHECK(peak_height(1.46875f, 0.5f, 4) == 1.5f);
+    CHECK(peak_height(1.5f, 0, 4) == 1.5f);
+    CHECK(peak_height(1.375f, -1, 4) == 1.375f);
+}
+
+TEST_CASE("the peak height holds at the smallest and the largest deceleration of a float") {
+    CHECK(peak_height(0, 0x1p-75f, std::numeric_limits<float>::denorm_min()) == 0.25f);
+    CHECK(peak_height(2, 0x1p64f, 0x1p127f) == 3.f);
+    CHECK_THROWS_AS(peak_height(1, 2, -std::numeric_limits<float>::denorm_min()), std::invalid_argument);
+    CHECK_THROWS_AS(peak_height(1, 2, -std::numeric_limits<float>::infinity()), std::invalid_argument);
+}
+
+TEST_CASE("the peak height rounds to a float once, after the height and the gain are added") {
+    CHECK(peak_height(0x1p24f, 0x1.001p0f, 0x1.002p-1f) == 0x1p24f + 2);
+}
+
 namespace {
 float lab_intercept_time(Vec2 offset, Vec2 velocity, float bolt_speed) {
     const float a = velocity.x * velocity.x + velocity.y * velocity.y - bolt_speed * bolt_speed;
