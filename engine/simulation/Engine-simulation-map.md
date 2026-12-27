@@ -39,7 +39,7 @@ All files are in [include/kinetra/simulation](https://github.com/SMB-M87/Kinetra
 
 ## Calculating and colliding
 
-**A direction, a distance, an angle, a box around something.** [math.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/math.h), explained in [vectors, angles and aiming](Engine-math-physics-vectors).
+**A direction, a distance, an angle, a box around something, the top of a rise.** [math.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/math.h), explained in [vectors, angles and aiming](Engine-math-physics-vectors).
 
 **Bodies that fall, bump and bounce.** [physics.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/physics.h) holds bodies, the world, contacts, sweeps, and moves of a box with a gap. Start at [math and physics](Engine-math-physics).
 
