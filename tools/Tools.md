@@ -99,7 +99,7 @@ These do what follows from a merge, or what an agent's session [cannot do itself
 
 ### merge_pr.py
 
-Merges a pull request after asking whether it may: [merging](Tools-merge).
+Merges a pull request after asking whether it may, and can [wait for the checks of `main`](Tools-merge#waiting-for-mains-own-checks) before or after it: [merging](Tools-merge).
 
 ### red_main_watch.py
 
