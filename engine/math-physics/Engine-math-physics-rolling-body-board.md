@@ -67,4 +67,4 @@ A body on its wheels on plain ground, or over the crest of a bank, reports no bo
 - A thin wall that runs along the board, between the left and the right wheels and between the two bars, still passes.
 - A solid thinner than the 2.5 centimeters between a wheel and its bar can get between the two. The body then stands still while it reports speed. In a test this happened in 2 of 3000 drops onto a plate of 0.6 centimeters.
 - A body still hangs up on a lip as often as it would without a board. It lies on the lip instead of in it.
-- In a measurement with eight bodies in a park of lips and rails, a step took about a tenth longer with the board than without.
+- The board makes a step 7 to 8% longer, in the mean and in the median. That was measured in a native release build, over the steps that eight riders rehearse in the reference park of Skatepark in Kinetra-Lab, each step taken once with the board and once without.
