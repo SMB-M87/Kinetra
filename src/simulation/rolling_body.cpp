@@ -84,6 +84,7 @@ struct Place {
     Quaternion rotation;
     Vec3 weight;
 
+    bool operator==(const Place &) const = default;
     Vec3 arm(Vec3 local) const { return rotated(local - weight, rotation); }
     Vec3 at(Vec3 local) const { return position + arm(local); }
     Vec3 forward() const { return rotated({1, 0, 0}, rotation); }
@@ -275,6 +276,7 @@ class Stepper {
         searched_ = from;
         planes_ = {};
         sights_ = {};
+        shared_.reset();
         for (auto &asked : asked_)
             std::fill_n(asked.begin(), std::min(near_.size(), most_sights), std::nullopt);
         rounding_ =
@@ -628,16 +630,17 @@ class Stepper {
         const SolidHandle handle = near_[near].solid;
         const Solid &solid = scene_.solid(handle);
         const float radius = bar_rounding * set_.wheel_radius, half = set_.wheelbase / 2;
+        const float sure = reach + rounding_;
         const auto behind = [&](const Plane &plane) {
             return std::min(dot(plane.normal, bar.front), dot(plane.normal, bar.back)) - plane.offset -
                        radius >
-                   reach;
+                   sure;
         };
         const float away = std::max(length(bar.front - searched_), length(bar.back - searched_));
-        if (near_[near].surface.distance - away - radius > reach)
+        if (near_[near].surface.distance - away - radius > sure)
             return std::nullopt;
         if (const Field *field = std::get_if<Field>(&solid.shape());
-            field && above_field(*field, solid.pose(), bar, reach + radius))
+            field && above_field(*field, solid.pose(), bar, sure + radius))
             return std::nullopt;
         const bool kept = near < most_sights, flat_sided = std::holds_alternative<Block>(solid.shape());
         if (const SurfacePoint &seen = near_[near].surface; kept && flat_sided && !planes_[near])
@@ -647,7 +650,7 @@ class Stepper {
         if (const auto &seen = sights_[side][kept ? near : 0]; kept && seen) {
             const float moved =
                 std::max(length(bar.front - seen->bar.front), length(bar.back - seen->bar.back));
-            if (seen->clear - moved > reach)
+            if (seen->clear - moved > sure)
                 return std::nullopt;
         }
         const auto distance = [&](float part) { return nearest_surface(solid, bar.at(part)).distance; };
@@ -668,7 +671,7 @@ class Stepper {
             const float clear = least - radius - half * static_cast<float>(spacing) / bar_parts;
             if (kept)
                 sights_[side][near] = Sight{bar, clear};
-            return clear > reach;
+            return clear > sure;
         };
         if (out_of_reach(bar_parts))
             return std::nullopt;
@@ -686,6 +689,9 @@ class Stepper {
         float inner = low + (high - low) * golden_share, outer = high - (high - low) * golden_share;
         float at_inner = distance(inner), at_outer = distance(outer);
         for (int round = 0; round < bar_rounds; ++round) {
+            const float unseen = (high - low) * golden_share * set_.wheelbase;
+            if (std::min(at_inner, at_outer) - radius - unseen > sure)
+                return std::nullopt;
             if (at_inner < at_outer) {
                 high = outer;
                 outer = inner;
@@ -765,6 +771,11 @@ class Stepper {
 
     using Touching = std::array<std::array<bool, most_sights>, bar_count>;
 
+    struct Shared {
+        Place start, end;
+        float share;
+    };
+
     float board_gap(const Place &at, float reach, const Touching &left_out = {}) const {
         float least = unbounded;
         for (std::size_t side = 0; side < bar_count; ++side) {
@@ -779,6 +790,16 @@ class Stepper {
         return least;
     }
 
+    bool board_near(const Place &at, float reach, const Touching &left_out) const {
+        for (std::size_t side = 0; side < bar_count; ++side) {
+            const Bar bar = board_bar(at, side);
+            for (std::size_t near = 0; near < near_.size(); ++near)
+                if (!(near < most_sights && left_out[side][near]) && bar_touch(bar, side, near, reach))
+                    return true;
+        }
+        return false;
+    }
+
     Touching board_touching(const Place &at) const {
         Touching touching{};
         for (std::size_t side = 0; side < bar_count; ++side) {
@@ -789,9 +810,15 @@ class Stepper {
         return touching;
     }
 
-    float board_share(const Place &start, const Place &end) const {
+    float board_share(const Place &start, const Place &end) {
         if (state_.sliding())
             return 1;
+        if (!shared_ || shared_->start != start || shared_->end != end)
+            shared_ = Shared{start, end, share_of_board(start, end)};
+        return shared_->share;
+    }
+
+    float share_of_board(const Place &start, const Place &end) const {
         float travel = 0;
         for (std::size_t side = 0; side < bar_count; ++side) {
             const Bar from = board_bar(start, side), to = board_bar(end, side);
@@ -800,22 +827,22 @@ class Stepper {
         if (travel <= place_accuracy)
             return 1;
         const Touching touching = board_touching(start);
-        float before = board_gap(start, travel, touching);
-        if (before > travel)
+        if (!board_near(start, travel, touching))
             return 1;
         const float deepest = (1 - swept_part) * set_.wheel_radius;
         const int strides = 1 + static_cast<int>(travel / (bar_stride * set_.wheel_radius));
+        Place before = start;
         for (int i = 1; i <= strides; ++i) {
             const float part = static_cast<float>(i) / static_cast<float>(strides);
             const Place at{lerp(start.position, end.position, part),
                            slerp(start.rotation, end.rotation, part), lerp(start.weight, end.weight, part)};
-            const float after = board_gap(at, travel, touching);
+            const float after = board_gap(at, -deepest, touching);
             if (after < -deepest) {
-                const float free = std::clamp(before, 0.f, travel);
+                const float free = std::clamp(board_gap(before, travel, touching), 0.f, travel);
                 return (static_cast<float>(i - 1) + (free + deepest / 2) / (free - after)) /
                        static_cast<float>(strides);
             }
-            before = after;
+            before = at;
         }
         return 1;
     }
@@ -1676,6 +1703,7 @@ class Stepper {
     mutable std::array<std::array<std::optional<Asked>, most_sights>, wheel_count + 1> asked_{};
     mutable std::array<std::optional<Plane>, most_sights> planes_{};
     mutable std::array<std::array<std::optional<Sight>, most_sights>, bar_count> sights_{};
+    std::optional<Shared> shared_;
     Contacts last_;
 };
 
