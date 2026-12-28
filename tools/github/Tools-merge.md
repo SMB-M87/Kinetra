@@ -7,6 +7,7 @@ A merge is the one step that cannot be taken back quietly: after it, everybody b
 - [What the merge tool asks](#what-the-merge-tool-asks)
 - [Which run of a check counts](#which-run-of-a-check-counts)
 - [Filling in what the work cost](#filling-in-what-the-work-cost)
+- [Waiting for main's own checks](#waiting-for-mains-own-checks)
 - [Running it](#running-it)
 - [Watching main](#watching-main)
 
@@ -41,6 +42,18 @@ That edit has a consequence. Editing the description starts the check of the des
 
 The check of the wiki pages, `docs-check`, does not run again after an edit. If it is red, the tool refuses before it writes anything.
 
+## Waiting for main's own checks
+
+After a merge, `main` runs its own checks, and that takes a while. Merge the next pull request in that time and a failure has two suspects instead of one. The issue that reports a red `main` does not help yet, because it opens only when the run has ended. So the tool can wait, before a merge or after one.
+
+**Before a merge,** add `--after-main`. Once the pull request itself passes, the tool waits until every check on the newest commit of `main` has ended. Then it asks its questions about the pull request again, and merges. If somebody else merges during the wait, it waits for that commit too. A red check on `main` ends the wait: nothing is merged, and the refusal names the check with its link. So merge the repair of a red `main` without this option. It works only for a pull request into `main`.
+
+**After a merge,** `--report-main <sha>` merges nothing. It waits for the checks of that one commit and prints how many ended in which way, each red check with its link, and the open issue about a red `main` if there is one. That issue can still open just after the report, because the watch runs last.
+
+Seconds after a merge, a commit has no checks yet, or only a few small ones that are already done. That is not a finished run. So the tool keeps waiting until the gate, `checks`, has run as well. A check is red by [its newest run](#which-run-of-a-check-counts), as on a pull request.
+
+Both wait at most `--main-wait` seconds, 7200 by default, and then name what did not finish. Run them in the background.
+
 ## Running it
 
 ```sh
@@ -48,9 +61,11 @@ python3 tools/merge_pr.py --repo SMB-M87/Kinetra --pr <n> --sha <head sha> \
     --session <worker session id> --written <output tokens> --read <input + cache tokens> \
     --usd <cost> --at <time of the call> --model opus [--role worker]
 python3 tools/merge_pr.py --repo SMB-M87/Kinetra-Lab --pr <n> --sha <head sha> --dry-run   # only asks
+python3 tools/merge_pr.py --repo SMB-M87/Kinetra --pr <n> --sha <head sha> --after-main   # waits for main first
+python3 tools/merge_pr.py --repo SMB-M87/Kinetra --report-main <merge sha>   # merges nothing
 ```
 
-`--step-model` names the model of a subagent that built the change, when it differs from the session's own. The tool needs `gh` with write access. It prints `merged <repo>#<n> at <sha>` and exits 0, or `not merged <repo>#<n>: <reason>` and exits 1; wrong arguments give 2.
+`--step-model` names the model of a subagent that built the change, when it differs from the session's own. The tool needs `gh` with write access. It prints `merged <repo>#<n> at <sha>` and exits 0, or `not merged <repo>#<n>: <reason>` and exits 1; wrong arguments give 2. A report exits 0 when every check ended well, and 1 when one is red or the wait ran out.
 
 ## Watching main
 
