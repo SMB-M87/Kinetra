@@ -9,8 +9,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <optional>
+#include <queue>
 #include <random>
 #include <span>
 #include <stdexcept>
@@ -1246,6 +1248,129 @@ TEST_CASE("an any-angle route whose legs are all grid moves is A*'s route, with 
             CHECK(scene.grid.any_angle_path(scene.start, scene.goal, options) ==
                   scene.grid.path(scene.start, scene.goal, {1, 1}));
         }
+}
+
+namespace {
+struct PlainSearch {
+    const WeightedGrid &grid;
+    Vec2 start, half_extents;
+    std::function<Vec2(int)> point;
+    std::function<double(int)> heuristic = [](int) { return 0.0; };
+    std::function<bool(int)> enter = [](int) { return true; };
+    std::function<double(int, int)> shortcut = [](int, int) {
+        return std::numeric_limits<double>::infinity();
+    };
+
+    std::vector<Vec2> route(const std::function<bool(int)> &accept) const {
+        using Entry = std::pair<double, int>;
+        const auto count = static_cast<std::size_t>(grid.width() * grid.height());
+        const auto slot = [](int cell) { return static_cast<std::size_t>(cell); };
+        std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> open;
+        std::vector<double> cost(count, std::numeric_limits<double>::infinity());
+        std::vector<int> previous(count, -1);
+        std::vector<bool> closed(count);
+        const int first = grid.cell(start);
+        cost[slot(first)] = 0;
+        open.emplace(heuristic(first), first);
+        while (!open.empty()) {
+            const int current = open.top().second;
+            open.pop();
+            if (closed[slot(current)])
+                continue;
+            closed[slot(current)] = true;
+            if (accept(current)) {
+                std::vector<Vec2> route;
+                for (int cell = current; cell != first; cell = previous[slot(cell)])
+                    route.insert(route.begin(), point(cell));
+                return route;
+            }
+            for (const int next : reachable(current)) {
+                double reached = cost[slot(current)] +
+                                 double(distance(point(current), point(next))) * (1.0 + grid.weight(next));
+                int parent = current;
+                if (const int before = previous[slot(current)]; before >= 0)
+                    if (const double straight = cost[slot(before)] + shortcut(before, next);
+                        straight <= reached * (1 + 1e-9)) {
+                        reached = straight;
+                        parent = before;
+                    }
+                if (reached < cost[slot(next)]) {
+                    cost[slot(next)] = reached;
+                    previous[slot(next)] = parent;
+                    open.emplace(reached + heuristic(next), next);
+                }
+            }
+        }
+        return {};
+    }
+
+    std::vector<int> reachable(int cell) const {
+        std::vector<int> result;
+        const int x = cell % grid.width(), y = cell / grid.width();
+        for (int row = std::max(y - 1, 0); row <= std::min(y + 1, grid.height() - 1); ++row)
+            for (int column = std::max(x - 1, 0); column <= std::min(x + 1, grid.width() - 1); ++column) {
+                const int next = row * grid.width() + column;
+                if (next != cell && !grid.blocked(next) && !grid.blocked(y * grid.width() + column) &&
+                    !grid.blocked(row * grid.width() + x) && enter(next) &&
+                    grid.clear(point(cell), point(next), half_extents))
+                    result.push_back(next);
+            }
+        return result;
+    }
+};
+}
+
+TEST_CASE("each search takes the route of a plain one that checks every way first, also with a footprint") {
+    int kept_off = 0, routes = 0;
+    for (unsigned seed = 1; seed <= 60; ++seed)
+        for (const bool weighted : {false, true})
+            for (const Vec2 half_extents : {Vec2{}, Vec2{7, 6}}) {
+                CAPTURE(seed);
+                CAPTURE(weighted);
+                CAPTURE(half_extents);
+                auto [grid, start, goal] = random_scene(seed, weighted);
+                if (half_extents != Vec2{}) {
+                    start = grid.center(grid.cell(start));
+                    goal = grid.center(grid.cell(goal));
+                    std::mt19937 random(seed);
+                    for (int cell = 0; cell < grid.width() * grid.height(); ++cell)
+                        if (random() % 4 != 0)
+                            grid.block(cell, false);
+                }
+                const int first = grid.cell(start), last = grid.cell(goal);
+                if (first == last || !grid.clear(start, start, half_extents) ||
+                    !grid.clear(goal, goal, half_extents))
+                    continue;
+                PlainSearch plain{.grid = grid, .start = start, .half_extents = half_extents, .point = {}};
+                const auto at_the_goal = [last](int cell) { return cell == last; };
+
+                plain.point = [&](int cell) { return cell == first ? start : grid.center(cell); };
+                CHECK(grid.search(start, at_the_goal, {}, half_extents) == plain.route(at_the_goal));
+                plain.enter = [](int cell) { return cell % 5 != 2; };
+                CHECK(grid.search(start, at_the_goal, plain.enter, half_extents) == plain.route(at_the_goal));
+                plain.enter = [](int) { return true; };
+
+                plain.point = [&](int cell) {
+                    return cell == first ? start : cell == last ? goal : grid.center(cell);
+                };
+                plain.heuristic = [&](int cell) { return double(distance(plain.point(cell), goal)); };
+                const auto route = grid.path(start, goal, half_extents);
+                CHECK(route == plain.route(at_the_goal));
+                routes += !route.empty();
+                kept_off += route != grid.path(start, goal);
+
+                if (weighted)
+                    continue;
+                plain.shortcut = [&](int from, int to) {
+                    const Vec2 a = plain.point(from), b = plain.point(to);
+                    return neighboring(grid, a, b) || !grid.clear(a, b, half_extents)
+                               ? std::numeric_limits<double>::infinity()
+                               : double(distance(a, b));
+                };
+                CHECK(grid.any_angle_path(start, goal, {half_extents, 0, {}}) == plain.route(at_the_goal));
+            }
+    CHECK(routes > 100);
+    CHECK(kept_off > 10);
 }
 
 TEST_CASE("a leg in sight overlaps no cell the caller forbids") {
