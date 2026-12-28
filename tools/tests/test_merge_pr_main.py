@@ -51,6 +51,31 @@ class FakeMain(tm.FakeGitHub):
         return super().__call__(method, path, fields)
 
 
+class PagedMain(FakeMain):
+    def __call__(self, method: str, path: str, fields: dict | None = None) -> object:
+        if method == "GET" and "/check-runs" in path and SHA not in path:
+            page = int(path.rsplit("page=", 1)[1])
+            runs = self.looks[0][(page - 1) * 100:page * 100]
+            if len(runs) < 100 and len(self.looks) > 1:
+                self.looks.pop(0)
+            return {"check_runs": [dict(run) for run in runs]}
+        return super().__call__(method, path, fields)
+
+
+class MainMovesAtTheEffortLine(FakeMain):
+    def __call__(self, method: str, path: str, fields: dict | None = None) -> object:
+        if method == "PATCH":
+            self.heads, self.looks = [LATER_SHA], [RUNNING]
+        return super().__call__(method, path, fields)
+
+
+class NoIssues(FakeMain):
+    def __call__(self, method: str, path: str, fields: dict | None = None) -> object:
+        if method == "GET" and "/issues?" in path:
+            raise RuntimeError("HTTP 502")
+        return super().__call__(method, path, fields)
+
+
 def report(fake: tm.FakeGitHub, *extra: str, naps: list[float] | None = None) -> tuple[int, list[str]]:
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
@@ -134,8 +159,61 @@ class AfterMain(unittest.TestCase):
         self.assertEqual(tm.run(fake)[0], 0)
         self.assertEqual(fake.asked, [])
 
+    def test_a_check_past_the_first_hundred_still_counts(self):
+        many = [check(100 + number, f"job {number}", "success") for number in range(97)]
+        page_two = check(300, "windows", "in_progress")
+        fake = PagedMain([[*GREEN[1:], *many, page_two], [*GREEN[1:], *many, check(300, "windows", "failure")]])
+        naps: list[float] = []
+        self.assertIn("is red, windows: failure", self.refused(fake, naps=naps))
+        self.assertEqual(naps, [mp.MAIN_POLL])
+
+    def test_an_older_run_that_still_runs_is_waited_for(self):
+        fake, naps = FakeMain([[check(19, "sync", "in_progress"), *GREEN], GREEN]), []
+        self.assertEqual(tm.run(fake, "--after-main", naps=naps)[0], 0)
+        self.assertEqual(naps, [mp.MAIN_POLL])
+
+    def test_a_failed_check_that_runs_again_is_waited_for(self):
+        again = [check(21, "linux", "failure"), check(23, "checks", "success"), check(31, "linux", "in_progress")]
+        fake, naps = FakeMain([again, [*again[:2], check(31, "linux", "success")]]), []
+        self.assertEqual(tm.run(fake, "--after-main", naps=naps)[0], 0)
+        self.assertEqual(naps, [mp.MAIN_POLL])
+
+    def test_neutral_ends_well_and_a_check_that_wants_action_does_not(self):
+        self.assertEqual(tm.run(FakeMain([[*GREEN, check(24, "lint", "neutral")]]), "--after-main")[0], 0)
+        self.assertIn("is red, lint: action_required", self.refused(FakeMain([[*GREEN, check(24, "lint", "action_required")]])))
+
+    def test_a_check_that_ends_at_the_last_look_still_merges(self):
+        fake, naps = FakeMain([RUNNING, RUNNING, GREEN]), []
+        self.assertEqual(tm.run(fake, "--after-main", "--main-wait", "90", naps=naps)[0], 0)
+        self.assertEqual(naps, [60, 30])
+
+    def test_a_watch_issue_opened_during_the_wait_refuses(self):
+        fake = FakeMain([RUNNING, GREEN])
+
+        def open_issue(_seconds: float) -> None:
+            fake.issues.append({"number": 12, "title": "Windows red on main"})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = mp.main(["--repo", REPO, "--pr", "7", "--sha", SHA, "--after-main"], api=fake, sleep=open_issue)
+        self.assertEqual((code, fake.writes()), (1, []))
+        self.assertIn("main is red, #12 is open", out.getvalue())
+
+    def test_a_merge_by_someone_else_while_the_record_check_runs_is_waited_for(self):
+        fake = MainMovesAtTheEffortLine([GREEN], record_after=1)
+        code, line = tm.run(fake, *tm.USAGE, "--after-main", "--main-wait", "90")
+        self.assertNotIn("PUT", fake.writes(), "merged while the new head of main still ran its checks")
+        self.assertEqual(code, 1)
+        self.assertIn(LATER_SHA[:12], line)
+
 
 class ReportMain(unittest.TestCase):
+    def test_a_fault_on_the_watch_issue_keeps_the_tally_and_the_red_checks(self):
+        code, lines = report(NoIssues([RED]))
+        self.assertEqual(code, 1)
+        self.assertEqual(lines[:3], [f"main of {REPO} at {MAIN_SHA[:12]}: failure=2 success=1",
+                                     "red linux: failure https://ci.example/21",
+                                     "red checks: failure https://ci.example/23"])
+
     def test_a_green_commit_after_an_empty_list(self):
         fake, naps = FakeMain([[], RUNNING, GREEN]), []
         self.assertEqual(report(fake, naps=naps), (0, [f"main of {REPO} at {MAIN_SHA[:12]}: skipped=1 success=3"]))
