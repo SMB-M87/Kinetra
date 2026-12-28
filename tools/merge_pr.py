@@ -44,7 +44,8 @@ Then it merges with a merge commit, pinned to HEAD_SHA, and prints one line:
 ``--after-main`` is for a merge into ``main`` that must wait for ``main``'s own CI
 (SMB-M87/Kinetra#974). Once the pull request itself passes, it waits until every check run on the
 head of ``main`` has ended, reading that head again at every look, and then asks the pull request's
-questions once more before it merges. A head without GATE has not ended: seconds after a merge it
+questions once more before it merges; it does both again after the wait for ``record``, in which
+``main`` can move. A head without GATE has not ended: seconds after a merge it
 has no check runs, or only those of the small workflows. It merges nothing when a check of ``main``
 is red (its newest run ended as anything but success, neutral or skipped) or when ``--main-wait``
 seconds (default 7200) run out. So the repair of a red ``main`` merges without this option.
@@ -52,7 +53,8 @@ seconds (default 7200) run out. So the repair of a red ``main`` merges without t
 ``--report-main SHA`` merges nothing: it waits the same way for one commit of ``main`` and prints
 the tally by conclusion, each red check with its link, each check still unfinished when the wait
 ran out, and the watch's open issues. Exit status: 0 all ended well, 1 a red check or the wait ran
-out; an open watch issue alone does not change it.
+out; an open watch issue alone does not change it. The watch runs after GATE, so its issue can open
+just after the report; the red checks are there either way.
 
 The numbers come from ``get_session`` with the worker's session id: written = output_tokens,
 read = input + cache_read + cache_write tokens, usd = cost_usd, and ``--at`` the time of that
@@ -338,8 +340,11 @@ def report_main(args: argparse.Namespace, api: Api = gh_api,
     lines += [f"red {linked(run)}" for run in bad]
     if pending:
         lines.append(f"did not finish in {args.main_wait:g} s, {pending}")
-    lines += [f"watch issue open: https://github.com/{args.repo}/issues/{number}"
-              for number in watch_issues(api, args.repo)]
+    try:
+        lines += [f"watch issue open: https://github.com/{args.repo}/issues/{number}"
+                  for number in watch_issues(api, args.repo)]
+    except RuntimeError as error:
+        lines.append(f"watch issues not read: {error}")
     return not bad and pending is None, "\n".join(lines)
 
 
@@ -374,6 +379,17 @@ def base_of(pull: dict) -> str:
     return (pull.get("base") or {}).get("ref") or ""
 
 
+def examine_after_main(args: argparse.Namespace, api: Api,
+                       sleep: Callable[[float], None]) -> tuple[str | None, dict, list[dict]]:
+    problem = main_refusal(args, api, sleep)
+    if problem:
+        return problem, {}, []
+    problem, pull, runs = examine(args, api)
+    if problem is None and base_of(pull) != MAIN:
+        problem = f"the base moved to {base_of(pull)}"
+    return problem, pull, runs
+
+
 def merge(args: argparse.Namespace, api: Api = gh_api,
           sleep: Callable[[float], None] = time.sleep) -> tuple[bool, str]:
     name = f"{args.repo}#{args.pr}"
@@ -382,11 +398,7 @@ def merge(args: argparse.Namespace, api: Api = gh_api,
         if base_of(pull) != MAIN:
             problem = f"--after-main is for a merge into {MAIN}, the base is {base_of(pull)}"
         else:
-            problem = main_refusal(args, api, sleep)
-        if problem is None:
-            problem, pull, runs = examine(args, api)
-            if problem is None and base_of(pull) != MAIN:
-                problem = f"the base moved to {base_of(pull)}"
+            problem, pull, runs = examine_after_main(args, api, sleep)
     if problem:
         return False, f"not merged {name}: {problem}"
     base = base_of(pull)
@@ -406,6 +418,10 @@ def merge(args: argparse.Namespace, api: Api = gh_api,
             bad = failed_checks(counted(base, runs), superseded(base, runs))
             if bad:
                 return False, f"not merged {name}: after the effort line, checks {', '.join(bad)}"
+            if args.after_main:
+                problem, _, _ = examine_after_main(args, api, sleep)
+                if problem:
+                    return False, f"not merged {name}: after the effort line, {problem}"
 
     if args.dry_run:
         return True, f"would merge {name} at head {args.sha[:12]}"
