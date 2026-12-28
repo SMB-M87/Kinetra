@@ -189,8 +189,6 @@ std::vector<Vec2> WeightedGrid::expand(int first, Vec2 extent, Point point, Heur
                     (dx && dy && (blocked(current + dx) || blocked(current + dy * width_))) || !enter(next))
                     continue;
                 const Vec2 to = point(next);
-                if (!clear(from, to, extent))
-                    continue;
                 const double step = distance(from, to);
                 double candidate = cost[slot(current)] + step * (1.0 + weights_[slot(next)]);
                 int parent = current;
@@ -201,7 +199,7 @@ std::vector<Vec2> WeightedGrid::expand(int first, Vec2 extent, Point point, Heur
                         parent = ancestor;
                     }
                 }
-                if (candidate < cost[slot(next)]) {
+                if (candidate < cost[slot(next)] && clear(from, to, extent)) {
                     cost[slot(next)] = candidate;
                     previous[slot(next)] = parent;
                     open.emplace(candidate + heuristic(next), next);

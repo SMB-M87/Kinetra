@@ -1,6 +1,7 @@
 #include <kinetra/simulation/collision_grid.h>
 #include <kinetra/simulation/occupancy_raster.h>
 #include <kinetra/simulation/passing.h>
+#include <kinetra/simulation/random.h>
 #include <kinetra/simulation/steering.h>
 #include <kinetra/simulation/weighted_grid.h>
 
@@ -9,8 +10,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <optional>
+#include <queue>
 #include <random>
 #include <span>
 #include <stdexcept>
@@ -1246,6 +1249,225 @@ TEST_CASE("an any-angle route whose legs are all grid moves is A*'s route, with 
             CHECK(scene.grid.any_angle_path(scene.start, scene.goal, options) ==
                   scene.grid.path(scene.start, scene.goal, {1, 1}));
         }
+}
+
+namespace {
+struct PlainSearch {
+    const WeightedGrid &grid;
+    Vec2 start, half_extents;
+    std::function<Vec2(int)> point;
+    std::function<double(int)> heuristic = [](int) { return 0.0; };
+    std::function<bool(int)> enter = [](int) { return true; };
+    std::function<double(int, int)> shortcut = [](int, int) {
+        return std::numeric_limits<double>::infinity();
+    };
+
+    std::vector<Vec2> route(const std::function<bool(int)> &accept) const {
+        using Entry = std::pair<double, int>;
+        const auto count = static_cast<std::size_t>(grid.width() * grid.height());
+        const auto slot = [](int cell) { return static_cast<std::size_t>(cell); };
+        std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> open;
+        std::vector<double> cost(count, std::numeric_limits<double>::infinity());
+        std::vector<int> previous(count, -1);
+        std::vector<bool> closed(count);
+        const int first = grid.cell(start);
+        cost[slot(first)] = 0;
+        open.emplace(heuristic(first), first);
+        while (!open.empty()) {
+            const int current = open.top().second;
+            open.pop();
+            if (closed[slot(current)])
+                continue;
+            closed[slot(current)] = true;
+            if (accept(current)) {
+                std::vector<Vec2> route;
+                for (int cell = current; cell != first; cell = previous[slot(cell)])
+                    route.insert(route.begin(), point(cell));
+                return route;
+            }
+            for (const int next : reachable(current)) {
+                double reached = cost[slot(current)] +
+                                 double(distance(point(current), point(next))) * (1.0 + grid.weight(next));
+                int parent = current;
+                if (const int before = previous[slot(current)]; before >= 0)
+                    if (const double straight = cost[slot(before)] + shortcut(before, next);
+                        straight <= reached * (1 + 1e-9)) {
+                        reached = straight;
+                        parent = before;
+                    }
+                if (reached < cost[slot(next)]) {
+                    cost[slot(next)] = reached;
+                    previous[slot(next)] = parent;
+                    open.emplace(reached + heuristic(next), next);
+                }
+            }
+        }
+        return {};
+    }
+
+    std::vector<int> reachable(int cell) const {
+        std::vector<int> result;
+        const int x = cell % grid.width(), y = cell / grid.width();
+        for (int row = std::max(y - 1, 0); row <= std::min(y + 1, grid.height() - 1); ++row)
+            for (int column = std::max(x - 1, 0); column <= std::min(x + 1, grid.width() - 1); ++column) {
+                const int next = row * grid.width() + column;
+                if (next != cell && !grid.blocked(next) && !grid.blocked(y * grid.width() + column) &&
+                    !grid.blocked(row * grid.width() + x) && enter(next) &&
+                    grid.clear(point(cell), point(next), half_extents))
+                    result.push_back(next);
+            }
+        return result;
+    }
+};
+}
+
+TEST_CASE("each search takes the route of a plain one that checks every way first, also with a footprint") {
+    int kept_off = 0, routes = 0;
+    for (unsigned seed = 1; seed <= 60; ++seed)
+        for (const bool weighted : {false, true})
+            for (const Vec2 half_extents : {Vec2{}, Vec2{7, 6}}) {
+                CAPTURE(seed);
+                CAPTURE(weighted);
+                CAPTURE(half_extents);
+                auto [grid, start, goal] = random_scene(seed, weighted);
+                if (half_extents != Vec2{}) {
+                    start = grid.center(grid.cell(start));
+                    goal = grid.center(grid.cell(goal));
+                    std::mt19937 random(seed);
+                    for (int cell = 0; cell < grid.width() * grid.height(); ++cell)
+                        if (random() % 4 != 0)
+                            grid.block(cell, false);
+                }
+                const int first = grid.cell(start), last = grid.cell(goal);
+                if (first == last || !grid.clear(start, start, half_extents) ||
+                    !grid.clear(goal, goal, half_extents))
+                    continue;
+                PlainSearch plain{.grid = grid, .start = start, .half_extents = half_extents, .point = {}};
+                const auto at_the_goal = [last](int cell) { return cell == last; };
+
+                plain.point = [&](int cell) { return cell == first ? start : grid.center(cell); };
+                CHECK(grid.search(start, at_the_goal, {}, half_extents) == plain.route(at_the_goal));
+                plain.enter = [](int cell) { return cell % 5 != 2; };
+                CHECK(grid.search(start, at_the_goal, plain.enter, half_extents) == plain.route(at_the_goal));
+                plain.enter = [](int) { return true; };
+
+                plain.point = [&](int cell) {
+                    return cell == first ? start : cell == last ? goal : grid.center(cell);
+                };
+                plain.heuristic = [&](int cell) { return double(distance(plain.point(cell), goal)); };
+                const auto route = grid.path(start, goal, half_extents);
+                CHECK(route == plain.route(at_the_goal));
+                routes += !route.empty();
+                kept_off += route != grid.path(start, goal);
+
+                if (weighted)
+                    continue;
+                plain.shortcut = [&](int from, int to) {
+                    const Vec2 a = plain.point(from), b = plain.point(to);
+                    return neighboring(grid, a, b) || !grid.clear(a, b, half_extents)
+                               ? std::numeric_limits<double>::infinity()
+                               : double(distance(a, b));
+                };
+                CHECK(grid.any_angle_path(start, goal, {half_extents, 0, {}}) == plain.route(at_the_goal));
+            }
+    CHECK(routes > 100);
+    CHECK(kept_off > 10);
+}
+
+namespace {
+std::vector<double> least_costs(const WeightedGrid &grid, Vec2 start, Vec2 goal, Vec2 half_extents) {
+    const int width = grid.width(), count = width * grid.height();
+    const int first = grid.cell(start), last = grid.cell(goal);
+    const auto point = [&](int cell) {
+        return cell == first ? start : cell == last ? goal : grid.center(cell);
+    };
+    struct Step {
+        std::size_t from, to;
+        double cost;
+    };
+    std::vector<Step> steps;
+    for (int a = 0; a < count; ++a)
+        for (int b : {a - width - 1, a - width, a - width + 1, a - 1, a + 1, a + width - 1, a + width,
+                      a + width + 1}) {
+            const int across = b % width - a % width;
+            if (grid.blocked(a) || grid.blocked(b) || std::abs(across) > 1 || grid.blocked(a + across) ||
+                grid.blocked(b - across) || !grid.clear(point(a), point(b), half_extents))
+                continue;
+            steps.push_back({static_cast<std::size_t>(a), static_cast<std::size_t>(b),
+                             double(distance(point(a), point(b))) * (1.0 + grid.weight(b))});
+        }
+    std::vector<double> cost(static_cast<std::size_t>(count), std::numeric_limits<double>::infinity());
+    cost[static_cast<std::size_t>(first)] = 0;
+    for (bool lowered = true; lowered;) {
+        lowered = false;
+        for (const Step &step : steps)
+            if (cost[step.from] + step.cost < cost[step.to]) {
+                cost[step.to] = cost[step.from] + step.cost;
+                lowered = true;
+            }
+    }
+    return cost;
+}
+}
+
+TEST_CASE("a cell whose short way a wall closes to the footprint is still reached by a longer one") {
+    WeightedGrid grid({50, 50}, {10, 10});
+    grid.block(12);
+    const Vec2 start{19, 15}, goal{15, 25}, half_extents{4, 4};
+    REQUIRE(grid.clear(start, start, half_extents));
+    REQUIRE_FALSE(grid.clear(start, goal, half_extents));
+    const std::vector<Vec2> around{{5, 15}, goal};
+    CHECK(grid.path(start, goal, half_extents) == around);
+    CHECK(grid.any_angle_path(start, goal, {half_extents, 0, {}}) == around);
+    CHECK(grid.search(start, [](int cell) { return cell == 11; }, {}, half_extents) == around);
+    CHECK(grid.path(start, goal) == std::vector<Vec2>{goal});
+}
+
+TEST_CASE("a route with a footprint from off a cell's center costs the least that its clear steps allow") {
+    const Vec2 half_extents{4, 3};
+    int detours = 0;
+    for (unsigned seed = 1; seed <= 100; ++seed)
+        for (const bool weighted : {false, true}) {
+            CAPTURE(seed);
+            CAPTURE(weighted);
+            auto [grid, start, goal] = random_scene(seed, weighted);
+            const int first = grid.cell(start), last = grid.cell(goal);
+            if (first == last)
+                continue;
+            std::mt19937 random(seed);
+            for (Vec2 *end : {&start, &goal}) {
+                const Vec2 center = grid.center(grid.cell(*end));
+                do {
+                    const float across = uniform_between(random, -4.5f, 4.5f);
+                    *end = center + Vec2{across, uniform_between(random, -3.5f, 3.5f)};
+                } while (!grid.clear(*end, *end, half_extents));
+            }
+            const auto cost = least_costs(grid, start, goal, half_extents);
+            const double least = cost[static_cast<std::size_t>(last)];
+            const auto route = grid.path(start, goal, half_extents);
+            const auto any_angle = grid.any_angle_path(start, goal, {half_extents, 0, {}});
+            REQUIRE(route.empty() == std::isinf(least));
+            REQUIRE(any_angle.empty() == route.empty());
+            if (route.empty())
+                continue;
+            double paid = 0;
+            Vec2 from = start;
+            for (const Vec2 to : route) {
+                CHECK(grid.clear(from, to, half_extents));
+                paid += double(distance(from, to)) * (1.0 + grid.weight(grid.cell(to)));
+                from = to;
+            }
+            CHECK(from == goal);
+            CHECK(paid == doctest::Approx(least).epsilon(1e-9));
+            detours += route != grid.path(start, goal);
+            from = start;
+            for (const Vec2 to : any_angle) {
+                CHECK(grid.clear(from, to, half_extents));
+                from = to;
+            }
+            CHECK(from == goal);
+        }
+    CHECK(detours > 10);
 }
 
 TEST_CASE("a leg in sight overlaps no cell the caller forbids") {
