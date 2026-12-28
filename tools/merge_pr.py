@@ -4,7 +4,8 @@
 Usage:
   merge_pr.py --repo OWNER/NAME --pr N --sha HEAD_SHA
               [--session ID --written N --read N --usd X [--role worker|manager] [--model FAMILY] [--step-model FAMILY] [--at TIME]]
-              [--wait SECONDS] [--dry-run]
+              [--wait SECONDS] [--after-main [--main-wait SECONDS]] [--dry-run]
+  merge_pr.py --repo OWNER/NAME --report-main SHA [--main-wait SECONDS]
 
 It checks that the pull request is open, that its head is still HEAD_SHA, that GitHub reports no
 conflict and that every check run on that head finished as success, neutral or skipped (at least
@@ -40,12 +41,27 @@ Then it merges with a merge commit, pinned to HEAD_SHA, and prints one line:
   merged OWNER/NAME#N at <merge sha>
   not merged OWNER/NAME#N: <reason>
 
+``--after-main`` is for a merge into ``main`` that must wait for ``main``'s own CI
+(SMB-M87/Kinetra#974). Once the pull request itself passes, it waits until every check run on the
+head of ``main`` has ended, reading that head again at every look, and then asks the pull request's
+questions once more before it merges; it does both again after the wait for ``record``, in which
+``main`` can move. A head without GATE has not ended: seconds after a merge it
+has no check runs, or only those of the small workflows. It merges nothing when a check of ``main``
+is red (its newest run ended as anything but success, neutral or skipped) or when ``--main-wait``
+seconds (default 7200) run out. So the repair of a red ``main`` merges without this option.
+
+``--report-main SHA`` merges nothing: it waits the same way for one commit of ``main`` and prints
+the tally by conclusion, each red check with its link, each check still unfinished when the wait
+ran out, and the watch's open issues. Exit status: 0 all ended well, 1 a red check or the wait ran
+out; an open watch issue alone does not change it. The watch runs after GATE, so its issue can open
+just after the report; the red checks are there either way.
+
 The numbers come from ``get_session`` with the worker's session id: written = output_tokens,
 read = input + cache_read + cache_write tokens, usd = cost_usd, and ``--at`` the time of that
 call (default: now, UTC).
 
 It talks to GitHub through ``gh api``, so it works where gh works. ``--dry-run`` reads and checks
-but writes nothing. Exit status: 0 merged (or would merge), 1 not merged, 2 invalid arguments.
+but writes nothing; with ``--after-main`` it waits too. Exit status: 0 merged (or would merge), 1 not merged, 2 invalid arguments.
 """
 
 from __future__ import annotations
@@ -57,12 +73,16 @@ import re
 import subprocess
 import sys
 import time
+from collections import Counter
 from typing import Callable
 
 PLACEHOLDER = "Effort: counted by the orchestrator at the merge"
 GOOD = {"success", "neutral", "skipped"}
 RESTARTED = ("record",)
 POLL = 10
+MAIN_POLL = 60
+MAIN_WAIT = 7200.0
+API_TRIES = 3
 WATCH_TITLES = ("CI red on main", "Windows red on main")
 BOT = "github-actions%5Bbot%5D"
 POINTER = "external/Kinetra"
@@ -248,35 +268,142 @@ def wait_for_restart(api: Api, repo: str, sha: str, before: set, wait: float,
         waited += step
 
 
+def head_of_main(api: Api, repo: str) -> str:
+    answer = api("GET", f"repos/{repo}/commits/{MAIN}")
+    sha = answer.get("sha") if isinstance(answer, dict) else None
+    if not sha:
+        raise RuntimeError(f"no head of {MAIN}")
+    return str(sha)
+
+
+def unfinished(runs: list[dict]) -> list[dict]:
+    return [run for run in runs if run.get("status") != "completed"]
+
+
+def red(runs: list[dict]) -> list[dict]:
+    return [run for run in newest(runs) if run.get("status") == "completed" and run.get("conclusion") not in GOOD]
+
+
+def main_pending(runs: list[dict]) -> str | None:
+    if not runs:
+        return "no check runs yet"
+    open_ = unfinished(runs)
+    if open_:
+        return ", ".join(f"{run.get('name')}: {run.get('status')}" for run in open_)
+    return None if has_run(runs, GATE) else f"no '{GATE}' yet"
+
+
+def linked(run: dict) -> str:
+    return f"{run.get('name')}: {run.get('conclusion')} {run.get('details_url') or run.get('html_url') or ''}".rstrip()
+
+
+def wait_for_main(api: Api, repo: str, sha: str | None, wait: float, sleep: Callable[[float], None],
+                  stop_on_red: bool) -> tuple[str, list[dict], str | None]:
+    waited = 0.0
+    errors = 0
+    while True:
+        try:
+            commit = sha or head_of_main(api, repo)
+            runs = check_runs(api, repo, commit)
+            pending = main_pending(runs)
+            errors = 0
+            if pending is None or waited >= wait or (stop_on_red and red(runs)):
+                return commit, runs, pending
+        except RuntimeError:
+            errors += 1
+            if errors >= API_TRIES or waited >= wait:
+                raise
+        step = min(MAIN_POLL, wait - waited)
+        sleep(step)
+        waited += step
+
+
+def main_refusal(args: argparse.Namespace, api: Api, sleep: Callable[[float], None]) -> str | None:
+    commit, runs, pending = wait_for_main(api, args.repo, None, args.main_wait, sleep, stop_on_red=True)
+    bad = red(runs)
+    if bad:
+        return f"{MAIN} {commit[:12]} is red, {', '.join(linked(run) for run in bad)}"
+    if pending:
+        return f"{MAIN} {commit[:12]} did not finish in {args.main_wait:g} s, {pending}"
+    return None
+
+
+def report_main(args: argparse.Namespace, api: Api = gh_api,
+                sleep: Callable[[float], None] = time.sleep) -> tuple[bool, str]:
+    commit, runs, pending = wait_for_main(api, args.repo, args.report_main, args.main_wait, sleep, stop_on_red=False)
+    open_ = unfinished(runs)
+    ended = [run for run in newest(runs) if run.get("status") == "completed"]
+    tally = Counter(str(run.get("conclusion")) for run in ended) + Counter(str(run.get("status")) for run in open_)
+    counts = " ".join(f"{state}={count}" for state, count in sorted(tally.items())) or "no check runs"
+    bad = red(runs)
+    lines = [f"{MAIN} of {args.repo} at {commit[:12]}: {counts}"]
+    lines += [f"red {linked(run)}" for run in bad]
+    if pending:
+        lines.append(f"did not finish in {args.main_wait:g} s, {pending}")
+    try:
+        lines += [f"watch issue open: https://github.com/{args.repo}/issues/{number}"
+                  for number in watch_issues(api, args.repo)]
+    except RuntimeError as error:
+        lines.append(f"watch issues not read: {error}")
+    return not bad and pending is None, "\n".join(lines)
+
+
+def examine(args: argparse.Namespace, api: Api) -> tuple[str | None, dict, list[dict]]:
+    pull = api("GET", f"repos/{args.repo}/pulls/{args.pr}")
+    if not isinstance(pull, dict):
+        return "no pull request", {}, []
+    if pull.get("merged"):
+        return "already merged", pull, []
+    if pull.get("state") != "open":
+        return str(pull.get("state")), pull, []
+    head = pull.get("head", {}).get("sha", "")
+    if head != args.sha:
+        return f"head is {head[:12]}, not {args.sha[:12]}", pull, []
+    if pull.get("mergeable_state") == "dirty" or pull.get("mergeable") is False:
+        return "conflict with the base", pull, []
+    runs = check_runs(api, args.repo, args.sha)
+    edits = bool(args.session) and not is_filled(args, pull) and not args.dry_run
+    base = base_of(pull)
+    bad = failed_checks(counted(base, runs), superseded(base, runs) + (RESTARTED if edits else ()))
+    if bad:
+        return f"checks {', '.join(bad)}", pull, runs
+    problem = gate_problem(base, runs) or red_main(api, args.repo, args.pr, pull.get("body") or "", runs)
+    return problem, pull, runs
+
+
+def is_filled(args: argparse.Namespace, pull: dict) -> bool:
+    return bool(args.session) and f'"session":"{args.session}"' in (pull.get("body") or "")
+
+
+def base_of(pull: dict) -> str:
+    return (pull.get("base") or {}).get("ref") or ""
+
+
+def examine_after_main(args: argparse.Namespace, api: Api,
+                       sleep: Callable[[float], None]) -> tuple[str | None, dict, list[dict]]:
+    problem = main_refusal(args, api, sleep)
+    if problem:
+        return problem, {}, []
+    problem, pull, runs = examine(args, api)
+    if problem is None and base_of(pull) != MAIN:
+        problem = f"the base moved to {base_of(pull)}"
+    return problem, pull, runs
+
+
 def merge(args: argparse.Namespace, api: Api = gh_api,
           sleep: Callable[[float], None] = time.sleep) -> tuple[bool, str]:
     name = f"{args.repo}#{args.pr}"
-    pull = api("GET", f"repos/{args.repo}/pulls/{args.pr}")
-    if not isinstance(pull, dict):
-        return False, f"not merged {name}: no pull request"
-    if pull.get("merged"):
-        return False, f"not merged {name}: already merged"
-    if pull.get("state") != "open":
-        return False, f"not merged {name}: {pull.get('state')}"
-    head = pull.get("head", {}).get("sha", "")
-    if head != args.sha:
-        return False, f"not merged {name}: head is {head[:12]}, not {args.sha[:12]}"
-    if pull.get("mergeable_state") == "dirty" or pull.get("mergeable") is False:
-        return False, f"not merged {name}: conflict with the base"
-    runs = check_runs(api, args.repo, args.sha)
-    filled = f'"session":"{args.session}"' in (pull.get("body") or "") if args.session else False
-    edits = bool(args.session) and not filled and not args.dry_run
-    base = (pull.get("base") or {}).get("ref") or ""
-    bad = failed_checks(counted(base, runs), superseded(base, runs) + (RESTARTED if edits else ()))
-    if bad:
-        return False, f"not merged {name}: checks {', '.join(bad)}"
-    problem = gate_problem(base, runs)
+    problem, pull, runs = examine(args, api)
+    if problem is None and args.after_main:
+        if base_of(pull) != MAIN:
+            problem = f"--after-main is for a merge into {MAIN}, the base is {base_of(pull)}"
+        else:
+            problem, pull, runs = examine_after_main(args, api, sleep)
     if problem:
         return False, f"not merged {name}: {problem}"
+    base = base_of(pull)
     current = pull.get("body") or ""
-    blocked = red_main(api, args.repo, args.pr, current, runs)
-    if blocked:
-        return False, f"not merged {name}: {blocked}"
+    filled = is_filled(args, pull)
 
     if args.session and not filled:
         at = args.at or dt.datetime.now(dt.timezone.utc)
@@ -291,6 +418,10 @@ def merge(args: argparse.Namespace, api: Api = gh_api,
             bad = failed_checks(counted(base, runs), superseded(base, runs))
             if bad:
                 return False, f"not merged {name}: after the effort line, checks {', '.join(bad)}"
+            if args.after_main:
+                problem, _, _ = examine_after_main(args, api, sleep)
+                if problem:
+                    return False, f"not merged {name}: after the effort line, {problem}"
 
     if args.dry_run:
         return True, f"would merge {name} at head {args.sha[:12]}"
@@ -307,8 +438,8 @@ def parse_time(text: str) -> dt.datetime:
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--repo", required=True, help="OWNER/NAME")
-    parser.add_argument("--pr", required=True, type=int)
-    parser.add_argument("--sha", required=True, help="the head sha the checks passed on")
+    parser.add_argument("--pr", type=int)
+    parser.add_argument("--sha", help="the head sha the checks passed on")
     parser.add_argument("--session", help="the worker's session id; fills the effort line")
     parser.add_argument("--role", default="worker", choices=["worker", "manager", "orchestrator", "tester", "reviewer", "writer"])
     parser.add_argument("--model", help="the session's model family, e.g. opus (the session's configured_model)")
@@ -320,12 +451,27 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--at", type=parse_time, help="UTC time of the get_session call")
     parser.add_argument("--wait", type=float, default=120.0,
                         help="seconds to wait for the record run the effort line starts")
+    parser.add_argument("--after-main", action="store_true",
+                        help="merge only after every check on the head of main has ended well")
+    parser.add_argument("--report-main", metavar="SHA",
+                        help="merge nothing; wait for main's checks on this commit and report them")
+    parser.add_argument("--main-wait", type=float, default=MAIN_WAIT,
+                        help="seconds to wait for main's checks (default %(default)g)")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     if "/" not in args.repo:
         parser.error("--repo must be OWNER/NAME")
     if args.wait < 0:
         parser.error("--wait must not be negative")
+    if args.main_wait < 0:
+        parser.error("--main-wait must not be negative")
+    if args.report_main is not None:
+        if not args.report_main:
+            parser.error("--report-main needs a sha")
+        if args.pr is not None or args.sha or args.session or args.after_main:
+            parser.error("--report-main merges nothing: leave out --pr, --sha, --session and --after-main")
+    elif args.pr is None or not args.sha:
+        parser.error("a merge needs --pr and --sha")
     if args.session and None in (args.written, args.read, args.usd):
         parser.error("--session needs --written, --read and --usd")
     return args
@@ -334,12 +480,13 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 def main(argv: list[str] | None = None, api: Api = gh_api,
          sleep: Callable[[float], None] = time.sleep) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
+    subject = f"no report on {MAIN} of {args.repo}" if args.report_main else f"not merged {args.repo}#{args.pr}"
     try:
-        merged, line = merge(args, api, sleep)
+        good, text = (report_main if args.report_main else merge)(args, api, sleep)
     except RuntimeError as error:
-        merged, line = False, f"not merged {args.repo}#{args.pr}: {error}"
-    print(line)
-    return 0 if merged else 1
+        good, text = False, f"{subject}: {error}"
+    print(text)
+    return 0 if good else 1
 
 
 if __name__ == "__main__":
