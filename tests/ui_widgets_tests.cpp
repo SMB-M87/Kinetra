@@ -336,6 +336,161 @@ TEST_CASE("a slider held by a finger keeps the widgets after it from that finger
     CHECK(value == doctest::Approx(0.7f));
 }
 
+TEST_CASE("a finger that lifts beside its slider leaves the lift's value, and the pointer after it nothing") {
+    Screen screen;
+    constexpr ui::Rect rect{{100, 50}, {200, 16}};
+    float value = 2;
+    bool changed = false;
+    const auto draw = [&](ui::Frame &frame) {
+        changed = ui::slider(frame, rect, "SPEED", value, {0, 10, 0.5f}, "test.speed");
+    };
+
+    screen.device.touch_down(1, {rect.left() + 50, rect.center().y});
+    screen.frame(draw);
+    screen.device.touch_move(1, {rect.left() - 80, rect.bottom() + 20});
+    screen.frame(draw);
+    CHECK(value == 0);
+    screen.device.touch_move(1, {rect.left() + 120, rect.bottom() + 100}).touch_up(1);
+    screen.frame(draw);
+    CHECK(changed);
+    CHECK(value == 6);
+
+    screen.frame(draw);
+    screen.device.move_to({rect.left() + 20, rect.center().y});
+    screen.frame(draw);
+    CHECK_FALSE(changed);
+    CHECK(value == 6);
+}
+
+TEST_CASE(
+    "a slider does not take a finger that went down on its covered part, and follows one under the cover") {
+    Screen screen;
+    constexpr ui::Rect rect{{0, 0}, {200, 16}}, panel{{100, 0}, {100, 16}};
+    float value = 2;
+    const auto draw = [&](ui::Frame &frame) {
+        const ui::Rect before = frame.cover(panel);
+        ui::slider(frame, rect, "SPEED", value, {0, 10, 0.5f}, "test.speed");
+        frame.cover(before);
+    };
+
+    screen.device.touch_down(1, {150, rect.center().y});
+    screen.frame(draw);
+    screen.device.touch_move(1, {180, rect.center().y});
+    screen.frame(draw);
+    screen.device.touch_up(1);
+    screen.frame(draw);
+    CHECK(value == 2);
+
+    screen.device.touch_down(2, {50, rect.center().y});
+    screen.frame(draw);
+    CHECK(value == 2.5f);
+    screen.device.touch_move(2, {150, rect.center().y});
+    screen.frame(draw);
+    CHECK(value == 7.5f);
+}
+
+TEST_CASE(
+    "a finger dragged from one slider over another and lifted there moves only the first, in either order") {
+    for (const bool first_drawn : {true, false}) {
+        CAPTURE(first_drawn);
+        Screen screen;
+        constexpr ui::Rect held{{0, 0}, {100, 16}}, passed{{0, 60}, {100, 16}};
+        float value = 0, other = 0.25f;
+        const auto draw = [&](ui::Frame &frame) {
+            if (first_drawn)
+                ui::slider(frame, held, "HELD", value, {0, 1, 0}, "test.held");
+            ui::slider(frame, passed, "PASSED", other, {0, 1, 0}, "test.passed");
+            if (!first_drawn)
+                ui::slider(frame, held, "HELD", value, {0, 1, 0}, "test.held");
+        };
+
+        screen.device.touch_down(1, held.center());
+        screen.frame(draw);
+        CHECK(value == doctest::Approx(0.5f));
+        screen.device.touch_move(1, {80, passed.center().y});
+        screen.frame(draw);
+        CHECK(value == doctest::Approx(0.8f));
+        CHECK(other == 0.25f);
+        screen.device.touch_move(1, {30, passed.center().y}).touch_up(1);
+        screen.frame(draw);
+        CHECK(value == doctest::Approx(0.3f));
+        CHECK(other == 0.25f);
+        screen.frame(draw);
+        CHECK(other == 0.25f);
+    }
+}
+
+TEST_CASE("a slider follows the finger that went down on it, not an older finger beside it") {
+    Screen screen;
+    constexpr ui::Rect rect{{100, 50}, {200, 16}};
+    float value = 2;
+    const auto draw = [&](ui::Frame &frame) {
+        ui::slider(frame, rect, "SPEED", value, {0, 10, 0.5f}, "test.speed");
+    };
+
+    screen.device.touch_down(1, {rect.left() + 20, rect.bottom() + 80});
+    screen.frame(draw);
+    CHECK(value == 2);
+    screen.device.touch_down(2, {rect.left() + 100, rect.center().y});
+    screen.frame(draw);
+    CHECK(value == 5);
+    screen.device.touch_move(1, {rect.left() + 20, rect.center().y}).touch_move(2, {rect.left() + 160, 0});
+    screen.frame(draw);
+    CHECK(value == 8);
+    screen.device.touch_up(2);
+    screen.frame(draw);
+    screen.frame(draw);
+    CHECK(value == 8);
+}
+
+TEST_CASE("a second finger's tap on a button drawn after a slider that a finger holds is not taken") {
+    Screen screen;
+    constexpr ui::Rect bar{{0, 0}, {100, 16}}, below{{0, 60}, {100, 16}};
+    float value = 0;
+    bool pressed = false;
+    const auto draw = [&](ui::Frame &frame) {
+        ui::slider(frame, bar, "S", value, {0, 1, 0}, "test.s");
+        pressed |= ui::button(frame, below, "B", "test.b");
+    };
+
+    screen.device.touch_down(1, bar.center());
+    screen.frame(draw);
+    screen.device.touch_tap(2, below.center());
+    screen.frame(draw);
+    CHECK_FALSE(pressed);
+    screen.device.touch_move(1, {70, bar.center().y});
+    screen.frame(draw);
+    CHECK(value == doctest::Approx(0.7f));
+    screen.device.touch_up(1);
+    screen.frame(draw);
+    screen.device.touch_tap(3, below.center());
+    screen.frame(draw);
+    CHECK(pressed);
+}
+
+TEST_CASE("a slider that a finger holds keeps following it when a second finger goes down on a slider drawn "
+          "before it") {
+    Screen screen;
+    constexpr ui::Rect upper{{0, 0}, {100, 16}}, lower{{0, 60}, {100, 16}};
+    float first = 0, second = 0;
+    const auto draw = [&](ui::Frame &frame) {
+        ui::slider(frame, upper, "UPPER", first, {0, 1, 0}, "test.upper");
+        ui::slider(frame, lower, "LOWER", second, {0, 1, 0}, "test.lower");
+    };
+
+    screen.device.touch_down(1, {20, lower.center().y});
+    screen.frame(draw);
+    CHECK(second == doctest::Approx(0.2f));
+    screen.device.touch_down(2, {70, upper.center().y});
+    screen.frame(draw);
+    screen.device.touch_move(1, {90, lower.center().y});
+    screen.frame(draw);
+    CHECK(second == doctest::Approx(0.9f));
+    screen.device.touch_move(1, {40, lower.center().y}).touch_up(1);
+    screen.frame(draw);
+    CHECK(second == doctest::Approx(0.4f));
+}
+
 TEST_CASE("a slider shows as many decimals as its step needs") {
     CHECK(ui::slider_text(0.25f, {0, 1, 0.25f}) == "0.25");
     CHECK(ui::slider_text(0.125f, {0, 1, 0.125f}) == "0.125");
