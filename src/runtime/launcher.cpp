@@ -40,6 +40,16 @@ float card_height(float scale, float width) {
     return ui::picture_card_height(frame, width);
 }
 
+ui::CardOverlayLayout between_arrows(const ui::CardOverlayLayout &overlay, const MenuLayout &menu) {
+    if (menu.pages < 2)
+        return overlay;
+    const float gap = sizes().metrics.gap * menu.scale;
+    const float left = menu.previous_page.right() + gap;
+    const float right = menu.next_page.left() - gap;
+    const float corner = std::max(left, std::min(overlay.panel.left(), right - overlay.panel.size.x));
+    return ui::shifted(overlay, {corner - overlay.panel.left(), 0});
+}
+
 bool known_configuration(const LaunchChoice &choice, std::size_t configuration) {
     const auto count = choice.configurations.size();
     return count == 0 ? configuration == 0 : configuration < count;
@@ -343,8 +353,8 @@ std::optional<ui::CardOverlayLayout> LaunchMenu::overlay(Vec2 viewport) const {
     const Input none;
     ui::FrameState state;
     const ui::Frame frame(none, sizes(), menu_layout.scale, state);
-    return ui::card_overlay_layout(frame, menu_layout.card(*overlay_ % MenuLayout::page_size), viewport,
-                                   row_text(*overlay_));
+    const auto card = menu_layout.card(*overlay_ % MenuLayout::page_size);
+    return between_arrows(ui::card_overlay_layout(frame, card, viewport, row_text(*overlay_)), menu_layout);
 }
 std::optional<LaunchSelection> LaunchMenu::overlay_selection() const {
     if (!overlay_)
@@ -623,9 +633,10 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error,
         static const std::shared_ptr<const RgbaImage> no_still;
         const float shown = ease_out_cubic(overlay_shown());
         ScopedOpacity fade(runtime.renderer(), shown);
-        const ui::CardOverlayLayout drawn_parts = ui::shifted(
-            ui::card_overlay_layout(frame, layout.card(row % MenuLayout::page_size), viewport, row_text(row)),
-            {0, (1 - shown) * card_overlay_slide * scale});
+        const auto card = layout.card(row % MenuLayout::page_size);
+        const ui::CardOverlayLayout drawn_parts =
+            ui::shifted(between_arrows(ui::card_overlay_layout(frame, card, viewport, row_text(row)), layout),
+                        {0, (1 - shown) * card_overlay_slide * scale});
         Input closed;
         closed.mouse = {-1, -1};
         ui::Frame closing(closed, look, scale, state, &runtime);
