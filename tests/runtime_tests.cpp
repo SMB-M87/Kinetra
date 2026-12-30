@@ -335,9 +335,16 @@ struct DialogDesktop {
         std::filesystem::remove_all(folder);
     }
     void set(const char *name, const std::string &value) {
+        remember(name);
+        ::setenv(name, value.c_str(), 1);
+    }
+    void unset(const char *name) {
+        remember(name);
+        ::unsetenv(name);
+    }
+    void remember(const char *name) {
         const char *old = std::getenv(name);
         before.emplace_back(name, old ? std::optional<std::string>(old) : std::nullopt);
-        ::setenv(name, value.c_str(), 1);
     }
 };
 }
@@ -452,6 +459,23 @@ TEST_CASE("the driver SDL_VIDEODRIVER names opens, whatever KINETRA_PREFER_WAYLA
     const Runtime runtime("Kinetra video driver test", 320, 240, &log);
     CHECK(std::string(SDL_GetCurrentVideoDriver()) == "offscreen");
     CHECK(records.records().empty());
+}
+
+TEST_CASE("preferred Wayland that is not there leaves a window on SDL's own choice and one warning") {
+    DialogDesktop desktop("exit 1\n");
+    desktop.unset("SDL_VIDEODRIVER");
+    desktop.set("WAYLAND_DISPLAY", "kinetra-no-such-display");
+    desktop.set("KINETRA_PREFER_WAYLAND", "1");
+    Log log(LogLevel::warn);
+    auto &records = log.add_sink<RingLogSink>(8);
+    Runtime runtime("Kinetra video driver test", 320, 240, &log);
+    CHECK(std::string(SDL_GetCurrentVideoDriver()) != "wayland");
+    CHECK(SDL_GetHint("SDL_VIDEODRIVER") == nullptr);
+    CHECK(runtime.poll());
+    runtime.begin();
+    runtime.end();
+    const auto from_window = [](const LogRecord &record) { return record.category == "runtime.window"; };
+    CHECK(std::ranges::count_if(records.records(), from_window) == 1);
 }
 #endif
 

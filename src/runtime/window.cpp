@@ -1,3 +1,4 @@
+#include <kinetra/runtime/detail/video_driver.h>
 #include <kinetra/runtime/detail/window.h>
 
 #include <kinetra/simulation/log.h>
@@ -7,6 +8,7 @@
 #include <glad/glad.h>
 
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#include <cstdlib>
 #include <dlfcn.h>
 #endif
 
@@ -16,6 +18,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 namespace kinetra::detail {
 namespace {
@@ -48,9 +51,30 @@ std::optional<float> x11_xft_dpi() {
 #endif
 }
 
-float display_density() {
+constexpr const char *driver_setting = "SDL_VIDEODRIVER";
+
+bool wayland_first() {
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+    const auto environment = [](const char *name) -> std::string_view {
+        const char *value = std::getenv(name);
+        return value ? value : "";
+    };
+    return prefers_wayland({.driver_named = SDL_GetHint(driver_setting) != nullptr,
+                            .prefer_wayland = environment("KINETRA_PREFER_WAYLAND"),
+                            .wsl_distro = environment("WSL_DISTRO_NAME"),
+                            .wayland_display = environment("WAYLAND_DISPLAY")});
+#else
+    return false;
+#endif
+}
+
+std::string_view current_driver() {
     const char *driver = SDL_GetCurrentVideoDriver();
-    const std::string_view name = driver ? driver : "";
+    return driver ? driver : "";
+}
+
+float display_density() {
+    const std::string_view name = current_driver();
     return ui::display_density(name, name == "x11" ? x11_xft_dpi() : std::nullopt);
 }
 
@@ -212,6 +236,32 @@ void Window::open(const std::string &title, int width, int height, Log &log) {
         throw std::runtime_error("Only one Kinetra Runtime may be active");
     if (width <= 0 || height <= 0)
         throw std::invalid_argument("Window dimensions must be positive");
+    if (!wayland_first() || !open_on_wayland(title, width, height, log))
+        start(title, width, height, log);
+}
+
+bool Window::open_on_wayland(const std::string &title, int width, int height, Log &log) {
+    std::string reason;
+    SDL_SetHint(driver_setting, "wayland");
+    try {
+        start(title, width, height, log);
+    } catch (const std::runtime_error &error) {
+        reason = error.what();
+        close();
+    }
+    SDL_SetHint(driver_setting, nullptr);
+    if (reason.empty() && current_driver() == "wayland") {
+        log.info("runtime.window", "The window opened on Wayland, which SDL was asked to try first");
+        return true;
+    }
+    log.warn("runtime.window",
+             "Wayland did not open, and over X11 motion can stutter under WSLg; Wayland needs the package "
+             "libxkbcommon",
+             {{"reason", reason}});
+    return reason.empty();
+}
+
+void Window::start(const std::string &title, int width, int height, Log &log) {
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
     if (SDL_Init(SDL_INIT_VIDEO) != 0)
         throw std::runtime_error(SDL_GetError());
@@ -262,10 +312,10 @@ bool Window::open_with_depth(const std::string &title, int width, int height, in
 
 void Window::close() noexcept {
     if (context_)
-        SDL_GL_DeleteContext(context_);
+        SDL_GL_DeleteContext(std::exchange(context_, nullptr));
     if (window_)
-        SDL_DestroyWindow(window_);
-    if (owns_sdl_) {
+        SDL_DestroyWindow(std::exchange(window_, nullptr));
+    if (std::exchange(owns_sdl_, false)) {
         SDL_Quit();
         window_active = false;
     }

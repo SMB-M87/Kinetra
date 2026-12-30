@@ -39,6 +39,8 @@ class Window {
 
   private:
     void open(const std::string &title, int width, int height, Log &log);
+    bool open_on_wayland(const std::string &title, int width, int height, Log &log);
+    void start(const std::string &title, int width, int height, Log &log);
     bool open_with_depth(const std::string &title, int width, int height, int depth_bits);
     void close() noexcept;
 
