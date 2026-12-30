@@ -265,19 +265,26 @@ bool stays_free(float start, float end, float allowed, float step) {
 template <class Nearest>
 std::optional<float> first_touch(const Path &path, float radius, float tolerance, Nearest nearest) {
     constexpr int step_limit = 1 << 20;
-    const float allowed = radius - tolerance;
+    const float allowed = radius - tolerance, pressed = allowed + tolerance / 2;
     float along = path.start;
     Clearance at = nearest(path.at(along));
     for (int count = 0; count < step_limit; ++count) {
-        if (at.distance <= allowed + tolerance / 2) {
+        if (at.distance <= pressed) {
             const float toward = -dot(path.direction, at.normal);
             const float back = toward > 0 ? std::max(radius - at.distance, 0.f) / toward : 0;
             const float touching = std::max(path.start, along - back);
             return nearest(path.at(touching)).distance <= radius + tolerance / 2 ? touching : along;
         }
         const float proven = safe_step(at, path.direction, allowed);
-        if (!(along + proven <= path.end))
-            return std::nullopt;
+        if (!(along + proven <= path.end)) {
+            if (!(along + safe_step(at, path.direction, pressed) <= path.end))
+                return std::nullopt;
+            along = path.end;
+            at = nearest(path.at(along));
+            if (!(at.distance <= pressed))
+                return std::nullopt;
+            continue;
+        }
         float next = along + proven;
         Clearance there = nearest(path.at(next));
         if (allowed > 0)
@@ -287,7 +294,7 @@ std::optional<float> first_touch(const Path &path, float radius, float tolerance
                 const Clearance end = nearest(path.at(further));
                 if (!stays_free(at.distance, end.distance, allowed, further - along))
                     continue;
-                if (further >= path.end)
+                if (further >= path.end && !(end.distance <= pressed))
                     return std::nullopt;
                 next = further;
                 there = end;

@@ -705,6 +705,38 @@ TEST_CASE("a swept ball meets what lies in its way however far away its end is")
     }
 }
 
+TEST_CASE("a ball whose short path ends pressed into a large solid is stopped at its surface") {
+    const float half = 500, ground = -0.15f, radius = 0.027f, gap = 0.0011f;
+    const float rounding = promised_rounding * half;
+    std::vector<float> lines{-half};
+    for (int line = -30; line <= 30; line += 2)
+        lines.push_back(static_cast<float>(line));
+    lines.push_back(half);
+    const std::vector<float> heights(lines.size() * lines.size(), ground);
+    const std::array solids{Solid{Field{{.x = lines, .y = lines, .bottom = -1}, heights}},
+                            Solid{box_block({half, half, 0.5f}), {{0, 0, ground - 0.5f}, {}}}};
+    const Vec3 from{-22.2429f, -15.2053f, ground + radius + gap};
+    for (const auto &solid : solids) {
+        CAPTURE(solid.shape().index());
+        const SolidScene scene = scene_of({solid});
+        for (const float depth : {0.55f * rounding, 0.7f * rounding, rounding, 1.5f * rounding, 0.05f}) {
+            CAPTURE(depth);
+            const auto hit = scene.sweep(from, from - Vec3{0, 0, gap + depth}, radius);
+            REQUIRE(hit);
+            CHECK(std::abs(hit->distance - gap) <= 1e-5f);
+        }
+        for (const float path : {0.f, 0.5f * gap, 0.9f * gap})
+            CHECK(!scene.sweep(from, from - Vec3{0, 0, path}, radius));
+        const Vec3 ride{-0.0003f, 0.0356f, -0.0026f};
+        const auto slow = scene.sweep(from, from + ride, radius);
+        const auto fast = scene.sweep(from, from + ride * 1.5f, radius);
+        REQUIRE(slow);
+        REQUIRE(fast);
+        CHECK(std::abs(slow->distance - length(ride) * gap / -ride.z) <= 1e-4f);
+        CHECK(std::abs(slow->distance - fast->distance) <= 1e-5f);
+    }
+}
+
 TEST_CASE("a ball passes a gap just wider than itself and stops in one just narrower") {
     const auto gap = [](float half) {
         return scene_of({Solid{box_block({0.5f, 1, 1}), {{0, 1 + half, 0}, {}}},
