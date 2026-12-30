@@ -52,7 +52,10 @@ out vec4 pixel;
 const float edge = 128.0 / 255.0;
 void main() {
     float distance = texture(atlas, uv).r;
-    float soft = max(fwidth(distance) * 0.7, 1.0 / 255.0);
+    vec2 right = dFdx(uv), down = dFdy(uv);
+    float across = texture(atlas, uv + right).r - texture(atlas, uv - right).r;
+    float along = texture(atlas, uv + down).r - texture(atlas, uv - down).r;
+    float soft = max((abs(across) + abs(along)) * 0.35, 1.0 / 255.0);
     float fill = smoothstep(edge - soft, edge + soft, distance);
     if (outline_width <= 0.0) {
         pixel = vec4(color.rgb, color.a * fill);
