@@ -2753,6 +2753,21 @@ TEST_CASE("the solids whose bounds overflow leave the scene and come back withou
     CHECK(hits > 20);
 }
 
+TEST_CASE("a tube through the scene whose bounds overflow is found near and not met by a ray") {
+    constexpr float longest = std::numeric_limits<float>::max();
+    SolidScene scene;
+    const SolidHandle tube = scene.insert(Solid{Tube{TubeSize{.radius = 0.1f, .length = longest}},
+                                                {{0, 0, 2.5f}, rotation_between({1, 0, 0}, {0, 1, 0})}});
+    REQUIRE_FALSE(finite(bounds(scene.solid(tube)).max));
+    const auto near = scene.nearest({0, 3, 4}, 2);
+    REQUIRE(near.has_value());
+    CHECK(near->solid == tube);
+    CHECK(near->surface.distance == doctest::Approx(1.4f));
+    CHECK_FALSE(scene.cast({{0, 3, 4}, {0, 0, -1}}).has_value());
+    CHECK_FALSE(scene.cast({{0, 3, 4}, {0, 0, -1}}, 8).has_value());
+    CHECK_FALSE(scene.sweep({0, 3, 4}, {0, 3, 1}, 0.3f).has_value());
+}
+
 TEST_CASE("a ray from a corner into one of its solids meets a face it goes into") {
     std::mt19937 random{922};
     for (const float far : {0.f, 30.f})
