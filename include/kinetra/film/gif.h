@@ -22,7 +22,7 @@ class GifWriter {
     int width_, height_, delay_;
     std::size_t frames_{};
     bool finished_{};
-    std::vector<std::uint32_t> canvas_, shade_of_;
+    std::vector<std::uint32_t> canvas_, wanted_, shade_of_;
 };
 
 std::vector<std::uint8_t> shrunk(std::span<const std::uint8_t> rgba, int width, int height, int factor);
