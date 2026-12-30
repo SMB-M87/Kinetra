@@ -89,6 +89,8 @@ void write_lzw(std::ostream &out, std::span<const std::uint8_t> indices) {
     }
     if (current >= 0)
         codes.put(current, width);
+    if (free_code == (1 << width) && width < 12)
+        ++width;
     codes.put(end_code, width);
     codes.finish();
 }

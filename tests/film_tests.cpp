@@ -418,3 +418,34 @@ TEST_CASE("shrinking a wide or a tall image keeps rows, columns and channels apa
     CHECK_THROWS_AS(kinetra::shrunk(numbered(7, 3), 7, 3, 4), std::invalid_argument);
     CHECK_THROWS_AS(kinetra::shrunk(numbered(3, 7), 3, 7, 4), std::invalid_argument);
 }
+
+TEST_CASE("a frame that ends where the codes grow wider still ends with a readable end code") {
+    constexpr int colors = 251, codes_per_dictionary = 3839;
+    const auto check_end = [](int full_dictionaries, int last_codes) {
+        CAPTURE(last_codes);
+        const int width = full_dictionaries * codes_per_dictionary + last_codes;
+        int color = 0;
+        const auto no_pair_twice = image(width, 1, [&color](int x, int) -> std::uint32_t {
+            color = (color + x / colors + 1) % colors;
+            return static_cast<std::uint32_t>(color & 31) << 19 | static_cast<std::uint32_t>(color >> 5)
+                                                                      << 11;
+        });
+        std::ostringstream out;
+        kinetra::GifWriter gif(out, width, 1, 5);
+        gif.frame(no_pair_twice);
+        gif.finish();
+        Decoded decoded;
+        REQUIRE_NOTHROW(decoded = decode(out.str()));
+        REQUIRE(decoded.frames.size() == 1);
+        check_shows(decoded.frames[0], no_pair_twice);
+    };
+    SUBCASE("at 512 codes") {
+        check_end(5, 512 - 257);
+    }
+    SUBCASE("at 1024 codes") {
+        check_end(2, 1024 - 257);
+    }
+    SUBCASE("at 2048 codes") {
+        check_end(7, 2048 - 257);
+    }
+}
