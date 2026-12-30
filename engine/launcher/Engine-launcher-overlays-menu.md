@@ -34,6 +34,8 @@ One card has the focus. The arrows or the controller move it, also across to the
 
 The selected card is covered by a larger one, the *overlay*, with the whole text and the running preview. It follows the pointer and the focus. A mouse that just lies still does not take the focus back from the keyboard; only a mouse that moves does.
 
+When there are more pages, the overlay opens between the page arrows: that of the first card a little further to the right, that of the last a little further to the left. It never covers an arrow, so both stay whole and clickable.
+
 On a touch screen there is no resting pointer. The first tap shows the overlay, a tap on it starts the game, and a tap beside it closes it.
 
 The overlay fades and slides in over 0.18 seconds, but it can be clicked from the first moment, at its final place. In [calm mode](Engine-ui-theme#calm-mode) it is there at once. If you run the menu in a loop of your own, call `advance` every frame, otherwise it does not move either.
