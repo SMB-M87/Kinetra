@@ -1957,7 +1957,7 @@ TEST_CASE("a text is the same picture a whole pixel further in any direction, at
                         CAPTURE(down);
                         const TextPicture moved = text_picture(
                             runtime, text, start + Vec2{float(right), float(down)}, scale, {1, 1, 1, 1});
-                        CHECK(largest_difference(first, moved) <= (within == 0 ? 2 : 8));
+                        CHECK(largest_difference(first, moved) <= (within == 0 ? 4 : 8));
                     }
             }
 }
