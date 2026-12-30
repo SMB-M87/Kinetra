@@ -6,9 +6,11 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -669,6 +671,115 @@ TEST_CASE("a pixel of an unchanged color keeps what it shows while frames hold m
     CHECK(still >= std::size_t{size} * still_rows * (steps - 1));
     CHECK(replaced > 100);
     CHECK(farthest <= 16);
+}
+
+TEST_CASE("an area drawn in its exact colors keeps them when a crowd of other colors comes and goes") {
+    constexpr int size = 40, still_rows = 5;
+    const auto scene = [](int crowd, int step) {
+        return image(size, size, [=](int x, int y) -> std::uint32_t {
+            if (y < still_rows)
+                return 0x400000u | static_cast<std::uint32_t>(x % 32) << 11 |
+                       static_cast<std::uint32_t>(y * 2 + x / 32) << 3;
+            const auto color = static_cast<std::uint32_t>(((y - still_rows) * size + x + step) / 2 % crowd);
+            return 0x480000u | (color % 32) << 11 | (color / 32) << 3;
+        });
+    };
+    std::ostringstream out;
+    kinetra::GifWriter gif(out, size, size, 5);
+    for (const int crowd : {55, 56, 600, 300, 1})
+        gif.frame(scene(crowd, crowd));
+    gif.finish();
+    const auto decoded = decode(out.str());
+    REQUIRE(decoded.frames.size() == 5);
+    const auto area = scene(1, 0);
+    for (const auto &frame : decoded.frames)
+        check_shows({frame.begin(), frame.begin() + size * still_rows * 3},
+                    {area.begin(), area.begin() + size * still_rows * 4});
+    check_shows(decoded.frames[4], area);
+}
+
+TEST_CASE(
+    "only a pixel of a new color changes, to its own color in a frame with room and else to one of it") {
+    constexpr int width = 32, height = 24, steps = 40;
+    std::uint32_t state = 993;
+    const auto draw = [&state](std::uint32_t below) {
+        state = state * 1664525u + 1013904223u;
+        return (state >> 16) % below;
+    };
+    std::vector<std::uint32_t> colors(std::size_t{width} * height);
+    std::vector<std::vector<std::uint32_t>> drawn;
+    std::ostringstream out;
+    kinetra::GifWriter gif(out, width, height, 5);
+    for (int step = 0; step < steps; ++step) {
+        const bool roomy = step % 4 == 3;
+        for (auto &color : colors)
+            if (roomy ? color >= 200 : step == 0 || draw(3) == 0)
+                color = draw(roomy ? 200 : 700);
+        drawn.emplace_back();
+        for (const auto color : colors)
+            drawn.back().push_back((color % 32) << 19 | (color / 32) << 11);
+        gif.frame(image(width, height,
+                        [&](int x, int y) { return drawn.back()[static_cast<std::size_t>(y * width + x)]; }));
+    }
+    gif.finish();
+    const auto decoded = decode(out.str());
+    REQUIRE(decoded.frames.size() == drawn.size());
+    std::vector<std::uint32_t> shown(colors.size());
+    int moved = 0, foreign = 0, inexact = 0, kept = 0, exact = 0, crowded = 0;
+    for (std::size_t frame = 0; frame < drawn.size(); ++frame) {
+        const std::set<std::uint32_t> present(drawn[frame].begin(), drawn[frame].end());
+        crowded += present.size() > 255;
+        for (std::size_t pixel = 0; pixel < shown.size(); ++pixel) {
+            const auto *bytes = &decoded.frames[frame][pixel * 3];
+            const auto now = std::uint32_t{bytes[0]} << 16 | std::uint32_t{bytes[1]} << 8 | bytes[2];
+            const auto before = std::exchange(shown[pixel], now);
+            if (frame > 0 && drawn[frame][pixel] == drawn[frame - 1][pixel]) {
+                ++kept;
+                moved += now != before;
+            } else if (present.size() <= 255) {
+                ++exact;
+                inexact += now != drawn[frame][pixel];
+            } else {
+                foreign += !present.contains(now);
+            }
+        }
+    }
+    CHECK(moved == 0);
+    CHECK(inexact == 0);
+    CHECK(foreign == 0);
+    CHECK(kept > 1000);
+    CHECK(exact > 1000);
+    CHECK(crowded == steps * 3 / 4);
+}
+
+TEST_CASE("in a crowd a group holds while its shade is there, and all of it follows when the shade is gone") {
+    constexpr int size = 40, area_rows = 10, crowded_steps = 6;
+    const auto scene = [](int step) {
+        return image(size, size, [step](int x, int y) -> std::uint32_t {
+            const bool crowded = step < crowded_steps;
+            if (y >= area_rows) {
+                const auto color = static_cast<std::uint32_t>(((y - area_rows) * size + x) / 5 + step * 37);
+                return crowded ? 0x480000u | (color % 32) << 11 | (color / 32 % 13) << 3 : 0xf8f8f8u;
+            }
+            const auto group = static_cast<std::uint32_t>(y * 10 + x / 4);
+            const auto base = 0x400000u | (group % 32) << 11 | (group / 32) << 3;
+            if (step == 0 || x % 4 == 0)
+                return crowded ? base : base | 0x050505u;
+            return base | (step >= crowded_steps - 1 || (x + step) % 2 == 0 ? 0x050505u : 0x020202u);
+        });
+    };
+    std::ostringstream out;
+    kinetra::GifWriter gif(out, size, size, 5);
+    for (int step = 0; step <= crowded_steps; ++step)
+        gif.frame(scene(step));
+    gif.finish();
+    const auto decoded = decode(out.str());
+    REQUIRE(decoded.frames.size() == crowded_steps + 1);
+    constexpr std::ptrdiff_t area = std::ptrdiff_t{size} * area_rows * 3;
+    const std::vector<std::uint8_t> first(decoded.frames[0].begin(), decoded.frames[0].begin() + area);
+    for (std::size_t frame = 1; frame < crowded_steps; ++frame)
+        CHECK(std::equal(first.begin(), first.end(), decoded.frames[frame].begin()));
+    check_shows(decoded.frames[crowded_steps], scene(crowded_steps));
 }
 
 TEST_CASE("two films written side by side do not share their shades") {
