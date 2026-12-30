@@ -2607,6 +2607,37 @@ TEST_CASE("the menu's panel is drawn once a frame, over the grown card and the p
     }
 }
 
+TEST_CASE("the menu draws the grown card beside a page arrow where a click finds it") {
+    std::vector<std::uint8_t> green;
+    for (int pixel = 0; pixel < 16 * 9; ++pixel)
+        green.insert(green.end(), {0, 255, 0, 255});
+    const auto picture = std::make_shared<const RgbaImage>(16, 9, green);
+    Runtime runtime("Launcher card beside an arrow", 1280, 800);
+    runtime.reader().read_back(true);
+    const Vec2 viewport = runtime.camera.viewport;
+    for (const std::size_t card : {std::size_t{0}, std::size_t{3}}) {
+        CAPTURE(card);
+        std::vector<LaunchChoice> choices(6, LaunchChoice{"ONE", "", {}, 0});
+        choices[card].preview = picture;
+        LaunchMenu menu(choices);
+        SyntheticInput device;
+        menu.update(device.move_to(menu.layout(viewport).card(card).center()).next_frame(), viewport);
+        menu.advance(1, {});
+        const auto overlay = menu.overlay(viewport);
+        REQUIRE(overlay);
+        std::vector<ui::Rect> slots;
+        menu.draw(runtime, {}, [&](Runtime &, ui::Rect slot) { slots.push_back(slot); });
+        REQUIRE(slots.size() == 1);
+        CHECK(slots[0].left() == doctest::Approx(overlay->picture.left()));
+        CHECK(slots[0].top() == doctest::Approx(overlay->picture.top()));
+        menu.draw(runtime);
+        menu.draw(runtime);
+        const ui::Rect shown = overlay->picture;
+        CHECK(presented(runtime, {shown.left() + 4, shown.center().y}, {0, 1, 0}));
+        CHECK(presented(runtime, {shown.right() - 4, shown.center().y}, {0, 1, 0}));
+    }
+}
+
 TEST_CASE("an error from the menu's panel reaches the caller, and the next frame is drawn whole") {
     const LaunchMenu menu({{"ONE", "", {}, 0}, {"TWO", "", {}, 0}});
     Runtime runtime("Launcher panel that throws", 640, 480);
