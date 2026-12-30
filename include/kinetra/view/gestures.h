@@ -44,11 +44,18 @@ inline Gestures read_gestures(const Input &input, const GestureThresholds &thres
         gestures.touched = gestures.touched || finger.started || finger.ended ||
                            finger.position.x != finger.previous.x || finger.position.y != finger.previous.y;
     }
+    const auto under_older = [&input](const Finger &finger) {
+        std::size_t holding = 0;
+        for (const Finger &other : input.fingers)
+            holding +=
+                other.went_down < finger.went_down && (other.down || other.went_up > finger.went_up) ? 1 : 0;
+        return holding >= finger.company;
+    };
     const Finger *alone = nullptr;
     const float slop = thresholds.tap_slop_at(input.density);
     for (const Finger &finger : input.fingers) {
         const bool still = finger.farthest <= slop;
-        if (finger.ended && still && finger.company == 0)
+        if (finger.ended && still && under_older(finger))
             gestures.at = gestures.tap = finger.position;
         if (finger.down)
             alone = down == 1 ? &finger : nullptr;
