@@ -264,6 +264,78 @@ TEST_CASE("a press in the poll that released a slider goes to the widget under i
     CHECK(value == doctest::Approx(0.5f));
 }
 
+TEST_CASE("a slider follows a finger from touch down, through the move, to the lift") {
+    Screen screen;
+    constexpr ui::Rect rect{{100, 50}, {200, 16}};
+    float value = 2;
+    bool changed = false;
+    const auto draw = [&](ui::Frame &frame) {
+        changed = ui::slider(frame, rect, "SPEED", value, {0, 10, 0.5f}, "test.speed");
+    };
+
+    screen.device.touch_down(1, {rect.left() + 50, rect.center().y});
+    screen.frame(draw);
+    CHECK(changed);
+    CHECK(value == 2.5f);
+    screen.device.touch_move(1, {rect.left() + 150, rect.bottom() + 60});
+    screen.frame(draw);
+    CHECK(changed);
+    CHECK(value == 7.5f);
+    screen.frame(draw);
+    CHECK_FALSE(changed);
+    CHECK(value == 7.5f);
+    screen.device.touch_move(1, {rect.right() + 80, rect.top() - 30});
+    screen.frame(draw);
+    CHECK(value == 10);
+    screen.device.touch_move(1, {rect.left() + 100, rect.center().y}).touch_up(1);
+    screen.frame(draw);
+    CHECK(changed);
+    CHECK(value == 5);
+    screen.frame(draw);
+    CHECK_FALSE(changed);
+    CHECK(value == 5);
+}
+
+TEST_CASE("a slider leaves a finger that went down beside it alone, and a tap still sets it") {
+    Screen screen;
+    constexpr ui::Rect rect{{100, 50}, {200, 16}};
+    float value = 2;
+    const auto draw = [&](ui::Frame &frame) {
+        ui::slider(frame, rect, "SPEED", value, {0, 10, 0.5f}, "test.speed");
+    };
+
+    screen.device.touch_down(1, {rect.left() + 50, rect.bottom() + 40});
+    screen.frame(draw);
+    screen.device.touch_move(1, {rect.left() + 150, rect.center().y});
+    screen.frame(draw);
+    screen.device.touch_up(1);
+    screen.frame(draw);
+    CHECK(value == 2);
+
+    screen.device.touch_tap(2, {rect.left() + 180, rect.center().y});
+    screen.frame(draw);
+    CHECK(value == 9);
+}
+
+TEST_CASE("a slider held by a finger keeps the widgets after it from that finger") {
+    Screen screen;
+    constexpr ui::Rect bar{{0, 0}, {100, 16}}, below{{0, 40}, {100, 16}};
+    float value = 0;
+    bool pressed = false;
+    const auto draw = [&](ui::Frame &frame) {
+        ui::slider(frame, bar, "S", value, {0, 1, 0}, "test.s");
+        pressed |= ui::button(frame, below, "B", "test.b");
+    };
+    screen.device.touch_down(1, bar.center());
+    screen.frame(draw);
+    screen.device.touch_move(1, below.center() + Vec2{20, 0});
+    screen.frame(draw);
+    screen.device.touch_up(1);
+    screen.frame(draw);
+    CHECK_FALSE(pressed);
+    CHECK(value == doctest::Approx(0.7f));
+}
+
 TEST_CASE("a slider shows as many decimals as its step needs") {
     CHECK(ui::slider_text(0.25f, {0, 1, 0.25f}) == "0.25");
     CHECK(ui::slider_text(0.125f, {0, 1, 0.125f}) == "0.125");
