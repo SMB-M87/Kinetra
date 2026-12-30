@@ -219,15 +219,16 @@ bool slider(Frame &frame, Rect rect, std::string_view label, float &value, Slide
     if (lit && actions.point.started)
         frame.activate(id);
     Vec2 pointer = actions.point.position;
-    if (frame.active() == 0 || frame.active() == id)
-        for (const Finger &finger : frame.input().fingers)
-            if ((finger.down || finger.ended) && rect.contains(finger.start) &&
-                !frame.covered(finger.start)) {
+    bool following = frame.active() == id;
+    for (const Finger &finger : frame.input().fingers)
+        if ((finger.down || finger.ended) && rect.contains(finger.start) && !frame.covered(finger.start)) {
+            if (frame.active() == 0)
                 frame.activate(id);
-                pointer = finger.position;
-                break;
-            }
-    if (frame.active() == id && rect.size.x > 0) {
+            pointer = finger.position;
+            following = true;
+            break;
+        }
+    if (following && rect.size.x > 0) {
         const float across = std::clamp((pointer.x - rect.left()) / rect.size.x, 0.f, 1.f);
         value = range.min + across * (top - range.min);
     } else if (lit && actions.zoom != 0) {
@@ -236,8 +237,7 @@ bool slider(Frame &frame, Rect rect, std::string_view label, float &value, Slide
     }
     value = slider_value(value, range);
     if (Runtime *runtime = frame.runtime())
-        draw_slider(*runtime, frame.theme(), rect, label, value, range, frame.scale(),
-                    lit || frame.active() == id);
+        draw_slider(*runtime, frame.theme(), rect, label, value, range, frame.scale(), lit || following);
     return value != before;
 }
 

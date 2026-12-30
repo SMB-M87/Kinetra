@@ -317,23 +317,29 @@ TEST_CASE("a slider leaves a finger that went down beside it alone, and a tap st
     CHECK(value == 9);
 }
 
-TEST_CASE("a slider held by a finger keeps the widgets after it from that finger") {
+TEST_CASE("a slider held by a finger keeps the list drawn after it from scrolling under that finger") {
     Screen screen;
-    constexpr ui::Rect bar{{0, 0}, {100, 16}}, below{{0, 40}, {100, 16}};
+    const std::vector<std::string> items(12, "ROW");
+    const float row = theme.metrics.row_height;
+    const ui::Rect rows{{0, 0}, {100, 4 * row}}, bar{{0, 5 * row}, {100, row}};
     float value = 0;
-    bool pressed = false;
+    ui::ListState state{.selected = 0};
     const auto draw = [&](ui::Frame &frame) {
         ui::slider(frame, bar, "S", value, {0, 1, 0}, "test.s");
-        pressed |= ui::button(frame, below, "B", "test.b");
+        ui::list(frame, rows, items, state, "test.list");
     };
     screen.device.touch_down(1, bar.center());
     screen.frame(draw);
-    screen.device.touch_move(1, below.center() + Vec2{20, 0});
+    screen.device.touch_move(1, {70, 3.5f * row});
     screen.frame(draw);
+    screen.device.touch_move(1, {70, 1.5f * row});
+    screen.frame(draw);
+    CHECK(state.scroll == 0);
+    CHECK(value == doctest::Approx(0.7f));
     screen.device.touch_up(1);
     screen.frame(draw);
-    CHECK_FALSE(pressed);
-    CHECK(value == doctest::Approx(0.7f));
+    CHECK(state.scroll == 0);
+    CHECK(state.selected == 0);
 }
 
 TEST_CASE("a finger that lifts beside its slider leaves the lift's value, and the pointer after it nothing") {
