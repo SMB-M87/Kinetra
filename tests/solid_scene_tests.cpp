@@ -705,6 +705,143 @@ TEST_CASE("a swept ball meets what lies in its way however far away its end is")
     }
 }
 
+TEST_CASE("a ball whose short path ends pressed into a large solid is stopped at its surface") {
+    const float half = 500, ground = -0.15f, radius = 0.027f, gap = 0.0011f;
+    const float rounding = promised_rounding * half;
+    std::vector<float> lines{-half};
+    for (int line = -30; line <= 30; line += 2)
+        lines.push_back(static_cast<float>(line));
+    lines.push_back(half);
+    const std::vector<float> heights(lines.size() * lines.size(), ground);
+    const std::array solids{Solid{Field{{.x = lines, .y = lines, .bottom = -1}, heights}},
+                            Solid{box_block({half, half, 0.5f}), {{0, 0, ground - 0.5f}, {}}}};
+    const Vec3 from{-22.2429f, -15.2053f, ground + radius + gap};
+    for (const auto &solid : solids) {
+        CAPTURE(solid.shape().index());
+        const SolidScene scene = scene_of({solid});
+        for (const float depth : {0.55f * rounding, 0.7f * rounding, rounding, 1.5f * rounding, 0.05f}) {
+            CAPTURE(depth);
+            const auto hit = scene.sweep(from, from - Vec3{0, 0, gap + depth}, radius);
+            REQUIRE(hit);
+            CHECK(std::abs(hit->distance - gap) <= 1e-5f);
+        }
+        for (const float path : {0.f, 0.5f * gap, 0.9f * gap})
+            CHECK(!scene.sweep(from, from - Vec3{0, 0, path}, radius));
+        const Vec3 ride{-0.0003f, 0.0356f, -0.0026f};
+        const auto slow = scene.sweep(from, from + ride, radius);
+        const auto fast = scene.sweep(from, from + ride * 1.5f, radius);
+        REQUIRE(slow);
+        REQUIRE(fast);
+        CHECK(std::abs(slow->distance - length(ride) * gap / -ride.z) <= 1e-4f);
+        CHECK(std::abs(slow->distance - fast->distance) <= 1e-5f);
+    }
+}
+
+TEST_CASE("a ball whose path ends over half a rounding deep in a far shape of any kind is stopped there") {
+    std::mt19937 random{970};
+    for (const auto &shape : one_of_each()) {
+        CAPTURE(shape.index());
+        const Vec3 at = random_direction(random) * 300;
+        const std::vector solids{Solid{shape, {at, random_rotation(random)}}};
+        const SolidScene scene = scene_of(solids);
+        const float tolerance = rounding_of(solids, at) / 2;
+        int stopped = 0;
+        for (int i = 0; i < 1500; ++i) {
+            const Vec3 point = at + random_point(random, {-2, -2, -2}, {2, 2, 2});
+            const SurfacePoint surface = nearest_surface(solids[0], point);
+            const float radius = uniform_between(random, 0.01f, 0.3f);
+            const float depth = uniform_between(random, 0.65f, 0.9f) * tolerance;
+            const float gap = uniform_between(random, 0.5f, 4) * tolerance;
+            const float lean = uniform_between(random, 0, 1.5f);
+            const Vec3 along =
+                normalized(cross(surface.normal, random_direction(random)) * lean - surface.normal);
+            const Vec3 to = surface.on_surface(point) + surface.normal * (radius - depth);
+            const Vec3 from = to - along * ((gap + depth) / -dot(along, surface.normal));
+            if (surface.distance <= 0 || clearance(solids, from) < radius + 0.25f * tolerance ||
+                clearance(solids, to) > radius - 0.6f * tolerance)
+                continue;
+            CAPTURE(i);
+            CAPTURE(radius);
+            CAPTURE(depth / tolerance);
+            CAPTURE(gap / tolerance);
+            const auto hit = scene.sweep(from, to, radius);
+            REQUIRE(hit);
+            ++stopped;
+            CHECK(hit->distance <= length(to - from) * 1.00001f);
+            CHECK(std::abs(hit->surface.distance - radius) <= tolerance);
+        }
+        CHECK(stopped > 300);
+    }
+}
+
+TEST_CASE("a ray whose reach ends over half a rounding inside a far shape of any kind is stopped there") {
+    std::mt19937 random{971};
+    for (const auto &shape : one_of_each()) {
+        CAPTURE(shape.index());
+        const Vec3 at = random_direction(random) * 300;
+        const std::vector solids{Solid{shape, {at, random_rotation(random)}}};
+        const SolidScene scene = scene_of(solids);
+        const float tolerance = rounding_of(solids, at) / 2;
+        int stopped = 0;
+        for (int i = 0; i < 1500; ++i) {
+            const Vec3 point = at + random_point(random, {-2, -2, -2}, {2, 2, 2});
+            const SurfacePoint surface = nearest_surface(solids[0], point);
+            const float depth = uniform_between(random, 0.65f, 0.9f) * tolerance;
+            const float gap = uniform_between(random, 4, 8) * tolerance;
+            const float lean = uniform_between(random, 0, 1.5f);
+            const Vec3 along =
+                normalized(cross(surface.normal, random_direction(random)) * lean - surface.normal);
+            const Vec3 to = surface.on_surface(point) - surface.normal * depth;
+            const Vec3 from = to - along * ((gap + depth) / -dot(along, surface.normal));
+            if (surface.distance <= 0 || clearance(solids, from) < 3.5f * tolerance ||
+                clearance(solids, to) > -0.6f * tolerance)
+                continue;
+            CAPTURE(i);
+            CAPTURE(depth / tolerance);
+            CAPTURE(gap / tolerance);
+            const auto hit = scene.cast({from, to - from}, length(to - from));
+            REQUIRE(hit);
+            ++stopped;
+            CHECK(hit->distance <= length(to - from) * 1.00001f);
+            CHECK(std::abs(hit->surface.distance) <= 2 * tolerance * contact_rounding(solids[0], 0));
+        }
+        CHECK(stopped > 100);
+    }
+}
+
+TEST_CASE("a ball lowered onto a flat field of any size is stopped over half a rounding deep and not above") {
+    const float ground = -0.15f, radius = 0.027f;
+    for (const float half : {5.f, 50.f, 250.f, 1000.f, 2500.f}) {
+        CAPTURE(half);
+        const float rounding = promised_rounding * half, gap = 2 * rounding;
+        const std::vector<float> lines{-half, -0.3f * half, 0.2f * half, half};
+        const std::vector<float> heights(lines.size() * lines.size(), ground);
+        const SolidScene scene = scene_of({Solid{Field{{.x = lines, .y = lines, .bottom = -1}, heights}}});
+        for (const Vec3 place : {Vec3{0.1f, -0.2f, 0}, Vec3{0.2f, 0.45f, 0}, Vec3{-0.9f, 0.7f, 0}}) {
+            CAPTURE(place.x);
+            const Vec3 from{place.x * half, place.y * half, ground + radius + gap};
+            const Vec3 rest = from - Vec3{0, 0, gap};
+            for (const float depth : {0.6f * rounding, 0.8f * rounding}) {
+                CAPTURE(depth);
+                for (const Vec3 lean : {Vec3{}, Vec3{0.75f, 0, 0}, Vec3{-3, 4, 0}, Vec3{300, -400, 0}}) {
+                    CAPTURE(lean.x);
+                    const Vec3 to = from + (lean - Vec3{0, 0, 1}) * (gap + depth);
+                    const auto hit = scene.sweep(from, to, radius);
+                    REQUIRE(hit);
+                    const float touching = gap * length(to - from) / (from.z - to.z);
+                    CHECK(std::abs(hit->distance - touching) <=
+                          0.05f * rounding * length(lean - Vec3{0, 0, 1}));
+                    CHECK(hit->surface.normal.z == doctest::Approx(1));
+                }
+            }
+            CHECK(!scene.sweep(from, rest, radius));
+            CHECK(!scene.sweep(from, rest + Vec3{0, 0, 0.1f * rounding}, radius));
+            CHECK(!scene.sweep(from, rest + Vec3{-2 * rounding, rounding, 0.1f * rounding}, radius));
+            CHECK(!scene.sweep(from, rest + Vec3{3 * rounding, -4 * rounding, 0}, radius));
+        }
+    }
+}
+
 TEST_CASE("a ball passes a gap just wider than itself and stops in one just narrower") {
     const auto gap = [](float half) {
         return scene_of({Solid{box_block({0.5f, 1, 1}), {{0, 1 + half, 0}, {}}},
