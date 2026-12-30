@@ -25,7 +25,7 @@ They are declared in [widgets.h](https://github.com/SMB-M87/Kinetra/blob/main/in
 
 **`button`** returns true on the frame it is pressed, once per press. A press that began elsewhere and was dragged onto it does not count.
 
-**`slider`** sets a number. Press or drag anywhere on the bar, also past its ends, or turn the wheel for one step. A `SliderRange` gives the lowest and highest value and the step; without a step the value moves freely and the wheel moves it a twentieth of the range. It returns true when the value changed. The number is shown with as many decimals as the step needs.
+**`slider`** sets a number. Press or drag anywhere on the bar, also past its ends, or turn the wheel for one step. A finger works the same: a tap sets the value, and a finger that goes down on the bar [holds it](Engine-ui-frame#what-lasts-longer-than-a-frame) and moves the value until it is lifted, also when it leaves the bar. A `SliderRange` gives the lowest and highest value and the step; without a step the value moves freely and the wheel moves it a twentieth of the range. It returns true when the value changed. The number is shown with as many decimals as the step needs.
 
 **`list`** shows as many rows as fit and lets the player pick one, with a click, a tap or the arrow keys, and scroll with the wheel or a finger. Its `ListState` holds the selected row, how far it is scrolled, and whether the list has the keys. A press on the list gives it the keys and a press elsewhere takes them away; set `focused` yourself to give them from the start.
 
