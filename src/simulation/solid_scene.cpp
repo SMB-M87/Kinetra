@@ -219,6 +219,10 @@ struct Path {
     Vec3 at(float along) const { return origin + direction * along; }
 };
 
+bool overflows(const Aabb3 &box) {
+    return !finite(box.min) || !finite(box.max);
+}
+
 inline std::optional<Path> clipped(Path path, const Aabb3 &box) {
     const auto clip = [&](float origin, float direction, float low, float high) {
         if (direction == 0)
@@ -833,6 +837,8 @@ class SolidScene::SeamSearch {
             });
     }
     std::optional<Path> part(const Placed &placed, Vec3 origin, float start, float end) const {
+        if (overflows(placed.bounds))
+            return std::nullopt;
         return clipped({origin, ray_.direction, start, end}, grown(placed.bounds, room_));
     }
 
@@ -1125,6 +1131,8 @@ std::optional<SceneHit> SolidScene::first_hit(Vec3 from, Vec3 direction, float r
         placed_.size(), [&] { return area_along(from, direction, nearest, radius + from_rounding); },
         [&](std::size_t place) {
             const Placed &placed = placed_[place];
+            if (overflows(placed.bounds))
+                return false;
             const auto path =
                 clipped({from, direction, 0, reach}, grown(placed.bounds, radius + from_rounding));
             if (!path || (hit && path->start > nearest))

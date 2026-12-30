@@ -2574,6 +2574,200 @@ TEST_CASE("solids whose bounds overflow are still found and hide nothing near") 
     CHECK(over->surface.distance == doctest::Approx(1.4f));
 }
 
+TEST_CASE("a ray and a swept ball pass the solids whose bounds overflow as if they were not there") {
+    std::mt19937 random{848};
+    constexpr float longest = std::numeric_limits<float>::max();
+    const Tube endless{TubeSize{.radius = 0.1f, .length = longest}};
+    const auto solids = park(63, 6, 5);
+    const SolidScene without = scene_of(solids);
+    SolidScene scene = scene_of(solids);
+    int overflowing = 0;
+    for (const float start : {-longest, 0.f, longest})
+        for (const Vec3 along : {Vec3{1, 0, 0}, Vec3{0, 1, 0}}) {
+            const SolidHandle handle = scene.insert(
+                Solid{endless, {along * start + Vec3{0, 0, 2.5f}, rotation_between({1, 0, 0}, along)}});
+            overflowing += !finite(bounds(scene.solid(handle)).max);
+        }
+    REQUIRE(overflowing > 0);
+    int hits = 0;
+    for (int i = 0; i < 300; ++i) {
+        const Vec3 from = random_point(random, {-6, -6, -3}, {6, 6, 5});
+        const Ray3 ray{from, random_direction(random)};
+        const Vec3 to = random_point(random, {-6, -6, -3}, {6, 6, 5});
+        CAPTURE(i);
+        const auto unlimited = scene.cast(ray);
+        hits += unlimited.has_value();
+        check_bits(unlimited, without.cast(ray));
+        check_bits(scene.cast(ray, 8), without.cast(ray, 8));
+        check_bits(scene.sweep(from, to, 0.3f), without.sweep(from, to, 0.3f));
+    }
+    CHECK(hits > 50);
+    for (const Vec3 way : {Vec3{1, 0, 0}, Vec3{-1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, -1, 0}}) {
+        CAPTURE(way.x);
+        CAPTURE(way.y);
+        CHECK_FALSE(scene.cast({{0, 0, 40}, way}).has_value());
+        check_bits(scene.cast({{0, 0, 2.5f}, way}), without.cast({{0, 0, 2.5f}, way}));
+    }
+}
+
+TEST_CASE("a scene of any size answers an unlimited ray beside one solid whose bounds overflow") {
+    constexpr float longest = std::numeric_limits<float>::max();
+    const Tube endless{TubeSize{.radius = 0.1f, .length = longest}};
+    const auto solids = park(17, 2, 4);
+    for (const std::size_t others :
+         {std::size_t{0}, std::size_t{1}, std::size_t{7}, std::size_t{8}, solids.size()})
+        for (const float start : {-longest, longest})
+            for (const bool overflow_first : {false, true}) {
+                const Solid tube{endless, {{start, 0, 2.5f}, {}}};
+                REQUIRE((!finite(bounds(tube).min) || !finite(bounds(tube).max)));
+                SolidScene without, scene;
+                if (overflow_first)
+                    scene.insert(tube);
+                for (std::size_t each = 0; each < others; ++each) {
+                    const SolidHandle expected = without.insert(solids[each]);
+                    const SolidHandle handle = scene.insert(solids[each]);
+                    REQUIRE(handle.slot == expected.slot + (overflow_first ? 1u : 0u));
+                }
+                if (!overflow_first)
+                    scene.insert(tube);
+                std::mt19937 random{848};
+                int hits = 0;
+                for (const Vec3 way : {Vec3{1, 0, 0}, Vec3{-1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, 1}}) {
+                    CAPTURE(others);
+                    CAPTURE(start);
+                    CAPTURE(overflow_first);
+                    CAPTURE(way.x);
+                    CHECK_FALSE(scene.cast({{0, 0, 40}, way}).has_value());
+                }
+                for (int i = 0; i < 60; ++i) {
+                    const Vec3 from = random_point(random, {-5, -5, -3}, {5, 5, 5});
+                    const Ray3 ray{from, random_direction(random)};
+                    CAPTURE(others);
+                    CAPTURE(start);
+                    CAPTURE(overflow_first);
+                    CAPTURE(i);
+                    const auto found = scene.cast(ray);
+                    const auto expected = without.cast(ray);
+                    REQUIRE(found.has_value() == expected.has_value());
+                    if (!found)
+                        continue;
+                    ++hits;
+                    CHECK(found->solid.slot == expected->solid.slot + (overflow_first ? 1u : 0u));
+                    CHECK(found->distance == expected->distance);
+                    CHECK(found->center == expected->center);
+                    CHECK(found->surface.distance == expected->surface.distance);
+                    CHECK(found->surface.normal == expected->surface.normal);
+                }
+                CHECK((others < solids.size() || hits > 3));
+            }
+}
+
+TEST_CASE("an unlimited ray gets an answer beside a tube of any length up to the largest float") {
+    const auto solids = park(29, 2, 4);
+    for (int power = 3; power <= 39; ++power)
+        for (const float side : {-1.f, 0.f, 1.f}) {
+            const float length =
+                power == 39 ? std::numeric_limits<float>::max() : std::pow(10.f, static_cast<float>(power));
+            SolidScene scene = scene_of(solids);
+            const SolidHandle tube = scene.insert(
+                Solid{Tube{TubeSize{.radius = 0.1f, .length = length}}, {{side * length, 0, 2.5f}, {}}});
+            std::mt19937 random{static_cast<unsigned>(power)};
+            for (int i = 0; i < 40; ++i) {
+                const Vec3 from = random_point(random, {-5, -5, -3}, {5, 5, 5});
+                const Ray3 ray{from, random_direction(random)};
+                CAPTURE(power);
+                CAPTURE(side);
+                CAPTURE(i);
+                std::optional<SceneHit> hit;
+                REQUIRE_NOTHROW(hit = scene.cast(ray));
+                if (hit) {
+                    CHECK(scene.contains(hit->solid));
+                    CHECK(hit->distance >= 0);
+                    CHECK(finite(hit->center));
+                }
+            }
+            for (const Vec3 way : {Vec3{1, 0, 0}, Vec3{-1, 0, 0}, Vec3{0, 0, -1}}) {
+                CAPTURE(power);
+                CAPTURE(side);
+                CAPTURE(way.x);
+                REQUIRE_NOTHROW(scene.cast({{0.5f, 0, 6}, way}));
+                REQUIRE_NOTHROW(scene.cast({{0.5f, 0, 2.5f}, way}));
+            }
+            CHECK(scene.contains(tube));
+        }
+}
+
+TEST_CASE("a ray meets a long tube whose bounds stay finite where it crosses the ray") {
+    for (const float length : {1e3f, 1e4f}) {
+        SolidScene scene;
+        const SolidHandle tube = scene.insert(
+            Solid{Tube{TubeSize{.radius = 0.1f, .length = length}}, {{-length / 2, 0, 2.5f}, {}}});
+        CAPTURE(length);
+        const auto hit = scene.cast({{0.25f, 0, 6}, {0, 0, -1}});
+        REQUIRE(hit.has_value());
+        CHECK(hit->solid == tube);
+        CHECK(hit->distance == doctest::Approx(3.4f).epsilon(0.02));
+    }
+}
+
+TEST_CASE("the solids whose bounds overflow leave the scene and come back without a trace on its rays") {
+    constexpr float longest = std::numeric_limits<float>::max();
+    const Tube endless{TubeSize{.radius = 0.1f, .length = longest}};
+    const auto solids = park(41, 3, 5);
+    const SolidScene without = scene_of(solids);
+    SolidScene scene = scene_of(solids);
+    std::mt19937 random{849};
+    int hits = 0;
+    for (int round = 0; round < 4; ++round) {
+        std::vector<SolidHandle> tubes;
+        for (const float start : {-longest, longest})
+            for (const Vec3 along : {Vec3{1, 0, 0}, Vec3{0, 1, 0}})
+                tubes.push_back(scene.insert(
+                    Solid{endless, {along * start + Vec3{0, 0, 2.5f}, rotation_between({1, 0, 0}, along)}}));
+        for (int i = 0; i < 40; ++i) {
+            const Vec3 from = random_point(random, {-6, -6, -3}, {6, 6, 5});
+            const Ray3 ray{from, random_direction(random)};
+            const Vec3 to = random_point(random, {-6, -6, -3}, {6, 6, 5});
+            CAPTURE(round);
+            CAPTURE(i);
+            const auto found = scene.cast(ray);
+            hits += found.has_value();
+            check_bits(found, without.cast(ray));
+            check_bits(scene.sweep(from, to, 0.3f), without.sweep(from, to, 0.3f));
+        }
+        const auto beside = scene.nearest({40, 0, 4}, 2);
+        REQUIRE(beside.has_value());
+        CHECK(std::ranges::find(tubes, beside->solid) != tubes.end());
+        for (const SolidHandle tube : tubes)
+            scene.remove(tube);
+        CHECK(scene.size() == solids.size());
+        CHECK_FALSE(scene.nearest({40, 0, 4}, 2).has_value());
+        for (int i = 0; i < 40; ++i) {
+            const Vec3 from = random_point(random, {-6, -6, -3}, {6, 6, 5});
+            const Ray3 ray{from, random_direction(random)};
+            CAPTURE(round);
+            CAPTURE(i);
+            check_bits(scene.cast(ray), without.cast(ray));
+        }
+    }
+    CHECK(hits > 20);
+}
+
+TEST_CASE("a tube through the scene whose bounds overflow is found near and not met by a ray") {
+    constexpr float longest = std::numeric_limits<float>::max();
+    SolidScene scene;
+    const SolidHandle tube = scene.insert(Solid{Tube{TubeSize{.radius = 0.1f, .length = longest}},
+                                                {{0, 0, 2.5f}, rotation_between({1, 0, 0}, {0, 1, 0})}});
+    REQUIRE_FALSE(finite(bounds(scene.solid(tube)).max));
+    const auto near = scene.nearest({0, 3, 4}, 2);
+    REQUIRE(near.has_value());
+    CHECK(near->solid == tube);
+    CHECK(near->surface.distance == doctest::Approx(1.4f));
+    CHECK_FALSE(scene.cast({{0, 3, 4}, {0, 0, -1}}).has_value());
+    CHECK_FALSE(scene.cast({{0, 3, 4}, {0, 0, -1}}, 8).has_value());
+    CHECK_FALSE(scene.sweep({0, 3, 4}, {0, 3, 1}, 0.3f).has_value());
+}
+
 TEST_CASE("a ray from a corner into one of its solids meets a face it goes into") {
     std::mt19937 random{922};
     for (const float far : {0.f, 30.f})
