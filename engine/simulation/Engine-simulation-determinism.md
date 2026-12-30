@@ -56,7 +56,7 @@ Kinetra's own `sin`, `cos`, `exp`, `atan2` and `asin` in [math.h](https://github
 
 For the logarithm and exponential in double there is no larger type to hide in. Where one is needed, `portable_log` and `portable_exp` in [portable_math.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/detail/portable_math.h) build them from the basic operations.
 
-For a length the rule is `std::sqrt` of the sum of the squares, and not `std::hypot`, which differs between libraries too. `main` departs from this in two places, both on doubles: the time from a goal to its first cell in [distance_field.cpp](https://github.com/SMB-M87/Kinetra/blob/main/src/simulation/distance_field.cpp), and the length of a vector in [reservations.cpp](https://github.com/SMB-M87/Kinetra/blob/main/src/simulation/reservations.cpp).
+For a length the rule is `std::sqrt` of the sum of the squares, and not `std::hypot`, which differs between libraries too. The simulation holds no `std::hypot`: the time from a goal to its first cell in [distance_field.cpp](https://github.com/SMB-M87/Kinetra/blob/main/src/simulation/distance_field.cpp) and the length of a vector in [reservations.cpp](https://github.com/SMB-M87/Kinetra/blob/main/src/simulation/reservations.cpp) are both computed this way, on doubles. A test that repeats the engine's arithmetic and compares with `==` computes a length the same way.
 
 ## Checking that two runs are equal
 
