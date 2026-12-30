@@ -1352,3 +1352,24 @@ TEST_CASE("A field and its copies keep their answers when the grid changes and o
     field.reset();
     CHECK(same_bits(answers(copy), before));
 }
+
+TEST_CASE("A goal's own cell starts at the square root of the summed squares of its offset, bit for bit") {
+    std::mt19937 random(675);
+    for (int round = 0; round < 2000; ++round) {
+        WeightedGrid grid({7, 5}, {1, 1});
+        const Vec2 goal{uniform_between(random, 0.0f, 7.0f), uniform_between(random, 0.0f, 5.0f)};
+        const int own = grid.cell(goal);
+        REQUIRE(own >= 0);
+        std::vector<float> weights(35, 0.0f);
+        if (round % 2 == 1)
+            weights[std::size_t(own)] = uniform_between(random, 0.0f, 3.0f);
+        grid.weights(weights);
+        const DistanceField field(grid, goal);
+        const Vec2 offset = grid.center(own) - goal;
+        const double across = double(offset.x);
+        const double up = double(offset.y);
+        const double length = std::sqrt(across * across + up * up);
+        REQUIRE(field.reachable(own));
+        REQUIRE(field.time(own) == length * (1 + double(grid.weight(own))));
+    }
+}
