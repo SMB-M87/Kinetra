@@ -1700,3 +1700,119 @@ TEST_CASE("a press on a title control stays with it and does not take the end sc
     CHECK(pressed == 1);
     CHECK(s.taken == 0);
 }
+
+TEST_CASE("a refusal that appears never takes the title control away or moves it from the title") {
+    for (const Window &window : {desktop, phone}) {
+        std::size_t left_out = 0, shown = 0;
+        for (float height = 60; height <= window.area.size.y; height += 3) {
+            CAPTURE(window.area.size.x);
+            CAPTURE(height);
+            const Window low{{{0, 0}, {window.area.size.x, height}}, window.scale};
+            const Vec2 size{100 * window.scale, 30 * window.scale};
+            const ui::EndScreenLayout quiet = laid_out(controlled(size), low);
+            const ui::EndScreenLayout refused = laid_out(controlled(size, true), low);
+            CHECK(refused.title_control.size.x == quiet.title_control.size.x);
+            CHECK(refused.title_control.size.y == quiet.title_control.size.y);
+            const Vec2 before = quiet.title_control.corner - quiet.title.corner;
+            const Vec2 after = refused.title_control.corner - refused.title.corner;
+            CHECK(after.x == doctest::Approx(before.x));
+            CHECK(after.y == doctest::Approx(before.y));
+            if (quiet.title_control.size.y > 0)
+                ++(refused.refusal.size.y > 0 ? shown : left_out);
+        }
+        CHECK(left_out > 0);
+        CHECK(shown > 0);
+    }
+}
+
+TEST_CASE("a title control costs the action, the hint and the row's buttons nothing in a low window") {
+    for (const float width : {320.f, 700.f}) {
+        std::size_t left_out = 0, shown = 0;
+        for (float height = 20; height <= 500; height += 1.5f) {
+            CAPTURE(width);
+            CAPTURE(height);
+            ui::EndScreen end = table_screen();
+            const Window low{{{0, 0}, {width, height}}, 1};
+            const ui::EndScreenLayout plain = laid_out(end, low);
+            end.title_control = ui::EndTitleControl{{90, 44}, true};
+            const ui::EndScreenLayout layout = laid_out(end, low);
+            CHECK(layout.action.size.x == plain.action.size.x);
+            CHECK(layout.action.size.y == plain.action.size.y);
+            CHECK(layout.hint.size.y == plain.hint.size.y);
+            REQUIRE(layout.row.size() == plain.row.size());
+            for (std::size_t i = 0; i < layout.row.size(); ++i) {
+                CHECK(layout.row[i].size.x == plain.row[i].size.x);
+                CHECK(layout.row[i].size.y == plain.row[i].size.y);
+                CHECK(inside(layout.row[i], layout.card));
+            }
+            if (layout.title_control.size.y > 0) {
+                ++shown;
+                CHECK(layout.title_control.bottom() <= layout.action.top());
+                CHECK(layout.refusal.bottom() <= layout.action.top());
+            } else {
+                ++left_out;
+                CHECK(layout.title.size.x == plain.title.size.x);
+                CHECK(layout.title.size.y == plain.title.size.y);
+            }
+        }
+        CHECK(left_out > 0);
+        CHECK(shown > 0);
+    }
+}
+
+TEST_CASE("nothing smaller takes the place of a title control or a refusal that does not fit") {
+    ui::EndScreen end = controlled({100, 60}, true);
+    end.subtitle.clear();
+    end.sections.assign(2, ui::EndNotes{{"One line"}});
+    ui::EndScreen without = end;
+    without.title_control.reset();
+    std::size_t no_control = 0, no_refusal = 0;
+    for (float height = 60; height <= 400; height += 1) {
+        CAPTURE(height);
+        const Window low{{{0, 0}, {700, height}}, 1};
+        const ui::EndScreenLayout layout = laid_out(end, low);
+        if (layout.refusal.size.y > 0)
+            continue;
+        for (const ui::Rect section : layout.sections)
+            CHECK(section.size.y == 0);
+        if (laid_out(without, low).sections.front().size.y > 0)
+            ++(layout.title_control.size.y > 0 ? no_refusal : no_control);
+    }
+    CHECK(no_control > 0);
+    CHECK(no_refusal > 0);
+}
+
+TEST_CASE("without a badge a title control stands beside the title up to the content's right edge") {
+    ui::EndScreen end = controlled({10, 30});
+    end.badge.clear();
+    const ui::EndScreenLayout plain = laid_out(end, desktop);
+    const float room = plain.subtitle.right() - plain.title_control.left();
+    end.title_control->size.x = room - 0.1f;
+    const ui::EndScreenLayout beside = laid_out(end, desktop);
+    check_heading(beside);
+    CHECK(beside.title_control.center().y == doctest::Approx(beside.title.center().y));
+    CHECK(beside.title_control.right() == doctest::Approx(beside.subtitle.right() - 0.1f));
+    end.title_control->size.x = room + 0.1f;
+    const ui::EndScreenLayout under = laid_out(end, desktop);
+    check_heading(under);
+    CHECK(under.title_control.top() > under.title.bottom());
+    CHECK(under.title_control.size.x == doctest::Approx(room + 0.1f));
+}
+
+TEST_CASE("a title control and its refusal move with the area of the card") {
+    const Vec2 offset{300, 50};
+    for (const Window &window : {desktop, tablet, phone}) {
+        CAPTURE(window.area.size.x);
+        const ui::EndScreen end = controlled({100 * window.scale, 30 * window.scale}, true);
+        const ui::EndScreenLayout origin = laid_out(end, window);
+        const ui::EndScreenLayout moved = laid_out(end, {{offset, window.area.size}, window.scale});
+        REQUIRE(origin.refusal.size.y > 0);
+        for (const auto &[from, to] : {std::pair{origin.title_control, moved.title_control},
+                                       std::pair{origin.refusal, moved.refusal}}) {
+            CHECK(to.left() == doctest::Approx(from.left() + offset.x));
+            CHECK(to.top() == doctest::Approx(from.top() + offset.y));
+            CHECK(to.size.x == from.size.x);
+            CHECK(to.size.y == from.size.y);
+        }
+    }
+}
