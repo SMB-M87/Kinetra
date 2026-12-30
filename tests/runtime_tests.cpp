@@ -1913,7 +1913,9 @@ TextPicture text_picture(Runtime &runtime, std::string_view text, Vec2 origin, f
     const auto &frame = runtime.reader().frame();
     const int left = int(std::floor(origin.x)) - 8, top = int(std::floor(origin.y)) - 8;
     TextPicture picture{.width = int(std::ceil(text_width(text) * scale)) + 20,
-                        .height = int(std::ceil(font::cap_height * scale)) + 24};
+                        .height = int(std::ceil(font::cap_height * scale)) + 24,
+                        .values = {},
+                        .ink = 0};
     REQUIRE(left >= 0);
     REQUIRE(top >= 0);
     REQUIRE(left + picture.width <= frame.width);
