@@ -632,6 +632,45 @@ TEST_CASE("an area keeps its shade while more colors than a table holds pass by"
     check_shows(decoded.frames[2], still);
 }
 
+TEST_CASE("a pixel of an unchanged color keeps what it shows while frames hold more colors than a table") {
+    constexpr int size = 40, still_rows = 10, steps = 12;
+    const auto scene = [](int step) {
+        return image(size, size, [step](int x, int y) -> std::uint32_t {
+            const auto color = static_cast<std::uint32_t>(
+                y < still_rows ? y * size + x : (x / 4 + (y - still_rows) / 3 * 10 + step * 37) % 400);
+            return (color % 20) << 19 | (color / 20) << 11 | 0x40;
+        });
+    };
+    std::vector<std::vector<std::uint8_t>> drawn;
+    std::ostringstream out;
+    kinetra::GifWriter gif(out, size, size, 5);
+    for (int step = 0; step < steps; ++step) {
+        drawn.push_back(scene(step));
+        gif.frame(drawn.back());
+    }
+    gif.finish();
+    const auto decoded = decode(out.str());
+    REQUIRE(decoded.frames.size() == drawn.size());
+    std::size_t still = 0, changed = 0, replaced = 0;
+    int farthest = 0;
+    for (std::size_t frame = 0; frame < drawn.size(); ++frame)
+        for (std::size_t pixel = 0; pixel < std::size_t{size} * size; ++pixel) {
+            const auto *source = &drawn[frame][pixel * 4];
+            const auto *shown = &decoded.frames[frame][pixel * 3];
+            for (std::size_t channel = 0; channel < 3; ++channel)
+                farthest = std::max(farthest, std::abs(shown[channel] - source[channel]));
+            replaced += !std::equal(shown, shown + 3, source);
+            if (frame == 0 || !std::equal(source, source + 3, &drawn[frame - 1][pixel * 4]))
+                continue;
+            ++still;
+            changed += !std::equal(shown, shown + 3, &decoded.frames[frame - 1][pixel * 3]);
+        }
+    CHECK(changed == 0);
+    CHECK(still >= std::size_t{size} * still_rows * (steps - 1));
+    CHECK(replaced > 100);
+    CHECK(farthest <= 16);
+}
+
 TEST_CASE("two films written side by side do not share their shades") {
     const auto area = [](std::uint32_t color, std::uint32_t last) {
         return image(16, 9, [=](int x, int y) { return x == 15 && y == 8 ? last : color; });

@@ -210,10 +210,16 @@ void GifWriter::frame(std::span<const std::uint8_t> rgba) {
     };
     std::vector<std::uint8_t> indices(pixels);
     const bool first = frames_ == 0;
-    if (first)
+    if (first) {
         canvas_.assign(pixels, 0);
+        wanted_.assign(pixels, no_shade);
+    }
     for (std::size_t pixel = 0; pixel < pixels; ++pixel) {
         const auto bin = bin_of(colors[pixel]);
+        if (std::exchange(wanted_[pixel], shade_of_[bin]) == shade_of_[bin]) {
+            indices[pixel] = transparent;
+            continue;
+        }
         auto &entry = entry_of[bin];
         if (entry < 0)
             entry = nearest(shade_of_[bin]);
