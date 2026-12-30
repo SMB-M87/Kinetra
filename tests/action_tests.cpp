@@ -690,6 +690,79 @@ TEST_CASE("of three fingers only the last one down taps, and only while both oth
     CHECK_FALSE(reader.frame().point.started);
 }
 
+TEST_CASE("a second finger that lifts just before the first within one frame taps once, there (#856)") {
+    Reader<> reader;
+    reader.device.touch_down(1, {50, 300});
+    reader.frame();
+    reader.device.touch_down(2, {400, 60});
+    reader.frame();
+    reader.device.touch_up(2).touch_up(1);
+    const auto tap = reader.frame();
+    CHECK(tap.point.started);
+    CHECK(tap.point.position == Vec2{400, 60});
+    CHECK_FALSE(tap.panning);
+    CHECK_FALSE(reader.frame().point.started);
+}
+
+TEST_CASE("a second finger that lifts just after the first within one frame is no tap (#856)") {
+    Reader<> reader;
+    reader.device.touch_down(1, {50, 300});
+    reader.frame();
+    reader.device.touch_down(2, {400, 60});
+    reader.frame();
+    reader.device.touch_up(1).touch_up(2);
+    CHECK_FALSE(reader.frame().point.started);
+    CHECK_FALSE(reader.frame().point.started);
+}
+
+TEST_CASE("two taps of one finger beside a dragging finger within one frame: the last one points (#856)") {
+    Reader<> reader;
+    reader.device.touch_down(1, {50, 300});
+    reader.frame();
+    reader.device.touch_move(1, {90, 300});
+    reader.frame();
+    reader.device.touch_tap(2, {400, 60}).touch_move(1, {95, 320}).touch_tap(2, {300, 80});
+    const auto taps = reader.frame();
+    CHECK(taps.point.started);
+    CHECK(taps.point.position == Vec2{300, 80});
+    CHECK(taps.panning);
+    CHECK(taps.pan == Vec2{5, 20});
+    const auto after = reader.frame();
+    CHECK_FALSE(after.point.started);
+    CHECK(after.panning);
+    CHECK(after.pan == Vec2{});
+}
+
+TEST_CASE("the last of three fingers is no tap once the finger between them has lifted (#856)") {
+    Reader<> reader;
+    reader.device.touch_down(1, {50, 300});
+    reader.frame();
+    reader.device.touch_down(2, {400, 60});
+    reader.frame();
+    reader.device.touch_down(3, {200, 200});
+    reader.frame();
+    reader.device.touch_up(2);
+    CHECK_FALSE(reader.frame().point.started);
+    reader.device.touch_up(3);
+    CHECK_FALSE(reader.frame().point.started);
+    reader.device.touch_up(1);
+    CHECK_FALSE(reader.frame().point.started);
+}
+
+TEST_CASE("a pinch whose second finger rests and lifts first ends without a tap, as before (#856)") {
+    Reader<> reader;
+    reader.device.touch_down(1, {100, 100}).touch_down(2, {140, 100});
+    reader.frame();
+    reader.device.touch_move(1, {20, 100});
+    const auto spread = reader.frame();
+    CHECK(spread.zoom == doctest::Approx(2));
+    CHECK_FALSE(spread.point.started);
+    reader.device.touch_up(2);
+    CHECK_FALSE(reader.frame().point.started);
+    reader.device.touch_up(1);
+    CHECK_FALSE(reader.frame().point.started);
+}
+
 TEST_CASE("thumbs that take turns within one frame each tap: one up, then the other down") {
     Reader<> reader;
     reader.device.touch_down(1, {50, 50});
