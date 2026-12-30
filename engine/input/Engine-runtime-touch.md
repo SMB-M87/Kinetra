@@ -16,7 +16,7 @@ A finger does everything that a mouse does with several buttons: it selects, it 
 
 | Gesture | What the fingers do | What you read in [actions](Engine-runtime-actions) |
 | --- | --- | --- |
-| Tap | One finger down and up again, almost without moving | `point.started`, at the tap |
+| Tap | A finger down and up again, almost without moving, alone or as the last one to join | `point.started`, at the tap |
 | Press | One finger that rests: a tap may still follow | `press` |
 | Drag | One finger that moves | `pan` |
 | Pinch | Two fingers whose distance changes | `zoom` |
@@ -31,7 +31,11 @@ Kinetra's own menus use all this: tap a card, drag a list, tap the gear for the 
 
 ## Alone or together
 
-When you pinch, one finger always lifts first. The other one then moves a little and lifts too. Is that a tap? No: a finger that shared the screen with another is never a tap any more, however still it was. Each finger therefore remembers how many others it has met, and how far it has been from where it began.
+A thumb holds the stick, or a finger drags the view, and a second finger taps beside it. That is a tap: the last finger to come down taps when it lifts almost without moving, while every finger it found on the screen is still there. The finger that was there first carries on with what it did once the second one is gone, although its press does not come back.
+
+When you pinch, one finger always lifts first. The other one then moves a little and lifts too. Is that a tap? No: a finger whose older companion has gone, or that had a younger finger beside it, is never a tap any more, however still it was. Two fingers that go down in the same frame are no tap either. Each finger therefore remembers how many others it has met, when it went down, and how far it has been from where it began.
+
+While two fingers are down together, nothing drags and nothing presses: their distance is read as a pinch. A tap beside a dragging finger therefore pauses that drag for as long as it lasts.
 
 Thumbs that take turns are different. If the one lifts before the other goes down, even within one frame, both are taps.
 
@@ -63,5 +67,7 @@ After the long press the same finger can still drag. If it should do nothing mor
 ## Limits
 
 - A drag that starts on a control of the [on-screen controls](Engine-runtime-touch-controls) never shows up here; those take their fingers away first.
+- A pinch whose second finger rests and lifts first ends with a tap at that finger: nothing tells a pinch's resting finger from a tap beside a held one.
+- A tap has no time limit: a finger that rests for seconds and then lifts still taps.
 - On Linux desktops that measure in real pixels, the 15 pixels of a tap grow along with the [density](Engine-ui-sizing#display-density). The 40 pixels of a pinch do not.
 - A length of a long press that is not positive counts as 0.4 seconds.
