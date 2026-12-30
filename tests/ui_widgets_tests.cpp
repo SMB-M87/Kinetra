@@ -342,6 +342,58 @@ TEST_CASE("a slider held by a finger keeps the list drawn after it from scrollin
     CHECK(state.selected == 0);
 }
 
+TEST_CASE("a slider held by a finger keeps the list drawn before it from scrolling under that finger") {
+    Screen screen;
+    const std::vector<std::string> items(12, "ROW");
+    const float row = theme.metrics.row_height;
+    const ui::Rect rows{{0, 0}, {100, 4 * row}}, bar{{0, 5 * row}, {100, row}};
+    float value = 0;
+    ui::ListState state{.selected = 0};
+    const auto draw = [&](ui::Frame &frame) {
+        ui::list(frame, rows, items, state, "test.list");
+        ui::slider(frame, bar, "S", value, {0, 1, 0}, "test.s");
+    };
+    screen.device.touch_down(1, bar.center());
+    screen.frame(draw);
+    screen.device.touch_move(1, {70, 3.5f * row});
+    screen.frame(draw);
+    screen.device.touch_move(1, {70, 1.5f * row});
+    screen.frame(draw);
+    CHECK(state.scroll == 0);
+    CHECK(value == doctest::Approx(0.7f));
+    screen.device.touch_up(1);
+    screen.frame(draw);
+    screen.device.touch_down(2, {50, 3.5f * row});
+    screen.frame(draw);
+    screen.device.touch_move(2, {50, 1.5f * row});
+    screen.frame(draw);
+    CHECK(state.scroll == 2);
+    CHECK(value == doctest::Approx(0.7f));
+}
+
+TEST_CASE("a slider that appears under a finger already down is not taken by that finger") {
+    Screen screen;
+    constexpr ui::Rect rect{{100, 50}, {200, 16}};
+    float value = 2;
+    bool shown = false;
+    const auto draw = [&](ui::Frame &frame) {
+        if (shown)
+            ui::slider(frame, rect, "SPEED", value, {0, 10, 0.5f}, "test.speed");
+    };
+
+    screen.device.touch_down(1, {rect.left() + 50, rect.center().y});
+    screen.frame(draw);
+    shown = true;
+    screen.frame(draw);
+    CHECK(value == 2);
+    screen.device.touch_move(1, {rect.left() + 150, rect.center().y});
+    screen.frame(draw);
+    CHECK(value == 2);
+    screen.device.touch_up(1);
+    screen.frame(draw);
+    CHECK(value == 2);
+}
+
 TEST_CASE("a finger that lifts beside its slider leaves the lift's value, and the pointer after it nothing") {
     Screen screen;
     constexpr ui::Rect rect{{100, 50}, {200, 16}};

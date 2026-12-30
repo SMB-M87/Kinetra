@@ -30,8 +30,14 @@ struct FollowedValue {
     std::uint64_t frame{};
 };
 
+struct HeldFinger {
+    WidgetId widget{};
+    std::int64_t finger{};
+};
+
 struct FrameState {
     WidgetId active{};
+    std::optional<HeldFinger> held{};
     std::optional<double> elapsed{};
     std::uint64_t frame{};
     std::vector<FollowedValue> followed{};
@@ -50,6 +56,10 @@ class Frame {
         const PointState point = ui_actions(input).point;
         if (point.started || !point.held)
             state_.active = 0;
+        if (held_finger())
+            state_.active = state_.held->widget;
+        else
+            state_.held.reset();
     }
     Frame(const Input &, const Theme &&, float, FrameState &, Runtime * = nullptr) = delete;
     Frame(const Frame &) = delete;
@@ -101,6 +111,13 @@ class Frame {
     }
     WidgetId active() const { return state_.active; }
     void activate(WidgetId widget) { state_.active = widget; }
+    void hold(WidgetId widget, const Finger &finger) {
+        state_.held = HeldFinger{widget, finger.id};
+        state_.active = widget;
+    }
+    const Finger *held_by(WidgetId widget) const {
+        return state_.held && state_.held->widget == widget ? held_finger() : nullptr;
+    }
     bool hovered(Rect rect, WidgetId widget) const {
         const Vec2 pointer = ui_actions(input_).point.position;
         return rect.contains(pointer) && !covered_.contains(pointer) &&
@@ -119,6 +136,13 @@ class Frame {
     const ExplainRegistry &explained() const { return explained_; }
 
   private:
+    const Finger *held_finger() const {
+        if (!state_.held)
+            return nullptr;
+        const auto found = std::ranges::find(input_.fingers, state_.held->finger, &Finger::id);
+        return found != input_.fingers.end() ? &*found : nullptr;
+    }
+
     const Input &input_;
     const Theme &theme_;
     float scale_;
