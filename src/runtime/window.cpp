@@ -59,12 +59,25 @@ bool wayland_first() {
         const char *value = std::getenv(name);
         return value ? value : "";
     };
-    return prefers_wayland({.driver_named = SDL_GetHint(driver_setting) != nullptr,
+    const char *driver = SDL_GetHint(driver_setting);
+    return prefers_wayland({.driver_named = driver && *driver,
                             .prefer_wayland = environment("KINETRA_PREFER_WAYLAND"),
                             .wsl_distro = environment("WSL_DISTRO_NAME"),
                             .wayland_display = environment("WAYLAND_DISPLAY")});
 #else
     return false;
+#endif
+}
+
+void ask_for_wayland() {
+    SDL_SetHintWithPriority(driver_setting, "wayland", SDL_HINT_OVERRIDE);
+}
+
+void ask_for_no_driver() {
+#if SDL_VERSION_ATLEAST(2, 24, 0)
+    SDL_ResetHint(driver_setting);
+#else
+    SDL_SetHintWithPriority(driver_setting, nullptr, SDL_HINT_OVERRIDE);
 #endif
 }
 
@@ -242,14 +255,14 @@ void Window::open(const std::string &title, int width, int height, Log &log) {
 
 bool Window::open_on_wayland(const std::string &title, int width, int height, Log &log) {
     std::string reason;
-    SDL_SetHint(driver_setting, "wayland");
+    ask_for_wayland();
     try {
         start(title, width, height, log);
     } catch (const std::runtime_error &error) {
         reason = error.what();
         close();
     }
-    SDL_SetHint(driver_setting, nullptr);
+    ask_for_no_driver();
     if (reason.empty() && current_driver() == "wayland") {
         log.info("runtime.window", "The window opened on Wayland, which SDL was asked to try first");
         return true;
