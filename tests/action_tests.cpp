@@ -749,7 +749,7 @@ TEST_CASE("the last of three fingers is no tap once the finger between them has 
     CHECK_FALSE(reader.frame().point.started);
 }
 
-TEST_CASE("a pinch whose second finger rests and lifts first ends without a tap, as before (#856)") {
+TEST_CASE("a pinch whose second finger rests and lifts first ends with a tap there: the known edge (#984)") {
     Reader<> reader;
     reader.device.touch_down(1, {100, 100}).touch_down(2, {140, 100});
     reader.frame();
@@ -758,7 +758,9 @@ TEST_CASE("a pinch whose second finger rests and lifts first ends without a tap,
     CHECK(spread.zoom == doctest::Approx(2));
     CHECK_FALSE(spread.point.started);
     reader.device.touch_up(2);
-    CHECK_FALSE(reader.frame().point.started);
+    const auto lifted = reader.frame();
+    CHECK(lifted.point.started);
+    CHECK(lifted.point.position == Vec2{140, 100});
     reader.device.touch_up(1);
     CHECK_FALSE(reader.frame().point.started);
 }
