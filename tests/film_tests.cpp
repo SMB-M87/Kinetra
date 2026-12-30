@@ -272,7 +272,7 @@ TEST_CASE("shrinking an image averages its blocks") {
     CHECK_THROWS_AS(kinetra::shrunk(rgba, 4, 5, 2), std::invalid_argument);
 }
 
-TEST_CASE("the same frames give the same bytes as the writer this one was moved from") {
+TEST_CASE("the same frames give the same bytes on every run") {
     const auto film = [](int width, int height, const std::vector<std::vector<std::uint8_t>> &frames) {
         std::ostringstream out;
         kinetra::GifWriter gif(out, width, height, 5);
@@ -297,8 +297,8 @@ TEST_CASE("the same frames give the same bytes as the writer this one was moved 
         });
     };
     const auto many_colors = film(96, 96, {gradient(0), gradient(9), gradient(9)});
-    CHECK(many_colors.size() == 13600);
-    CHECK(fnv1a(many_colors) == 0x74684e5dc90a6bdd);
+    CHECK(many_colors.size() == 13784);
+    CHECK(fnv1a(many_colors) == 0x53e14ecfd3871ed7);
 
     std::uint32_t state = 12345;
     const auto noise = image(200, 120, [&state](int, int) -> std::uint32_t {
@@ -448,4 +448,27 @@ TEST_CASE("a frame that ends where the codes grow wider still ends with a readab
     SUBCASE("at 2048 codes") {
         check_end(7, 2048 - 257);
     }
+}
+
+TEST_CASE("an area keeps its shade while close shades move over it, and follows a shade that replaces it") {
+    constexpr std::uint32_t ground = 0x101820, close = 0x171f27, later = 0x121a22;
+    const auto spot_at = [](int spot) {
+        return image(16, 9, [spot](int x, int y) { return y * 16 + x == spot ? close : ground; });
+    };
+    const auto area = [](std::uint32_t color) { return image(16, 9, [color](int, int) { return color; }); };
+    std::ostringstream out;
+    kinetra::GifWriter gif(out, 16, 9, 5);
+    gif.frame(spot_at(0));
+    gif.frame(spot_at(143));
+    gif.frame(spot_at(0));
+    gif.frame(image(16, 9, [](int x, int y) { return x == 15 && y == 8 ? ground : later; }));
+    gif.frame(area(later));
+    gif.finish();
+    const auto decoded = decode(out.str());
+    REQUIRE(decoded.frames.size() == 5);
+    for (std::size_t frame = 0; frame < 4; ++frame) {
+        CAPTURE(frame);
+        check_shows(decoded.frames[frame], area(ground));
+    }
+    check_shows(decoded.frames[4], area(later));
 }
