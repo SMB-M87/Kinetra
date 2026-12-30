@@ -225,6 +225,55 @@ Vec2 action_size(const Frame &frame, std::string_view action) {
     return {width, theme.metrics.row_height * scale + theme.metrics.padding * scale};
 }
 
+struct Heading {
+    float title_width{};
+    float title_height{};
+    Rect control{};
+    Rect refusal{};
+    float height{};
+    bool complete{true};
+};
+
+Heading heading_of(const Frame &frame, const EndScreen &screen, float width, float room) {
+    const float gap = part_gap(frame);
+    const Vec2 badge = badge_size(frame, screen.badge);
+    Heading heading;
+    heading.title_width = screen.badge.empty() ? width : std::max(0.f, width - badge.x - gap);
+    heading.title_height = std::max(text_height(frame.theme(), TextRole::title) * frame.scale(), badge.y);
+    heading.height = heading.title_height;
+    if (!screen.title_control)
+        return heading;
+    const Vec2 asked = screen.title_control->size;
+    if (!std::isfinite(asked.x) || !std::isfinite(asked.y) || asked.x <= 0 || asked.y <= 0)
+        return heading;
+
+    const float title = drawn_width(frame, TextRole::title, screen.title);
+    const float control_left = title + card_padding(frame);
+    const bool beside = control_left + asked.x <= heading.title_width;
+    const float row = std::max(heading.title_height, asked.y);
+    const float with_control = beside ? row : heading.title_height + gap + asked.y;
+    if (with_control > room + fit_tolerance) {
+        heading.complete = false;
+        return heading;
+    }
+    if (beside) {
+        heading.title_width = title;
+        heading.title_height = row;
+        heading.control = {{control_left, (row - asked.y) / 2}, asked};
+    } else
+        heading.control = {{0, heading.title_height + gap}, {std::min(asked.x, width), asked.y}};
+    heading.height = with_control;
+    if (!screen.title_control->refusal)
+        return heading;
+    const float line = line_height(frame, TextRole::small);
+    heading.complete = heading.height + gap + line <= room + fit_tolerance;
+    if (heading.complete) {
+        heading.refusal = {{0, heading.height + gap}, {width, line}};
+        heading.height += gap + line;
+    }
+    return heading;
+}
+
 void draw_lines(Frame &frame, Rect rect, TextRole role, const std::vector<std::string> &lines, Color color) {
     Runtime &runtime = *frame.runtime();
     const float line = line_height(frame, role);
@@ -373,7 +422,6 @@ EndScreenLayout end_screen_layout(const Frame &frame, Rect area, const EndScreen
     const bool narrow = card_width < screen.narrow_width;
 
     const Vec2 badge = badge_size(frame, screen.badge);
-    const float title_height = std::max(text_height(theme, TextRole::title) * scale, badge.y);
     const float subtitle_height =
         screen.subtitle.empty()
             ? 0.f
@@ -387,7 +435,10 @@ EndScreenLayout end_screen_layout(const Frame &frame, Rect area, const EndScreen
     const float bottom_height =
         action.y + (screen.hint.empty() ? 0.f : theme.metrics.gap * scale + hint_height);
 
-    float wanted = 2 * padding + title_height + bottom_height + gap;
+    const Heading heading =
+        heading_of(frame, screen, inner_width, area.size.y - 2 * padding - bottom_height - gap);
+
+    float wanted = 2 * padding + heading.height + bottom_height + gap;
     if (subtitle_height > 0)
         wanted += gap + subtitle_height;
     for (const float height : heights)
@@ -397,12 +448,14 @@ EndScreenLayout end_screen_layout(const Frame &frame, Rect area, const EndScreen
 
     const float left = layout.card.left() + padding;
     float y = layout.card.top() + padding;
-    const float title_width = screen.badge.empty() ? inner_width : std::max(0.f, inner_width - badge.x - gap);
-    layout.title = {{left, y},
-                    {title_width, std::min(title_height, std::max(0.f, layout.card.bottom() - y))}};
+    layout.title = {
+        {left, y},
+        {heading.title_width, std::min(heading.title_height, std::max(0.f, layout.card.bottom() - y))}};
     if (!screen.badge.empty())
-        layout.badge = {{left + inner_width - badge.x, y + (title_height - badge.y) / 2}, badge};
-    y += title_height;
+        layout.badge = {{left + inner_width - badge.x, y + (heading.title_height - badge.y) / 2}, badge};
+    layout.title_control = {Vec2{left, y} + heading.control.corner, heading.control.size};
+    layout.refusal = {Vec2{left, y} + heading.refusal.corner, heading.refusal.size};
+    y += heading.height;
 
     float action_top = layout.card.bottom() - padding - bottom_height;
     bool hint_shown = !screen.hint.empty();
@@ -444,7 +497,7 @@ EndScreenLayout end_screen_layout(const Frame &frame, Rect area, const EndScreen
         y += gap + height;
         return rect;
     };
-    const bool subtitle_left_out = subtitle_height > 0 && !fits(y, subtitle_height);
+    const bool subtitle_left_out = subtitle_height > 0 && (!heading.complete || !fits(y, subtitle_height));
     if (subtitle_height > 0)
         layout.subtitle = subtitle_left_out ? Rect{{left, y}, {inner_width, 0}} : place(subtitle_height);
 
@@ -454,7 +507,7 @@ EndScreenLayout end_screen_layout(const Frame &frame, Rect area, const EndScreen
             least[i] = table_height(frame, *table);
     std::size_t kept = 0;
     float bottom = y;
-    while (!subtitle_left_out && kept < least.size() && fits(bottom, least[kept]))
+    while (heading.complete && !subtitle_left_out && kept < least.size() && fits(bottom, least[kept]))
         bottom += gap + least[kept++];
     float spare = kept == least.size() ? std::max(0.f, limit - bottom) : 0.f;
     for (std::size_t i = 0; i < screen.sections.size(); ++i) {

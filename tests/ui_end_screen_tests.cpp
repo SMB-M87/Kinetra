@@ -8,8 +8,11 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
 #include <span>
 #include <string>
@@ -1483,4 +1486,217 @@ TEST_CASE("a higher card never takes away a section, a table's view or a series'
             CHECK(sections[i].y > 0);
         }
     }
+}
+
+namespace {
+struct Window {
+    ui::Rect area;
+    float scale;
+};
+
+const std::array<Window, 15> card_windows{
+    Window{{{0, 0}, {1280, 720}}, 1},   Window{{{0, 0}, {1280, 1400}}, 1},
+    Window{{{0, 0}, {1280, 900}}, 1},   Window{{{0, 0}, {390, 844}}, 2},
+    Window{{{0, 0}, {390, 1000}}, 2},   Window{{{100, 50}, {800, 600}}, 1},
+    Window{{{0, 0}, {640, 300}}, 1},    Window{{{0, 0}, {360, 640}}, 1.2f},
+    Window{{{300, 50}, {360, 640}}, 1}, Window{{{0, 0}, {844, 390}}, 1.2f},
+    Window{{{0, 0}, {200, 120}}, 1},    Window{{{30, 40}, {300, 60}}, 1},
+    Window{{{0, 0}, {300, 120}}, 2},    Window{{{0, 0}, {1280, 800}}, 1.5f},
+    Window{{{0, 0}, {320, 568}}, 1}};
+
+std::uint64_t layout_bits(const ui::EndScreen &end) {
+    std::uint64_t hash = 14695981039346656037ull;
+    const auto mix = [&](ui::Rect rect) {
+        for (const float value : {rect.corner.x, rect.corner.y, rect.size.x, rect.size.y})
+            hash = (hash ^ std::bit_cast<std::uint32_t>(value)) * 1099511628211ull;
+    };
+    for (const Window &window : card_windows) {
+        const ui::EndScreenLayout layout = laid_out(end, window.area, window.scale);
+        for (const ui::Rect part :
+             {layout.card, layout.title, layout.badge, layout.subtitle, layout.action, layout.hint})
+            mix(part);
+        for (const auto &parts : {layout.sections, layout.views, layout.row})
+            for (const ui::Rect part : parts)
+                mix(part);
+        for (const ui::EndTableLayout &table : layout.tables) {
+            mix(table.table);
+            mix(table.view_frame);
+            for (const auto &parts : {table.rows, table.columns})
+                for (const ui::Rect part : parts)
+                    mix(part);
+        }
+    }
+    return hash;
+}
+}
+
+TEST_CASE("an end screen without a title control keeps every bit of its layout") {
+    CHECK(layout_bits(full_screen()) == 16587280145591404882ull);
+    CHECK(layout_bits(table_screen()) == 9640951548123565552ull);
+}
+
+namespace {
+const Window desktop{{{0, 0}, {1280, 800}}, 1.5f};
+const Window tablet{{{0, 0}, {800, 480}}, 8.f / 7};
+const Window phone{{{0, 0}, {320, 568}}, 1};
+
+ui::EndScreen controlled(Vec2 size, bool refusal = false) {
+    ui::EndScreen end = full_screen();
+    end.title_control = ui::EndTitleControl{size, refusal};
+    return end;
+}
+
+ui::EndScreenLayout laid_out(const ui::EndScreen &end, const Window &window) {
+    return laid_out(end, window.area, window.scale);
+}
+
+void check_heading(const ui::EndScreenLayout &layout) {
+    std::vector<ui::Rect> parts{layout.title, layout.badge, layout.title_control, layout.refusal,
+                                layout.subtitle};
+    parts.insert(parts.end(), layout.sections.begin(), layout.sections.end());
+    parts.push_back(layout.action);
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        CAPTURE(i);
+        if (parts[i].size.y <= 0)
+            continue;
+        CHECK(inside(parts[i], layout.card));
+        for (std::size_t j = 0; j < i; ++j)
+            if (parts[j].size.y > 0)
+                CHECK(apart(parts[i], parts[j]));
+    }
+}
+}
+
+TEST_CASE("a title control beside the title makes the title row as high as it asks") {
+    for (const Window &window : {desktop, tablet})
+        for (const float height : {22.f, 33.f, 44.f}) {
+            CAPTURE(window.area.size.x);
+            CAPTURE(height);
+            const Vec2 size{115 * window.scale, height * window.scale};
+            const ui::EndScreenLayout plain = laid_out(full_screen(), window);
+            const ui::EndScreenLayout layout = laid_out(controlled(size), window);
+            check_heading(layout);
+            CHECK(layout.title_control.size.x == size.x);
+            CHECK(layout.title_control.size.y == size.y);
+            CHECK(layout.title.size.y == size.y);
+            CHECK(layout.title_control.left() > layout.title.right());
+            CHECK(layout.title_control.right() < layout.badge.left());
+            CHECK(layout.title_control.center().y == doctest::Approx(layout.title.center().y));
+            CHECK(layout.badge.center().y == doctest::Approx(layout.title.center().y));
+            CHECK(layout.subtitle.top() - layout.title.bottom() ==
+                  doctest::Approx(plain.subtitle.top() - plain.title.bottom()));
+            CHECK(layout.card.size.y - plain.card.size.y ==
+                  doctest::Approx(size.y - plain.title.size.y).epsilon(0.001));
+        }
+}
+
+TEST_CASE("a title control lower than the title is centred on a row that keeps the title's height") {
+    const ui::EndScreenLayout plain = laid_out(full_screen(), desktop);
+    const ui::EndScreenLayout layout = laid_out(controlled({100, 10}), desktop);
+    CHECK(layout.title.size.y == plain.title.size.y);
+    CHECK(layout.card.size.y == plain.card.size.y);
+    CHECK(layout.title_control.size.y == 10);
+    CHECK(layout.title_control.center().y == doctest::Approx(layout.title.center().y));
+}
+
+TEST_CASE("a title control that does not fit beside the title stands on its own row under it") {
+    const ui::EndScreenLayout plain = laid_out(full_screen(), phone);
+    const ui::EndScreenLayout layout = laid_out(controlled({123, 44}), phone);
+    check_heading(layout);
+    CHECK(layout.title.size.x == plain.title.size.x);
+    CHECK(layout.title.size.y == plain.title.size.y);
+    CHECK(layout.title_control.left() == layout.title.left());
+    CHECK(layout.title_control.top() > layout.title.bottom());
+    CHECK(layout.title_control.size.x == 123);
+    CHECK(layout.title_control.size.y == 44);
+    CHECK(layout.subtitle.top() > layout.title_control.bottom());
+
+    const ui::EndScreenLayout wide = laid_out(controlled({5000, 44}), phone);
+    CHECK(wide.title_control.size.x == wide.subtitle.size.x);
+}
+
+TEST_CASE("a title control moves under the title at the width where it no longer fits beside it") {
+    const ui::EndScreenLayout plain = laid_out(controlled({10, 30}), desktop);
+    const float room =
+        plain.badge.left() - 2 * theme.metrics.gap * desktop.scale - plain.title_control.left();
+    const ui::EndScreenLayout beside = laid_out(controlled({room - 0.1f, 30}), desktop);
+    const ui::EndScreenLayout under = laid_out(controlled({room + 0.1f, 30}), desktop);
+    check_heading(beside);
+    check_heading(under);
+    CHECK(beside.title_control.top() < beside.title.bottom());
+    CHECK(under.title_control.top() > under.title.bottom());
+}
+
+TEST_CASE("the refusal of a title control takes one line under the title row only while it is shown") {
+    for (const Window &window : {desktop, tablet, phone}) {
+        CAPTURE(window.area.size.x);
+        const Vec2 size{115 * window.scale, 24 * window.scale};
+        ui::EndScreen quiet = controlled(size), refused = controlled(size, true);
+        for (ui::EndScreen *end : {&quiet, &refused})
+            end->sections.pop_back();
+        const ui::EndScreenLayout before = laid_out(quiet, window);
+        const ui::EndScreenLayout layout = laid_out(refused, window);
+        check_heading(layout);
+        CHECK(before.refusal.size.y == 0);
+        const float line = (ui::text_height(theme, ui::TextRole::small) + theme.metrics.gap) * window.scale;
+        const float gap = 2 * theme.metrics.gap * window.scale;
+        CHECK(layout.refusal.size.y == doctest::Approx(line));
+        CHECK(layout.refusal.left() == layout.title.left());
+        CHECK(layout.refusal.size.x == layout.subtitle.size.x);
+        CHECK(layout.refusal.top() ==
+              doctest::Approx(std::max(layout.title.bottom(), layout.title_control.bottom()) + gap));
+        CHECK(layout.card.size.y - before.card.size.y == doctest::Approx(line + gap).epsilon(0.001));
+    }
+}
+
+TEST_CASE("a title control of no size counts as none, and its refusal takes no room") {
+    const std::uint64_t plain = layout_bits(full_screen());
+    for (const Vec2 size :
+         {Vec2{0, 30}, Vec2{30, 0}, Vec2{-5, 30}, Vec2{std::nanf(""), 30}, Vec2{30, HUGE_VALF}}) {
+        CHECK(layout_bits(controlled(size, true)) == plain);
+        const ui::EndScreenLayout layout = laid_out(controlled(size, true), desktop);
+        CHECK(layout.title_control.size.y == 0);
+        CHECK(layout.refusal.size.y == 0);
+    }
+}
+
+TEST_CASE("a higher card never takes away its title control, refusal, subtitle or a section") {
+    for (const float width : {320.f, 700.f})
+        for (const float control : {24.f, 60.f}) {
+            std::size_t before = 0;
+            for (float height = 60; height <= 700; height += 2) {
+                CAPTURE(width);
+                CAPTURE(height);
+                const ui::EndScreenLayout layout =
+                    laid_out(controlled({120, control}, true), Window{{{0, 0}, {width, height}}, 1});
+                std::vector<ui::Rect> parts{layout.title_control, layout.refusal, layout.subtitle};
+                parts.insert(parts.end(), layout.sections.begin(), layout.sections.end());
+                std::size_t shown = 0;
+                while (shown < parts.size() && parts[shown].size.y > 0)
+                    ++shown;
+                CHECK(std::none_of(parts.begin() + static_cast<std::ptrdiff_t>(shown), parts.end(),
+                                   [](ui::Rect part) { return part.size.y > 0; }));
+                CHECK(shown >= before);
+                before = shown;
+                if (layout.title_control.size.y > 0)
+                    check_heading(layout);
+            }
+            CHECK(before == 6);
+        }
+}
+
+TEST_CASE("a press on a title control stays with it and does not take the end screen's action") {
+    Unlocked s;
+    s.end.title_control = ui::EndTitleControl{{100, 30}, false};
+    ui::EndScreenLayout layout;
+    s.screen.frame([&](ui::Frame &frame) { layout = ui::end_screen_layout(frame, s.area, s.end); });
+    int pressed = 0;
+    s.screen.device.move_to(layout.title_control.center()).click();
+    s.screen.frame([&](ui::Frame &frame) {
+        const std::array<ui::Rect, 1> above{layout.title_control};
+        s.taken += ui::end_screen(frame, s.area, s.end, s.state, above) ? 1 : 0;
+        pressed += ui::button(frame, layout.title_control, "42", "test.control") ? 1 : 0;
+    });
+    CHECK(pressed == 1);
+    CHECK(s.taken == 0);
 }
