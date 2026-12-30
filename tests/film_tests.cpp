@@ -634,13 +634,14 @@ TEST_CASE("an area keeps its shade while more colors than a table holds pass by"
     check_shows(decoded.frames[2], still);
 }
 
-TEST_CASE("a pixel of an unchanged color keeps what it shows while frames hold more colors than a table") {
+TEST_CASE("in a crowd a pixel of an unchanged color changes only when its group follows to a new shade") {
     constexpr int size = 40, still_rows = 10, steps = 12;
+    constexpr std::uint32_t passing = 0x020202;
     const auto scene = [](int step) {
         return image(size, size, [step](int x, int y) -> std::uint32_t {
             const auto color = static_cast<std::uint32_t>(
                 y < still_rows ? y * size + x : (x / 4 + (y - still_rows) / 3 * 10 + step * 37) % 400);
-            return (color % 20) << 19 | (color / 20) << 11 | 0x40;
+            return (color % 20) << 19 | (color / 20) << 11 | 0x40 | (y < still_rows ? 0 : passing);
         });
     };
     std::vector<std::vector<std::uint8_t>> drawn;
@@ -653,9 +654,18 @@ TEST_CASE("a pixel of an unchanged color keeps what it shows while frames hold m
     gif.finish();
     const auto decoded = decode(out.str());
     REQUIRE(decoded.frames.size() == drawn.size());
-    std::size_t still = 0, changed = 0, replaced = 0;
+    std::size_t still = 0, changed = 0, followed = 0, replaced = 0;
+    std::set<std::uint32_t> present;
     int farthest = 0;
-    for (std::size_t frame = 0; frame < drawn.size(); ++frame)
+    for (std::size_t frame = 0; frame < drawn.size(); ++frame) {
+        const auto color = [&](std::size_t pixel) {
+            const auto *source = &drawn[frame][pixel * 4];
+            return std::uint32_t{source[0]} << 16 | std::uint32_t{source[1]} << 8 | source[2];
+        };
+        const auto before = std::exchange(present, {});
+        for (std::size_t pixel = 0; pixel < std::size_t{size} * size; ++pixel)
+            present.insert(color(pixel));
+        CHECK(present.size() > 255);
         for (std::size_t pixel = 0; pixel < std::size_t{size} * size; ++pixel) {
             const auto *source = &drawn[frame][pixel * 4];
             const auto *shown = &decoded.frames[frame][pixel * 3];
@@ -665,9 +675,14 @@ TEST_CASE("a pixel of an unchanged color keeps what it shows while frames hold m
             if (frame == 0 || !std::equal(source, source + 3, &drawn[frame - 1][pixel * 4]))
                 continue;
             ++still;
-            changed += !std::equal(shown, shown + 3, &decoded.frames[frame - 1][pixel * 3]);
+            const auto shade = color(pixel) | passing;
+            const bool gone = before.contains(shade) && !present.contains(shade);
+            (gone ? followed : changed) +=
+                !std::equal(shown, shown + 3, &decoded.frames[frame - 1][pixel * 3]);
         }
+    }
     CHECK(changed == 0);
+    CHECK(followed == 100);
     CHECK(still >= std::size_t{size} * still_rows * (steps - 1));
     CHECK(replaced > 100);
     CHECK(farthest <= 16);
