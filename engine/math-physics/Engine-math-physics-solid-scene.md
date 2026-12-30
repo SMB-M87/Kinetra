@@ -109,6 +109,7 @@ This changes the time, never an answer: the strips leave out only solids that ca
 ## Known limits
 
 - Contact is found within a *tolerance*: four millionths of the largest coordinate, in the world or in the solid's own frame. That is 0.12 millimeters at 30 meters. A ray can meet a `Field` up to three times that far above it. Keep a scene near the origin.
+- A path that ends less than half a tolerance inside a solid finds nothing, because the ball does not count as in touch until it is that deep. On a ground of 500 meters to each side that is 1 millimeter: a ball whose step ends less than that under its surface is not stopped in that step. The same holds for a ray whose reach ends that shallow in a tube, a basin or a curve. Make a ground no larger than the park needs.
 - A solid so large that the box around it is not finite, such as a tube as long as the largest float, is only half there. `nearest` and `surfaces_within` find it; `cast` and `sweep` pass it as if it were not in the scene, even where it runs through the path. Its rounding is as large as the solid itself, so no ray can tell where its surface is. Keep every solid's sizes far below that.
 - A path that clips a corner by less than that rounding may, very rarely, get the normal of the side it leaves through.
 - Where solids touch, a ray can still go wrong in rare cases: stop at its start in the crease of a narrow groove, pass between thin panels or tiles, or name a hidden side. The page on seams [lists them](Engine-math-physics-solid-scene-seams#known-limits).
