@@ -10,6 +10,7 @@ A round is over. The player wants to know what happened and how to go on. The en
 - [Why it does not react at once](#why-it-does-not-react-at-once)
 - [Who gets the click](#who-gets-the-click)
 - [More buttons beside the action](#more-buttons-beside-the-action)
+- [A control in the title row](#a-control-in-the-title-row)
 - [Drawing in the reserved places](#drawing-in-the-reserved-places)
 - [Limits](#limits)
 
@@ -19,7 +20,7 @@ A round is over. The player wants to know what happened and how to go on. The en
 
 ```mermaid
 flowchart TD
-    Title["Title, with a badge such as NEW RECORD"] --> Subtitle["Subtitle"]
+    Title["Title, with a badge such as NEW RECORD and room for a control of yours"] --> Subtitle["Subtitle"]
     Subtitle --> Figures["Figures: TIME 1:42, best 1:30"]
     Figures --> Series["Series: a graph, with a picture beside it"]
     Series --> Table["Table: rows of cells, with a picture beside it"]
@@ -75,7 +76,7 @@ if (ui::end_screen(frame, area, screen, state, above))
     start_next_round();
 ```
 
-A press that belongs to one of them is left alone, even where it lies over the action button. The end screen decides this with `touch_hit`, so a finger just beside a small button counts as well ([touch targets](Engine-ui-sizing#touch-targets)). Name only controls that use `touch_hit` themselves, as `help_button` and the toolbar do. A plain `ui::button` answers only where it is drawn, so a finger beside it would reach neither of the two.
+A press that belongs to one of them is left alone, even where it lies over the action button. The end screen decides this with `touch_hit`, so a finger just beside a small button counts as well ([touch targets](Engine-ui-sizing#touch-targets)). So name controls that use `touch_hit` themselves, as `help_button` and the toolbar do. A plain `ui::button` or `text_field` answers only where it is drawn, so a finger just beside it reaches neither of the two.
 
 A whole panel on top covers its place with [`Frame::cover`](Engine-ui-frame#when-something-lies-on-top) instead; the end screen leaves clicks there alone.
 
@@ -85,11 +86,23 @@ A game may offer "Watch again" beside "Next round". The end screen still draws o
 
 The kit never shrinks a button. A row wider than the card runs over its right edge, so check your widths on a phone.
 
+## A control in the title row
+
+A player may want to type something for the next round, such as a seed. Set `title_control` to an `EndTitleControl` with the size of your control in pixels, its label included. The layout keeps `title_control` free to the right of the title, or on a row of its own below it when the title row is too narrow. With `refusal` set, it also keeps one line free below, `refusal`, to say why the typed text was not accepted. You draw both yourself.
+
+Pass the control's rectangle in `above`, or a press on it starts the next round. The keys need a guard too: the end screen takes Enter and Space even while the player types. So ask the field first, and call `text_field` after the end screen:
+
+```cpp
+const bool typing = field.focused;
+if (ui::end_screen(frame, area, screen, state, above) && !typing)
+    start_next_round();
+```
+
 ## Drawing in the reserved places
 
 `end_screen_layout(frame, area, screen)` gives the place of every part. You need it for your own buttons and pictures, and a test needs it to click. Section number `i` has its picture in `views[i]`, and a table its rows and columns in `tables[i]`; `tables[i].table` is the table without its picture, which is what an explain card should cover. Draw the pictures after `end_screen()`, with the `opacity()` of the state so that they fade in along with the card.
 
-On a small screen not everything may fit. The button and the hint keep the bottom of the card, and sections are left out from the first one that does not fit. Their rectangle then has no size: draw in it only when it has one. On the smallest screens the hint goes too, but the button always stays.
+On a small screen not everything may fit. The button and the hint keep the bottom of the card, and the rest is left out from the first part that does not fit, in this order: your control in the title row, its refusal line, the subtitle, the sections. Such a part has a rectangle without a size: draw in it only when it has one. On the smallest screens the hint goes too, but the button always stays.
 
 ## Limits
 
