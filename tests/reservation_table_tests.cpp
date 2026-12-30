@@ -195,7 +195,9 @@ class EagerSearch {
     PlanningShape with_margin(float margin) const { return {request_.shape.shape, margin}; }
     double seconds(std::size_t a, std::size_t b) const {
         const Vec2 from = roadmap_.position(a), to = roadmap_.position(b);
-        return std::hypot(double(to.x) - from.x, double(to.y) - from.y) / double(request_.speed);
+        const double across = double(to.x) - from.x;
+        const double up = double(to.y) - from.y;
+        return std::sqrt(across * across + up * up) / double(request_.speed);
     }
 
     void reach(const Visit &visit) {

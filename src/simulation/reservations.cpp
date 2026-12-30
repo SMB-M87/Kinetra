@@ -19,7 +19,7 @@ struct Point {
     Point operator+(Point p) const { return {x + p.x, y + p.y}; }
     Point operator-(Point p) const { return {x - p.x, y - p.y}; }
     Point operator*(double s) const { return {x * s, y * s}; }
-    double length() const { return std::hypot(x, y); }
+    double length() const { return std::sqrt(x * x + y * y); }
 };
 }
 
