@@ -23,7 +23,7 @@ A screen shows a new picture at fixed moments, often 60 times per second. A prog
 
 *Takeaway:* `runtime.pacer().pacing()` tells which one is at work.
 
-Windows' Linux window (WSLg) is such a system that refuses. Without a limit a program there draws two to three frames per refresh. The screen shows whichever is newest, so the picture is sometimes fresh and sometimes nearly a frame old.
+Windows' Linux window (WSLg) is such a system that refuses when the window opens over X11. Kinetra's clock then runs beside that of WSLg, and motion stutters. Over Wayland the driver does wait, so Kinetra [tries Wayland first](Engine-runtime-lifecycle#wayland-or-x11-on-linux) there. Without a limit a program over X11 draws two to three frames per refresh. The screen shows whichever is newest, so the picture is sometimes fresh and sometimes nearly a frame old.
 
 Kinetra's own limiter places the moments at exactly equal distances. A frame that comes a bit late does not shift the ones after it. One that comes much too late starts a new series, instead of a rush of short frames to catch up.
 

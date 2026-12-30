@@ -24,7 +24,7 @@ cmake --workflow --preset web        # the tests without a window, as WebAssembl
 node tools/web_smoke.mjs build-web   # the browser test
 ```
 
-The graphics tests need no screen: a software driver draws into memory. That driver says that it waits for the display, so the frame limiter never works there. To see it work, run the program in a real window on a system that does not wait: `build-graphics/kinetra_engine_runtime_tests -tc="without vsync*"`.
+The graphics tests need no screen: a software driver draws into memory. That driver says that it waits for the display, so the frame limiter never works there. To see it work, run the program in a real window on a system that does not wait: `build-graphics/kinetra_engine_runtime_tests -tc="without vsync*"`. Under WSLg, put `KINETRA_PREFER_WAYLAND=0` before it, because the window waits there [over Wayland](Engine-runtime-lifecycle#wayland-or-x11-on-linux).
 
 Which level you need for which change is in [testing](Tools-testing), and how a group is named and added in [core tests](Tools-tests).
 
@@ -63,17 +63,19 @@ Which level you need for which change is in [testing](Tools-testing), and how a 
 
 *Takeaway:* a test finds a row or button through the panel's own functions, so a new layout does not break it.
 
-A few small suites belong to single pages. `kinetra_label_stack` checks that [names above a crowd](Engine-ui-camera#names-above-a-crowd) move out of each other's way. `kinetra_layer_set` covers [debug layers](Engine-launcher-overlays-layers) with their parts and rows. `kinetra_debug_steer` covers the ids of rows, switching systems by name, and the [records of changes](Engine-launcher-overlays-steering). `kinetra_view_switch` covers how the camera [tips over to another view](Engine-ui-camera-views-switch#how-the-camera-moves). `kinetra_eye_camera` and `kinetra_camera_rig` cover the [free camera](Engine-ui-camera-views-free): the first where a point lands on the screen, the second that it stays out of walls and moves alike at every frame rate.
+A few small suites belong to single pages. `kinetra_video_driver` checks when a window [tries Wayland first](Engine-runtime-lifecycle#wayland-or-x11-on-linux). `kinetra_label_stack` checks that [names above a crowd](Engine-ui-camera#names-above-a-crowd) move out of each other's way. `kinetra_layer_set` covers [debug layers](Engine-launcher-overlays-layers) with their parts and rows. `kinetra_debug_steer` covers the ids of rows, switching systems by name, and the [records of changes](Engine-launcher-overlays-steering). `kinetra_view_switch` covers how the camera [tips over to another view](Engine-ui-camera-views-switch#how-the-camera-moves). `kinetra_eye_camera` and `kinetra_camera_rig` cover the [free camera](Engine-ui-camera-views-free): the first where a point lands on the screen, the second that it stays out of walls and moves alike at every frame rate.
 
 ## Pixels
 
 `kinetra_engine_graphics` ([runtime_tests.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/runtime_tests.cpp)) draws for real and reads the pixels back. It covers what no other test can: whether shapes, images and letters appear where they should, whether an element fades as a whole, and whether panels, widgets and effects have the colors of their theme. A second file, `frame_history_drawing_tests.cpp`, compares the [kept frames](Engine-runtime-history) with the drawn ones, also with a graphics card that falls behind or refuses.
 
-It also opens, resizes and closes real windows, runs the launcher's loop with its fade and previews, and compares the window's own events with the [scripted input](Engine-runtime-scripted-input#is-it-really-the-same).
+It also opens, resizes and closes real windows, checks that a Wayland that does not open leaves a working window and a warning, runs the launcher's loop with its fade and previews, and compares the window's own events with the [scripted input](Engine-runtime-scripted-input#is-it-really-the-same).
 
 `kinetra_scene_graphics` ([scene_drawing_tests.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/scene_drawing_tests.cpp)) does the same for [scenes](Engine-ui-camera-views-drawing). Most of its cases run in several views at once. They check that the picture from above does not change, that the nearest solid shows, and that a pixel and the camera agree on a place. The suite has five more files: `smooth_edges_tests.cpp` for the [smooth edges](Engine-ui-camera-views-drawing#smooth-edges), `view_switch_drawing_tests.cpp` for the picture while the camera moves, `lit_scene_tests.cpp` for a [lit scene](Engine-ui-camera-views-lit), of which it also counts the draw calls, `cast_shadows_tests.cpp` for its [shadows](Engine-ui-camera-views-lit-shadows), and `surface_materials_tests.cpp` for its [materials and murals](Engine-ui-camera-views-lit-materials). A test that wants only two colors at an edge calls `smooth_edges(false)` first.
 
 Both are built only with `KINETRA_TEST_GRAPHICS`, which the graphics presets switch on. When you add a drawing, add a case to one of them that looks at a few telling pixels.
+
+No automated test covers a window that does open on Wayland, because these presets draw in memory. Try that by hand under WSLg when you change how the window starts.
 
 Two more programs look from outside. The [consumer](Tools-tests#external-consumer) builds against the public headers as another project would. The [browser test](Tools#web_smokemjs) opens the web build in a real browser and touches it with two fingers.
 

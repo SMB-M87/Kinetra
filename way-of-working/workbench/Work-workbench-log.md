@@ -58,7 +58,7 @@ Next to its message a record has *fields*, values with a name: `{"seed", 42}`. T
 
 | Category | Written by | What |
 | --- | --- | --- |
-| `runtime.window` | `Runtime` | What the window has to do without, such as its icon (`warn`) |
+| `runtime.window` | `Runtime` | What the window has to do without, such as its icon or Wayland (`warn`); that it opened on Wayland (`info`) |
 | `runtime.scene` | `Runtime` | That a tilted view keeps [hard edges](Engine-ui-camera-views-drawing#smooth-edges), a lit scene is not drawn with [fewer pixels](Engine-ui-camera-views-lit-resolution#invariants-and-contracts) or goes without [shadows](Engine-ui-camera-views-lit-shadows#invariants-and-contracts), and why (`warn`) |
 | `runtime.history` | `Runtime` | Why the [last seconds of frames](Engine-runtime-history) are not kept (`warn`) |
 | `runtime.file_dialog` | `Runtime` | Why the [file dialog](Engine-runtime-file-dialog) failed (`warn`) |

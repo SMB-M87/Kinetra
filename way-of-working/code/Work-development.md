@@ -52,7 +52,7 @@ That builds the simulation without a window, because the runtime is off unless y
 | Debian, Ubuntu | `sudo apt update && sudo apt install build-essential cmake ninja-build ccache libsdl2-dev libgl-dev libegl-dev libgl1-mesa-dri libegl-mesa0` |
 | Fedora | `sudo dnf install gcc-c++ cmake ninja-build ccache SDL2-devel mesa-libGL-devel mesa-libEGL-devel mesa-dri-drivers` |
 
-On Arch, SDL2 comes from `sdl2-compat`. Names may differ per release of Fedora. Another distribution needs the same parts.
+On Arch, SDL2 comes from `sdl2-compat`. Names may differ per release of Fedora. Another distribution needs the same parts. Under WSL, add the [two packages for Wayland](Engine-runtime-lifecycle#wayland-or-x11-on-linux), or motion stutters.
 
 **What is supported?** Linux and Windows. CI builds with GCC on Ubuntu 24.04 LTS (GCC 13, CMake 3.28), and with GCC and with Clang on Windows, and all three must pass. MSVC, macOS and Clang on Linux are not supported.
 
