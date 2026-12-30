@@ -1327,3 +1327,30 @@ TEST_CASE("invalid shapes, segments, settings and requests are rejected") {
     CHECK(here->segments.empty());
     CHECK(here->arrival == 0);
 }
+
+TEST_CASE("A free edge takes the square root of its summed squares over the speed, bit for bit") {
+    const ReservationTable table;
+    std::mt19937 random(675);
+    for (int round = 0; round < 2000; ++round) {
+        const float reach = round % 4 == 0 ? 1e30f : 20.0f;
+        const Vec2 from{uniform_between(random, -reach, reach), uniform_between(random, -reach, reach)};
+        const Vec2 to{uniform_between(random, -reach, reach), uniform_between(random, -reach, reach)};
+        Roadmap roadmap;
+        roadmap.add_node(from);
+        roadmap.add_node(to);
+        roadmap.add_edge(0, 1);
+        RouteRequest request;
+        request.shape = box_shape({0.25f, 0.25f});
+        request.goal = 1;
+        request.speed = uniform_between(random, 0.5f, 4.0f);
+        const auto route = plan_route(roadmap, table, request);
+        REQUIRE(route);
+        REQUIRE(route->segments.size() == 1);
+        const double across = double(to.x) - double(from.x);
+        const double up = double(to.y) - double(from.y);
+        const double duration = std::sqrt(across * across + up * up) / double(request.speed);
+        REQUIRE(route->segments[0].start == 0);
+        REQUIRE(route->segments[0].end == duration);
+        REQUIRE(route->arrival == duration);
+    }
+}

@@ -93,7 +93,9 @@ void DistanceField::march(const WeightedGrid &grid, std::span<const Vec2> goals,
         if (first < 0 || !open[slot(first)] || !grid.clear(goal, grid.center(first), half_extents))
             continue;
         const Vec2 offset = grid.center(first) - goal;
-        const double start = std::hypot(double(offset.x), double(offset.y)) * slowness_[slot(first)];
+        const double across = double(offset.x);
+        const double up = double(offset.y);
+        const double start = std::sqrt(across * across + up * up) * slowness_[slot(first)];
         const auto at = std::lower_bound(goal_cells_.begin(), goal_cells_.end(), first);
         const auto index = std::size_t(at - goal_cells_.begin());
         if (at != goal_cells_.end() && *at == first) {
