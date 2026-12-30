@@ -54,7 +54,8 @@ The last argument is the time each frame stays, in hundredths of a second. A fra
 
 - **Call `finish()` yourself.** The destructor does not, and without it the file has no end. The stream must live as long as the writer.
 - **Each frame is written at once,** so a long film does not fill the memory.
-- **A frame shows at most 255 colors.** Shades that lie very close become one, and a color that does not fit becomes the nearest that does. Transparency is ignored.
+- **Close shades become one.** Shades that differ by at most 7 of 255 per channel can share one color: the shade that most of their pixels have. It stays the same from frame to frame until no pixel has exactly that shade, so an area does not flicker when something small moves.
+- **A frame shows at most 255 colors.** A color that does not fit becomes the nearest that does. That is chosen again for each frame, so in a frame with more colors a rare one can still change while the drawn pixel does not. Transparency is ignored.
 - **The same frames give the same bytes.** Pixels that did not change are left out, so a still scene stays small.
 - **`shrunk` divides by a whole factor** and averages each block. Pixels at the right and bottom that fill no whole block are dropped.
 - **Wrong input is refused.** Sizes and the delay go from 1 to 65535, and a frame must have the size of the GIF; otherwise `std::invalid_argument`. A frame after `finish()` throws `std::logic_error`.
