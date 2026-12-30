@@ -442,6 +442,17 @@ TEST_CASE("without a dialog open_file() refuses, and still names a wrong filter"
     CHECK_FALSE(runtime.open_file({}));
     CHECK_THROWS_AS(runtime.open_file({"", {{"", {}}}}), std::invalid_argument);
 }
+
+TEST_CASE("the driver SDL_VIDEODRIVER names opens, whatever KINETRA_PREFER_WAYLAND asks") {
+    DialogDesktop desktop("exit 1\n");
+    desktop.set("SDL_VIDEODRIVER", "offscreen");
+    desktop.set("KINETRA_PREFER_WAYLAND", "1");
+    Log log(LogLevel::warn);
+    auto &records = log.add_sink<RingLogSink>(8);
+    const Runtime runtime("Kinetra video driver test", 320, 240, &log);
+    CHECK(std::string(SDL_GetCurrentVideoDriver()) == "offscreen");
+    CHECK(records.records().empty());
+}
 #endif
 
 namespace {
