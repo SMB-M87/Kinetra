@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <iterator>
 #include <stdexcept>
 #include <utility>
 
@@ -10,10 +12,31 @@ namespace {
 constexpr std::size_t palette_colors = 255;
 constexpr std::uint8_t transparent = 255;
 constexpr std::size_t bins = 32768;
+constexpr std::uint32_t no_shade = 0xffffffff;
 constexpr int symbol_bits = 8, clear_code = 256, end_code = 257, first_code = 258, most_codes = 4096;
 
 std::size_t bin_of(std::uint32_t color) {
     return ((color >> 19) & 31) << 10 | ((color >> 11) & 31) << 5 | ((color >> 3) & 31);
+}
+
+void choose_shades(std::span<std::uint32_t> shade_of, std::span<const std::uint32_t> colors) {
+    std::vector<bool> kept(shade_of.size());
+    for (const auto color : colors)
+        if (shade_of[bin_of(color)] == color)
+            kept[bin_of(color)] = true;
+    std::vector<std::uint32_t> undecided;
+    std::copy_if(colors.begin(), colors.end(), std::back_inserter(undecided),
+                 [&](std::uint32_t color) { return !kept[bin_of(color)]; });
+    std::sort(undecided.begin(), undecided.end());
+    std::vector<std::ptrdiff_t> most(shade_of.size());
+    for (auto shade = undecided.begin(); shade != undecided.end();) {
+        const auto next = std::upper_bound(shade, undecided.end(), *shade);
+        if (next - shade > most[bin_of(*shade)]) {
+            most[bin_of(*shade)] = next - shade;
+            shade_of[bin_of(*shade)] = *shade;
+        }
+        shade = next;
+    }
 }
 
 void put16(std::ostream &out, int value) {
@@ -89,13 +112,15 @@ void write_lzw(std::ostream &out, std::span<const std::uint8_t> indices) {
     }
     if (current >= 0)
         codes.put(current, width);
+    if (free_code == (1 << width) && width < 12)
+        ++width;
     codes.put(end_code, width);
     codes.finish();
 }
 }
 
 GifWriter::GifWriter(std::ostream &out, int width, int height, int delay_hundredths)
-    : out_(out), width_(width), height_(height), delay_(delay_hundredths) {
+    : out_(out), width_(width), height_(height), delay_(delay_hundredths), shade_of_(bins, no_shade) {
     const auto valid = [](int value) { return value >= 1 && value <= 65535; };
     if (!valid(width) || !valid(height) || !valid(delay_hundredths))
         throw std::invalid_argument("A GIF needs a size and a delay from 1 to 65535");
@@ -116,16 +141,15 @@ void GifWriter::frame(std::span<const std::uint8_t> rgba) {
     const auto pixels = static_cast<std::size_t>(width_) * static_cast<std::size_t>(height_);
     if (rgba.size() != pixels * 4)
         throw std::invalid_argument("A frame needs four bytes per pixel of the GIF");
-    std::vector<std::uint32_t> count(bins), sample(bins);
+    std::vector<std::uint32_t> count(bins);
     std::vector<std::uint32_t> colors(pixels);
     for (std::size_t pixel = 0; pixel < pixels; ++pixel) {
         const auto color = static_cast<std::uint32_t>(rgba[pixel * 4]) << 16 |
                            static_cast<std::uint32_t>(rgba[pixel * 4 + 1]) << 8 | rgba[pixel * 4 + 2];
         colors[pixel] = color;
-        const auto bin = bin_of(color);
-        if (count[bin]++ == 0)
-            sample[bin] = color;
+        ++count[bin_of(color)];
     }
+    choose_shades(shade_of_, colors);
     std::vector<std::uint32_t> used;
     for (std::uint32_t bin = 0; bin < bins; ++bin)
         if (count[bin] > 0)
@@ -136,8 +160,8 @@ void GifWriter::frame(std::span<const std::uint8_t> rgba) {
         const auto gap = [&](std::uint32_t a, std::uint32_t b) {
             long sum = 0;
             for (const int shift : {16, 8, 0}) {
-                const long channel = static_cast<long>((sample[a] >> shift) & 0xff) -
-                                     static_cast<long>((sample[b] >> shift) & 0xff);
+                const long channel = static_cast<long>((shade_of_[a] >> shift) & 0xff) -
+                                     static_cast<long>((shade_of_[b] >> shift) & 0xff);
                 sum += channel * channel;
             }
             return sum;
@@ -163,7 +187,7 @@ void GifWriter::frame(std::span<const std::uint8_t> rgba) {
     }
     std::array<std::uint32_t, palette_colors> palette{};
     for (std::size_t entry = 0; entry < used.size(); ++entry)
-        palette[entry] = sample[used[entry]];
+        palette[entry] = shade_of_[used[entry]];
     std::vector<std::int16_t> entry_of(bins, -1);
     for (std::size_t entry = 0; entry < used.size(); ++entry)
         entry_of[used[entry]] = static_cast<std::int16_t>(entry);
@@ -189,9 +213,10 @@ void GifWriter::frame(std::span<const std::uint8_t> rgba) {
     if (first)
         canvas_.assign(pixels, 0);
     for (std::size_t pixel = 0; pixel < pixels; ++pixel) {
-        auto &entry = entry_of[bin_of(colors[pixel])];
+        const auto bin = bin_of(colors[pixel]);
+        auto &entry = entry_of[bin];
         if (entry < 0)
-            entry = nearest(colors[pixel]);
+            entry = nearest(shade_of_[bin]);
         const auto shown = palette[static_cast<std::size_t>(entry)];
         if (!first && canvas_[pixel] == shown) {
             indices[pixel] = transparent;

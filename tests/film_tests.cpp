@@ -2,7 +2,10 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
+#include <map>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -13,6 +16,7 @@ struct Decoded {
     int width{}, height{};
     std::vector<int> delays;
     bool loops{};
+    std::size_t spare_bytes{};
     std::vector<std::vector<std::uint8_t>> frames;
 };
 
@@ -86,8 +90,10 @@ Decoded decode(const std::string &file) {
             const int code = static_cast<int>(bits & ((1u << width) - 1));
             bits >>= width;
             count -= width;
-            if (code == end)
+            if (code == end) {
+                gif.spare_bytes += data.size() - read;
                 break;
+            }
             if (code == clear) {
                 reset();
                 width = symbol_bits + 1;
@@ -272,7 +278,7 @@ TEST_CASE("shrinking an image averages its blocks") {
     CHECK_THROWS_AS(kinetra::shrunk(rgba, 4, 5, 2), std::invalid_argument);
 }
 
-TEST_CASE("the same frames give the same bytes as the writer this one was moved from") {
+TEST_CASE("the same frames give the same bytes on every run") {
     const auto film = [](int width, int height, const std::vector<std::vector<std::uint8_t>> &frames) {
         std::ostringstream out;
         kinetra::GifWriter gif(out, width, height, 5);
@@ -297,8 +303,8 @@ TEST_CASE("the same frames give the same bytes as the writer this one was moved 
         });
     };
     const auto many_colors = film(96, 96, {gradient(0), gradient(9), gradient(9)});
-    CHECK(many_colors.size() == 13600);
-    CHECK(fnv1a(many_colors) == 0x74684e5dc90a6bdd);
+    CHECK(many_colors.size() == 13784);
+    CHECK(fnv1a(many_colors) == 0x53e14ecfd3871ed7);
 
     std::uint32_t state = 12345;
     const auto noise = image(200, 120, [&state](int, int) -> std::uint32_t {
@@ -417,4 +423,256 @@ TEST_CASE("shrinking a wide or a tall image keeps rows, columns and channels apa
           std::vector<std::uint8_t>{5, 5, 1, 255, 5, 25, 3, 255, 5, 45, 5, 255});
     CHECK_THROWS_AS(kinetra::shrunk(numbered(7, 3), 7, 3, 4), std::invalid_argument);
     CHECK_THROWS_AS(kinetra::shrunk(numbered(3, 7), 3, 7, 4), std::invalid_argument);
+}
+
+TEST_CASE("a frame that ends where the codes grow wider still ends with a readable end code") {
+    constexpr int colors = 251, codes_per_dictionary = 3839;
+    const auto check_end = [](int full_dictionaries, int last_codes) {
+        CAPTURE(last_codes);
+        const int width = full_dictionaries * codes_per_dictionary + last_codes;
+        int color = 0;
+        const auto no_pair_twice = image(width, 1, [&color](int x, int) -> std::uint32_t {
+            color = (color + x / colors + 1) % colors;
+            return static_cast<std::uint32_t>(color & 31) << 19 | static_cast<std::uint32_t>(color >> 5)
+                                                                      << 11;
+        });
+        std::ostringstream out;
+        kinetra::GifWriter gif(out, width, 1, 5);
+        gif.frame(no_pair_twice);
+        gif.finish();
+        Decoded decoded;
+        REQUIRE_NOTHROW(decoded = decode(out.str()));
+        REQUIRE(decoded.frames.size() == 1);
+        check_shows(decoded.frames[0], no_pair_twice);
+    };
+    SUBCASE("at 512 codes") {
+        check_end(5, 512 - 257);
+    }
+    SUBCASE("at 1024 codes") {
+        check_end(2, 1024 - 257);
+    }
+    SUBCASE("at 2048 codes") {
+        check_end(7, 2048 - 257);
+    }
+}
+
+TEST_CASE("an area keeps its shade while close shades move over it, and follows a shade that replaces it") {
+    constexpr std::uint32_t ground = 0x101820, close = 0x171f27, later = 0x121a22;
+    const auto spot_at = [](int spot) {
+        return image(16, 9, [spot](int x, int y) { return y * 16 + x == spot ? close : ground; });
+    };
+    const auto area = [](std::uint32_t color) { return image(16, 9, [color](int, int) { return color; }); };
+    std::ostringstream out;
+    kinetra::GifWriter gif(out, 16, 9, 5);
+    gif.frame(spot_at(0));
+    gif.frame(spot_at(143));
+    gif.frame(spot_at(0));
+    gif.frame(image(16, 9, [](int x, int y) { return x == 15 && y == 8 ? ground : later; }));
+    gif.frame(area(later));
+    gif.finish();
+    const auto decoded = decode(out.str());
+    REQUIRE(decoded.frames.size() == 5);
+    for (std::size_t frame = 0; frame < 4; ++frame) {
+        CAPTURE(frame);
+        check_shows(decoded.frames[frame], area(ground));
+    }
+    check_shows(decoded.frames[4], area(later));
+}
+
+TEST_CASE("an end code is no wider than a decoder reads it") {
+    constexpr int colors = 251, codes_per_dictionary = 3839;
+    const auto check_end = [](int full_dictionaries, int last_codes) {
+        CAPTURE(full_dictionaries);
+        CAPTURE(last_codes);
+        const int width = full_dictionaries * codes_per_dictionary + last_codes;
+        int color = 0;
+        const auto no_pair_twice = image(width, 1, [&color](int x, int) -> std::uint32_t {
+            color = (color + x / colors + 1) % colors;
+            return static_cast<std::uint32_t>(color & 31) << 19 | static_cast<std::uint32_t>(color >> 5)
+                                                                      << 11;
+        });
+        std::ostringstream out;
+        kinetra::GifWriter gif(out, width, 1, 5);
+        gif.frame(no_pair_twice);
+        gif.finish();
+        Decoded decoded;
+        REQUIRE_NOTHROW(decoded = decode(out.str()));
+        CHECK(decoded.spare_bytes == 0);
+        REQUIRE(decoded.frames.size() == 1);
+        check_shows(decoded.frames[0], no_pair_twice);
+    };
+    SUBCASE("one code before each wider code") {
+        for (const int codes : {512, 1024, 2048})
+            check_end(0, codes - 258);
+    }
+    SUBCASE("in a full dictionary, where codes grow no wider") {
+        check_end(4, codes_per_dictionary);
+    }
+    SUBCASE("one code after the dictionary starts again") {
+        check_end(1, 1);
+    }
+}
+
+TEST_CASE("a group of close shades shows the shade most of its pixels have, the lowest on a tie") {
+    const auto shown = [](const std::vector<std::uint32_t> &shades) {
+        const auto rgba = image(static_cast<int>(shades.size()), 1,
+                                [&](int x, int) { return shades[static_cast<std::size_t>(x)]; });
+        std::ostringstream out;
+        kinetra::GifWriter gif(out, static_cast<int>(shades.size()), 1, 5);
+        gif.frame(rgba);
+        gif.finish();
+        return decode(out.str()).frames.at(0);
+    };
+    const auto row = [](std::size_t pixels, std::uint32_t color) {
+        std::vector<std::uint8_t> rgb;
+        for (std::size_t pixel = 0; pixel < pixels; ++pixel)
+            for (const int shift : {16, 8, 0})
+                rgb.push_back(static_cast<std::uint8_t>(color >> shift));
+        return rgb;
+    };
+    constexpr std::uint32_t low = 0x101820, middle = 0x131b23, high = 0x171f27;
+    CHECK(shown({low, high, middle, high, middle, high}) == row(6, high));
+    CHECK(shown({high, low, middle, low, middle, middle}) == row(6, middle));
+    CHECK(shown({high, middle, middle, high}) == row(4, middle));
+    CHECK(shown({high, middle, low}) == row(3, low));
+}
+
+TEST_CASE("an area that leaves the frame and comes back keeps the shade it had") {
+    constexpr std::uint32_t ground = 0x101820, close = 0x171f27, wall = 0xf07030;
+    const auto area = [](std::uint32_t color) { return image(16, 9, [color](int, int) { return color; }); };
+    std::ostringstream out;
+    kinetra::GifWriter gif(out, 16, 9, 5);
+    gif.frame(area(ground));
+    gif.frame(area(wall));
+    gif.frame(image(16, 9, [](int x, int y) { return x == 15 && y == 8 ? ground : close; }));
+    gif.finish();
+    const auto decoded = decode(out.str());
+    REQUIRE(decoded.frames.size() == 3);
+    check_shows(decoded.frames[1], area(wall));
+    check_shows(decoded.frames[2], area(ground));
+}
+
+TEST_CASE("over a whole film a group changes shade only when its shade is gone, and never leaves its group") {
+    constexpr int width = 32, height = 8, steps = 40;
+    std::uint32_t state = 2026;
+    const auto draw = [&state](std::uint32_t below) {
+        state = state * 1664525u + 1013904223u;
+        return (state >> 16) % below;
+    };
+    constexpr std::array<std::uint32_t, 6> groups{0x000000, 0x000008, 0x000800, 0x080000, 0xf8f8f8, 0x101820};
+    constexpr std::array<std::uint32_t, 4> offsets{0x000000, 0x000007, 0x070000, 0x030405};
+    std::ostringstream out;
+    kinetra::GifWriter gif(out, width, height, 5);
+    std::vector<std::vector<std::uint32_t>> drawn;
+    for (int step = 0; step < steps; ++step) {
+        const auto held = 1 + draw(6), shades = 1 + draw(4), start = draw(4);
+        std::vector<std::uint32_t> colors;
+        for (int pixel = 0; pixel < width * height; ++pixel)
+            colors.push_back(groups[draw(held)] | offsets[(start + draw(shades)) % 4]);
+        gif.frame(image(width, height,
+                        [&](int x, int y) { return colors[static_cast<std::size_t>(y * width + x)]; }));
+        drawn.push_back(colors);
+    }
+    gif.finish();
+    const auto decoded = decode(out.str());
+    REQUIRE(decoded.frames.size() == drawn.size());
+    std::map<std::uint32_t, std::uint32_t> shade_of;
+    int kept = 0, replaced = 0;
+    std::size_t different = 0;
+    for (std::size_t frame = 0; frame < drawn.size(); ++frame) {
+        std::map<std::uint32_t, std::map<std::uint32_t, int>> pixels_of;
+        for (const auto color : drawn[frame])
+            ++pixels_of[color & 0xf8f8f8][color];
+        for (const auto &[group, shades] : pixels_of) {
+            const auto last = shade_of.find(group);
+            if (last != shade_of.end() && shades.contains(last->second)) {
+                ++kept;
+                continue;
+            }
+            replaced += last != shade_of.end();
+            shade_of[group] =
+                std::max_element(shades.begin(), shades.end(), [](const auto &a, const auto &b) {
+                    return a.second < b.second;
+                })->first;
+        }
+        for (std::size_t pixel = 0; pixel < drawn[frame].size(); ++pixel) {
+            const auto wanted = shade_of.at(drawn[frame][pixel] & 0xf8f8f8);
+            const auto *shown = &decoded.frames[frame][pixel * 3];
+            different += (std::uint32_t{shown[0]} << 16 | std::uint32_t{shown[1]} << 8 | shown[2]) != wanted;
+        }
+    }
+    CHECK(different == 0);
+    CHECK(kept > 20);
+    CHECK(replaced > 20);
+}
+
+TEST_CASE("an area keeps its shade while more colors than a table holds pass by") {
+    constexpr std::uint32_t ground = 0x101820, close = 0x171f27;
+    constexpr int width = 40, height = 40, crowd_rows = 10;
+    const auto scene = [](bool crowded, std::uint32_t area) {
+        return image(width, height, [=](int x, int y) -> std::uint32_t {
+            if (y < height - crowd_rows)
+                return x == 0 && y == 0 ? ground : area;
+            const auto color = static_cast<std::uint32_t>((y - height + crowd_rows) * width + x);
+            return crowded ? 0x800000 | (color & 31) << 11 | (color >> 5) << 3 : area;
+        });
+    };
+    std::ostringstream out;
+    kinetra::GifWriter gif(out, width, height, 5);
+    gif.frame(scene(false, ground));
+    gif.frame(scene(true, close));
+    gif.frame(scene(false, close));
+    gif.finish();
+    const auto decoded = decode(out.str());
+    REQUIRE(decoded.frames.size() == 3);
+    const auto still = scene(false, ground);
+    const std::ptrdiff_t area = std::ptrdiff_t{width} * (height - crowd_rows);
+    check_shows({decoded.frames[1].begin(), decoded.frames[1].begin() + area * 3},
+                {still.begin(), still.begin() + area * 4});
+    check_shows(decoded.frames[2], still);
+}
+
+TEST_CASE("two films written side by side do not share their shades") {
+    const auto area = [](std::uint32_t color, std::uint32_t last) {
+        return image(16, 9, [=](int x, int y) { return x == 15 && y == 8 ? last : color; });
+    };
+    const auto dark = area(0x101820, 0x101820), light = area(0x171f27, 0x171f27),
+               mixed = area(0x131b23, 0x171f27), other = area(0x131b23, 0x101820);
+    const auto alone = [&](const std::vector<std::uint8_t> &first, const std::vector<std::uint8_t> &second) {
+        std::ostringstream out;
+        kinetra::GifWriter gif(out, 16, 9, 5);
+        gif.frame(first);
+        gif.frame(second);
+        gif.finish();
+        return out.str();
+    };
+    std::ostringstream one_out, two_out;
+    kinetra::GifWriter one(one_out, 16, 9, 5), two(two_out, 16, 9, 5);
+    one.frame(dark);
+    two.frame(light);
+    one.frame(other);
+    two.frame(mixed);
+    one.finish();
+    two.finish();
+    CHECK(one_out.str() == alone(dark, other));
+    CHECK(two_out.str() == alone(light, mixed));
+    check_shows(decode(one_out.str()).frames.at(1), dark);
+    check_shows(decode(two_out.str()).frames.at(1), light);
+}
+
+TEST_CASE("transparency does not count in a frame's colors") {
+    const auto opaque = image(16, 9, [](int x, int y) -> std::uint32_t {
+        return (x + y) % 3 == 0 ? 0x171f27 : (x + y) % 3 == 1 ? 0x101820 : 0xf07030;
+    });
+    auto clear = opaque;
+    for (std::size_t pixel = 0; pixel < clear.size() / 4; ++pixel)
+        clear[pixel * 4 + 3] = clear[pixel * 4] == 0xf0 ? 0 : static_cast<std::uint8_t>(pixel);
+    const auto write = [](const std::vector<std::uint8_t> &rgba) {
+        std::ostringstream out;
+        kinetra::GifWriter gif(out, 16, 9, 5);
+        gif.frame(rgba);
+        gif.finish();
+        return out.str();
+    };
+    CHECK(write(clear) == write(opaque));
 }
