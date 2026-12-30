@@ -218,8 +218,16 @@ bool slider(Frame &frame, Rect rect, std::string_view label, float &value, Slide
     const bool lit = frame.hovered(rect, id);
     if (lit && actions.point.started)
         frame.activate(id);
+    if (frame.active() == 0 || frame.active() == id)
+        for (const Finger &finger : frame.input().fingers)
+            if (finger.started && rect.contains(finger.start) && !frame.covered(finger.start)) {
+                frame.hold(id, finger);
+                break;
+            }
+    const Finger *finger = frame.held_by(id);
+    const Vec2 pointer = finger ? finger->position : actions.point.position;
     if (frame.active() == id && rect.size.x > 0) {
-        const float across = std::clamp((actions.point.position.x - rect.left()) / rect.size.x, 0.f, 1.f);
+        const float across = std::clamp((pointer.x - rect.left()) / rect.size.x, 0.f, 1.f);
         value = range.min + across * (top - range.min);
     } else if (lit && actions.zoom != 0) {
         const float notch = range.step > 0 ? range.step : (top - range.min) / 20;
