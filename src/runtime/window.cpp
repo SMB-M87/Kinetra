@@ -63,10 +63,17 @@ bool wayland_first() {
     return prefers_wayland({.driver_named = driver && *driver,
                             .prefer_wayland = environment("KINETRA_PREFER_WAYLAND"),
                             .wsl_distro = environment("WSL_DISTRO_NAME"),
-                            .wayland_display = environment("WAYLAND_DISPLAY")});
+                            .wayland_display = environment("WAYLAND_DISPLAY"),
+                            .x11_display = environment("DISPLAY")});
 #else
     return false;
 #endif
+}
+
+bool takes_a_driver_hint() {
+    SDL_version linked{};
+    SDL_GetVersion(&linked);
+    return SDL_VERSIONNUM(linked.major, linked.minor, linked.patch) >= SDL_VERSIONNUM(2, 0, 22);
 }
 
 void ask_for_wayland() {
@@ -78,6 +85,17 @@ void ask_for_no_driver() {
     SDL_ResetHint(driver_setting);
 #else
     SDL_SetHintWithPriority(driver_setting, nullptr, SDL_HINT_OVERRIDE);
+#endif
+}
+
+bool can_draw_title_bar() {
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+    void *decorations = dlopen("libdecor-0.so.0", RTLD_NOW | RTLD_LOCAL);
+    if (decorations)
+        dlclose(decorations);
+    return decorations != nullptr;
+#else
+    return true;
 #endif
 }
 
@@ -254,24 +272,33 @@ void Window::open(const std::string &title, int width, int height, Log &log) {
 }
 
 bool Window::open_on_wayland(const std::string &title, int width, int height, Log &log) {
-    std::string reason;
+    if (!takes_a_driver_hint()) {
+        log.warn("runtime.window", "Wayland was not tried, and over X11 motion can stutter under WSLg; it "
+                                   "needs SDL 2.0.22 or newer");
+        return false;
+    }
+    std::optional<std::string> failure;
     ask_for_wayland();
     try {
         start(title, width, height, log);
     } catch (const std::runtime_error &error) {
-        reason = error.what();
+        failure = error.what();
         close();
     }
     ask_for_no_driver();
-    if (reason.empty() && current_driver() == "wayland") {
-        log.info("runtime.window", "The window opened on Wayland, which SDL was asked to try first");
-        return true;
+    if (failure || current_driver() != "wayland") {
+        log.warn(
+            "runtime.window",
+            "Wayland did not open, and over X11 motion can stutter under WSLg; Wayland needs the package "
+            "libxkbcommon, and libdecor for a title bar",
+            {{"reason", failure.value_or("SDL chose another driver")}});
+        return !failure;
     }
-    log.warn("runtime.window",
-             "Wayland did not open, and over X11 motion can stutter under WSLg; Wayland needs the package "
-             "libxkbcommon",
-             {{"reason", reason}});
-    return reason.empty();
+    log.info("runtime.window", "The window opened on Wayland, which SDL was asked to try first");
+    if (!can_draw_title_bar())
+        log.warn("runtime.window", "The window can lack a title bar on Wayland without the package libdecor; "
+                                   "KINETRA_PREFER_WAYLAND=0 goes back to X11");
+    return true;
 }
 
 void Window::start(const std::string &title, int width, int height, Log &log) {

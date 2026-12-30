@@ -465,6 +465,7 @@ TEST_CASE("the driver SDL_VIDEODRIVER names opens, whatever KINETRA_PREFER_WAYLA
 TEST_CASE("preferred Wayland that is not there leaves a window on SDL's own choice and one warning") {
     DialogDesktop desktop("exit 1\n");
     desktop.unset("SDL_VIDEODRIVER");
+    desktop.unset("SDL_VIDEO_DRIVER");
     desktop.set("WAYLAND_DISPLAY", "kinetra-no-such-display");
     desktop.set("KINETRA_PREFER_WAYLAND", "1");
     Log log(LogLevel::warn);
@@ -482,7 +483,8 @@ TEST_CASE("preferred Wayland that is not there leaves a window on SDL's own choi
 namespace {
 struct DisplayDesktop : DialogDesktop {
     DisplayDesktop() : DialogDesktop("exit 1\n") {
-        for (const char *name : {"SDL_VIDEODRIVER", "KINETRA_PREFER_WAYLAND", "WSL_DISTRO_NAME"})
+        for (const char *name :
+             {"SDL_VIDEODRIVER", "SDL_VIDEO_DRIVER", "KINETRA_PREFER_WAYLAND", "WSL_DISTRO_NAME"})
             unset(name);
         set("WAYLAND_DISPLAY", "kinetra-no-such-display");
     }
