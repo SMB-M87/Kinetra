@@ -189,6 +189,8 @@ if(KINETRA_BUILD_RUNTIME)
             SOURCES tests/file_dialog_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_frame_history_tests PREFIX kinetra_frame_history
             SOURCES tests/frame_history_tests.cpp LIBRARIES Kinetra::Runtime)
+        kinetra_add_doctest(kinetra_video_driver_tests PREFIX kinetra_video_driver
+            SOURCES tests/video_driver_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_settings_view_tests PREFIX kinetra_settings_view
             SOURCES tests/settings_view_tests.cpp tests/settings_choice_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_ui_widgets_tests PREFIX kinetra_ui_widgets

@@ -37,6 +37,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -335,9 +336,16 @@ struct DialogDesktop {
         std::filesystem::remove_all(folder);
     }
     void set(const char *name, const std::string &value) {
+        remember(name);
+        ::setenv(name, value.c_str(), 1);
+    }
+    void unset(const char *name) {
+        remember(name);
+        ::unsetenv(name);
+    }
+    void remember(const char *name) {
         const char *old = std::getenv(name);
         before.emplace_back(name, old ? std::optional<std::string>(old) : std::nullopt);
-        ::setenv(name, value.c_str(), 1);
     }
 };
 }
@@ -441,6 +449,146 @@ TEST_CASE("without a dialog open_file() refuses, and still names a wrong filter"
     CHECK_FALSE(runtime.can_open_file());
     CHECK_FALSE(runtime.open_file({}));
     CHECK_THROWS_AS(runtime.open_file({"", {{"", {}}}}), std::invalid_argument);
+}
+
+TEST_CASE("the driver SDL_VIDEODRIVER names opens, whatever KINETRA_PREFER_WAYLAND asks") {
+    DialogDesktop desktop("exit 1\n");
+    desktop.set("SDL_VIDEODRIVER", "offscreen");
+    desktop.set("KINETRA_PREFER_WAYLAND", "1");
+    Log log(LogLevel::warn);
+    auto &records = log.add_sink<RingLogSink>(8);
+    const Runtime runtime("Kinetra video driver test", 320, 240, &log);
+    CHECK(std::string(SDL_GetCurrentVideoDriver()) == "offscreen");
+    CHECK(records.records().empty());
+}
+
+TEST_CASE("preferred Wayland that is not there leaves a window on SDL's own choice and one warning") {
+    DialogDesktop desktop("exit 1\n");
+    desktop.unset("SDL_VIDEODRIVER");
+    desktop.unset("SDL_VIDEO_DRIVER");
+    desktop.set("WAYLAND_DISPLAY", "kinetra-no-such-display");
+    desktop.set("KINETRA_PREFER_WAYLAND", "1");
+    Log log(LogLevel::warn);
+    auto &records = log.add_sink<RingLogSink>(8);
+    Runtime runtime("Kinetra video driver test", 320, 240, &log);
+    CHECK(std::string(SDL_GetCurrentVideoDriver()) != "wayland");
+    CHECK(SDL_GetHint("SDL_VIDEODRIVER") == nullptr);
+    CHECK(runtime.poll());
+    runtime.begin();
+    runtime.end();
+    const auto from_window = [](const LogRecord &record) { return record.category == "runtime.window"; };
+    CHECK(std::ranges::count_if(records.records(), from_window) == 1);
+}
+
+namespace {
+struct DisplayDesktop : DialogDesktop {
+    DisplayDesktop() : DialogDesktop("exit 1\n") {
+        for (const char *name :
+             {"SDL_VIDEODRIVER", "SDL_VIDEO_DRIVER", "KINETRA_PREFER_WAYLAND", "WSL_DISTRO_NAME"})
+            unset(name);
+        set("WAYLAND_DISPLAY", "kinetra-no-such-display");
+    }
+};
+
+struct WindowRecords {
+    Log log{LogLevel::info};
+    RingLogSink &sink = log.add_sink<RingLogSink>(16);
+    std::vector<LogRecord> all() const {
+        std::vector<LogRecord> found;
+        std::ranges::copy_if(sink.records(), std::back_inserter(found),
+                             [](const LogRecord &record) { return record.category == "runtime.window"; });
+        return found;
+    }
+};
+}
+
+TEST_CASE("under WSLg a window whose Wayland fails opens anyway, and warns with the reason and the package") {
+    DisplayDesktop desktop;
+    desktop.set("WSL_DISTRO_NAME", "Arch");
+    WindowRecords records;
+    Runtime runtime("Kinetra video driver test", 320, 240, &records.log);
+    CHECK(runtime.poll());
+    const auto found = records.all();
+    REQUIRE(found.size() == 1);
+    CHECK(found.front().level == LogLevel::warn);
+    CHECK(found.front().message.find("libxkbcommon") != std::string::npos);
+    REQUIRE(found.front().fields.size() == 1);
+    CHECK(found.front().fields.front().key == "reason");
+    CHECK(found.front().fields.front().value != LogValue{std::string{}});
+}
+
+TEST_CASE("outside WSLg, or with the preference off, a window opens without a word about Wayland") {
+    DisplayDesktop desktop;
+    SUBCASE("a Wayland desktop that is not WSLg") {
+    }
+    SUBCASE("WSLg with KINETRA_PREFER_WAYLAND at 0") {
+        desktop.set("WSL_DISTRO_NAME", "Arch");
+        desktop.set("KINETRA_PREFER_WAYLAND", "0");
+    }
+    SUBCASE("WSL without a Wayland display") {
+        desktop.set("WSL_DISTRO_NAME", "Arch");
+        desktop.unset("WAYLAND_DISPLAY");
+    }
+    WindowRecords records;
+    const Runtime runtime("Kinetra video driver test", 320, 240, &records.log);
+    CHECK(records.all().empty());
+}
+
+TEST_CASE("an empty SDL_VIDEODRIVER names no driver, so WSLg still tries Wayland") {
+    DisplayDesktop desktop;
+    desktop.set("WSL_DISTRO_NAME", "Arch");
+    desktop.set("SDL_VIDEODRIVER", "");
+    WindowRecords records;
+    const Runtime runtime("Kinetra video driver test", 320, 240, &records.log);
+    const auto found = records.all();
+    REQUIRE(found.size() == 1);
+    REQUIRE(found.front().fields.size() == 1);
+    CHECK(found.front().fields.front().value != LogValue{std::string{}});
+}
+
+TEST_CASE("a driver the program named through SDL's hint opens under WSLg, and stays named") {
+    DisplayDesktop desktop;
+    desktop.set("WSL_DISTRO_NAME", "Arch");
+    SDL_SetHint("SDL_VIDEODRIVER", "offscreen");
+    WindowRecords records;
+    {
+        const Runtime runtime("Kinetra video driver test", 320, 240, &records.log);
+        CHECK(std::string(SDL_GetCurrentVideoDriver()) == "offscreen");
+        const char *named = SDL_GetHint("SDL_VIDEODRIVER");
+        CHECK(std::string(named ? named : "") == "offscreen");
+    }
+    SDL_SetHint("SDL_VIDEODRIVER", nullptr);
+    CHECK(records.all().empty());
+}
+
+TEST_CASE("a window that opens on neither road throws, and the next one tries Wayland again and opens") {
+    DisplayDesktop desktop;
+    desktop.set("WSL_DISTRO_NAME", "Arch");
+    WindowRecords records;
+    desktop.unset("DISPLAY");
+    desktop.set("__EGL_VENDOR_LIBRARY_FILENAMES", "/dev/null");
+    CHECK_THROWS_AS(Runtime("Kinetra video driver test", 320, 240, &records.log), std::runtime_error);
+    CHECK(SDL_WasInit(SDL_INIT_VIDEO) == 0);
+    CHECK(records.all().size() == 1);
+    desktop.set("DISPLAY", ":0");
+    desktop.unset("__EGL_VENDOR_LIBRARY_FILENAMES");
+    Runtime runtime("Kinetra video driver test", 320, 240, &records.log);
+    CHECK(runtime.poll());
+    CHECK(records.all().size() == 2);
+}
+
+TEST_CASE("a second Runtime under WSLg is refused without a try, and the first goes on") {
+    DisplayDesktop desktop;
+    desktop.set("WSL_DISTRO_NAME", "Arch");
+    WindowRecords records;
+    Runtime runtime("Kinetra video driver test", 320, 240, &records.log);
+    const auto before = records.all().size();
+    CHECK_THROWS_AS(Runtime("Kinetra second window", 320, 240, &records.log), std::runtime_error);
+    CHECK(records.all().size() == before);
+    REQUIRE(SDL_WasInit(SDL_INIT_VIDEO) != 0);
+    CHECK(runtime.poll());
+    runtime.begin();
+    runtime.end();
 }
 #endif
 

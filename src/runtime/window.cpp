@@ -1,3 +1,4 @@
+#include <kinetra/runtime/detail/video_driver.h>
 #include <kinetra/runtime/detail/window.h>
 
 #include <kinetra/simulation/log.h>
@@ -7,6 +8,7 @@
 #include <glad/glad.h>
 
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#include <cstdlib>
 #include <dlfcn.h>
 #endif
 
@@ -16,6 +18,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 namespace kinetra::detail {
 namespace {
@@ -48,9 +51,61 @@ std::optional<float> x11_xft_dpi() {
 #endif
 }
 
-float display_density() {
+constexpr const char *driver_setting = "SDL_VIDEODRIVER";
+
+bool wayland_first() {
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+    const auto environment = [](const char *name) -> std::string_view {
+        const char *value = std::getenv(name);
+        return value ? value : "";
+    };
+    const char *driver = SDL_GetHint(driver_setting);
+    return prefers_wayland({.driver_named = driver && *driver,
+                            .prefer_wayland = environment("KINETRA_PREFER_WAYLAND"),
+                            .wsl_distro = environment("WSL_DISTRO_NAME"),
+                            .wayland_display = environment("WAYLAND_DISPLAY"),
+                            .x11_display = environment("DISPLAY")});
+#else
+    return false;
+#endif
+}
+
+bool takes_a_driver_hint() {
+    SDL_version linked{};
+    SDL_GetVersion(&linked);
+    return SDL_VERSIONNUM(linked.major, linked.minor, linked.patch) >= SDL_VERSIONNUM(2, 0, 22);
+}
+
+void ask_for_wayland() {
+    SDL_SetHintWithPriority(driver_setting, "wayland", SDL_HINT_OVERRIDE);
+}
+
+void ask_for_no_driver() {
+#if SDL_VERSION_ATLEAST(2, 24, 0)
+    SDL_ResetHint(driver_setting);
+#else
+    SDL_SetHintWithPriority(driver_setting, nullptr, SDL_HINT_OVERRIDE);
+#endif
+}
+
+bool can_draw_title_bar() {
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+    void *decorations = dlopen("libdecor-0.so.0", RTLD_NOW | RTLD_LOCAL);
+    if (decorations)
+        dlclose(decorations);
+    return decorations != nullptr;
+#else
+    return true;
+#endif
+}
+
+std::string_view current_driver() {
     const char *driver = SDL_GetCurrentVideoDriver();
-    const std::string_view name = driver ? driver : "";
+    return driver ? driver : "";
+}
+
+float display_density() {
+    const std::string_view name = current_driver();
     return ui::display_density(name, name == "x11" ? x11_xft_dpi() : std::nullopt);
 }
 
@@ -212,6 +267,41 @@ void Window::open(const std::string &title, int width, int height, Log &log) {
         throw std::runtime_error("Only one Kinetra Runtime may be active");
     if (width <= 0 || height <= 0)
         throw std::invalid_argument("Window dimensions must be positive");
+    if (!wayland_first() || !open_on_wayland(title, width, height, log))
+        start(title, width, height, log);
+}
+
+bool Window::open_on_wayland(const std::string &title, int width, int height, Log &log) {
+    if (!takes_a_driver_hint()) {
+        log.warn("runtime.window", "Wayland was not tried, and over X11 motion can stutter under WSLg; it "
+                                   "needs SDL 2.0.22 or newer");
+        return false;
+    }
+    std::optional<std::string> failure;
+    ask_for_wayland();
+    try {
+        start(title, width, height, log);
+    } catch (const std::runtime_error &error) {
+        failure = error.what();
+        close();
+    }
+    ask_for_no_driver();
+    if (failure || current_driver() != "wayland") {
+        log.warn(
+            "runtime.window",
+            "Wayland did not open, and over X11 motion can stutter under WSLg; Wayland needs the package "
+            "libxkbcommon, and libdecor for a title bar",
+            {{"reason", failure.value_or("SDL chose another driver")}});
+        return !failure;
+    }
+    log.info("runtime.window", "The window opened on Wayland, which SDL was asked to try first");
+    if (!can_draw_title_bar())
+        log.warn("runtime.window", "The window can lack a title bar on Wayland without the package libdecor; "
+                                   "KINETRA_PREFER_WAYLAND=0 goes back to X11");
+    return true;
+}
+
+void Window::start(const std::string &title, int width, int height, Log &log) {
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
     if (SDL_Init(SDL_INIT_VIDEO) != 0)
         throw std::runtime_error(SDL_GetError());
@@ -262,10 +352,10 @@ bool Window::open_with_depth(const std::string &title, int width, int height, in
 
 void Window::close() noexcept {
     if (context_)
-        SDL_GL_DeleteContext(context_);
+        SDL_GL_DeleteContext(std::exchange(context_, nullptr));
     if (window_)
-        SDL_DestroyWindow(window_);
-    if (owns_sdl_) {
+        SDL_DestroyWindow(std::exchange(window_, nullptr));
+    if (std::exchange(owns_sdl_, false)) {
         SDL_Quit();
         window_active = false;
     }
