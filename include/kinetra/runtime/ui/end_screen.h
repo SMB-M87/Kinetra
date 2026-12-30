@@ -67,6 +67,11 @@ struct EndRow {
     std::size_t action{0};
 };
 
+struct EndTitleControl {
+    Vec2 size{};
+    bool refusal{false};
+};
+
 struct EndScreen {
     std::string title;
     std::string subtitle;
@@ -79,6 +84,7 @@ struct EndScreen {
     float narrow_width{480};
     float backdrop{0.55f};
     std::optional<EndRow> row{};
+    std::optional<EndTitleControl> title_control{};
 };
 
 struct EndScreenState {
@@ -115,6 +121,8 @@ struct EndScreenLayout {
     std::size_t figure_columns{};
     std::vector<Rect> row{};
     std::vector<EndTableLayout> tables{};
+    Rect title_control{};
+    Rect refusal{};
 };
 
 EndScreenLayout end_screen_layout(const Frame &frame, Rect area, const EndScreen &screen);
