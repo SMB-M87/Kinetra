@@ -1896,6 +1896,113 @@ TEST_CASE("a text shows the same columns of every letter wherever it starts with
     }
 }
 
+namespace {
+struct TextPicture {
+    int width{0}, height{0};
+    std::vector<int> values;
+    int ink{0};
+};
+
+TextPicture text_picture(Runtime &runtime, std::string_view text, Vec2 origin, float scale, Color color,
+                         const TextEffects &effects = {}) {
+    for (int frame = 0; frame < 2; ++frame) {
+        runtime.begin({0, 0, 0, 1});
+        draw_text(runtime, text, origin, scale, color, effects);
+        runtime.end();
+    }
+    const auto &frame = runtime.reader().frame();
+    const int left = int(std::floor(origin.x)) - 8, top = int(std::floor(origin.y)) - 8;
+    TextPicture picture{.width = int(std::ceil(text_width(text) * scale)) + 20,
+                        .height = int(std::ceil(font::cap_height * scale)) + 24};
+    REQUIRE(left >= 0);
+    REQUIRE(top >= 0);
+    REQUIRE(left + picture.width <= frame.width);
+    REQUIRE(top + picture.height <= frame.height);
+    for (int y = 0; y < picture.height; ++y)
+        for (int x = 0; x < picture.width; ++x)
+            for (std::size_t channel = 0; channel < 3; ++channel) {
+                picture.values.push_back(frame.pixel(left + x, top + y)[channel]);
+                picture.ink += picture.values.back();
+            }
+    return picture;
+}
+
+int largest_difference(const TextPicture &one, const TextPicture &other) {
+    REQUIRE(one.values.size() == other.values.size());
+    int largest = 0;
+    for (std::size_t i = 0; i < one.values.size(); ++i)
+        largest = std::max(largest, std::abs(one.values[i] - other.values[i]));
+    return largest;
+}
+}
+
+TEST_CASE("a text is the same picture a whole pixel further in any direction, at every scale") {
+    Runtime runtime("Text moved", 320, 160);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.renderer().text_available());
+    for (const std::string_view text : {"OPEN", "SEEN BY MEN", "Wijzig 100%"})
+        for (const float scale : {0.75f, 1.f, 1.5f, 2.f})
+            for (const float within : {0.f, 0.25f, 0.3f, 0.5f}) {
+                const Vec2 start{20 + within, 20 + within};
+                const TextPicture first = text_picture(runtime, text, start, scale, {1, 1, 1, 1});
+                REQUIRE(first.ink > 0);
+                for (int down = 0; down < 3; ++down)
+                    for (int right = 0; right < 3; ++right) {
+                        CAPTURE(text);
+                        CAPTURE(scale);
+                        CAPTURE(within);
+                        CAPTURE(right);
+                        CAPTURE(down);
+                        const TextPicture moved = text_picture(
+                            runtime, text, start + Vec2{float(right), float(down)}, scale, {1, 1, 1, 1});
+                        CHECK(largest_difference(first, moved) <= (within == 0 ? 2 : 8));
+                    }
+            }
+}
+
+TEST_CASE("an outlined text with a shadow is the same picture a whole pixel further") {
+    Runtime runtime("Outlined text moved", 320, 160);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.renderer().text_available());
+    const TextEffects effects{
+        .outline = {1, 0, 0, 1}, .outline_width = 0.6f, .shadow = {0, 1, 0, 1}, .shadow_offset = {1, 1}};
+    for (const float scale : {1.f, 2.f}) {
+        const TextPicture first = text_picture(runtime, "OPEN", {20, 20}, scale, {0, 0, 1, 1}, effects);
+        const TextPicture plain = text_picture(runtime, "OPEN", {20, 20}, scale, {0, 0, 1, 1});
+        REQUIRE(largest_difference(first, plain) > 100);
+        for (int down = 0; down < 2; ++down)
+            for (int right = 0; right < 2; ++right) {
+                CAPTURE(scale);
+                CAPTURE(right);
+                CAPTURE(down);
+                const TextPicture moved = text_picture(runtime, "OPEN", {20 + float(right), 20 + float(down)},
+                                                       scale, {0, 0, 1, 1}, effects);
+                CHECK(largest_difference(first, moved) <= 2);
+            }
+    }
+}
+
+TEST_CASE("a text keeps its amount of ink wherever it starts within a pixel") {
+    Runtime runtime("Text ink", 320, 160);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.renderer().text_available());
+    for (const std::string_view text : {"OPEN", "SEEN BY MEN", "HUM"})
+        for (const float scale : {1.f, 2.f}) {
+            const int whole = text_picture(runtime, text, {20, 20}, scale, {1, 1, 1, 1}).ink;
+            REQUIRE(whole > 0);
+            for (int tenth = 1; tenth < 10; ++tenth) {
+                const float within = float(tenth) / 10;
+                CAPTURE(text);
+                CAPTURE(scale);
+                CAPTURE(within);
+                const int ink = text_picture(runtime, text, {20 + within, 20}, scale, {1, 1, 1, 1}).ink;
+                CAPTURE(ink);
+                CAPTURE(whole);
+                CHECK(std::abs(ink - whole) * 10 <= whole);
+            }
+        }
+}
+
 TEST_CASE("SDF text draws its outline and shadow, in call order with shapes") {
     Runtime runtime("SDF effects", 320, 160);
     runtime.reader().read_back(true);
