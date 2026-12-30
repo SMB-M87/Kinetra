@@ -5,6 +5,7 @@ Opening a window can fail: there is no screen, the graphics driver is too old, a
 ## Table of contents
 
 - [Opening](#opening)
+- [Wayland or X11 on Linux](#wayland-or-x11-on-linux)
 - [What stops the program and what does not](#what-stops-the-program-and-what-does-not)
 - [Closing](#closing)
 - [The icon](#the-icon)
@@ -36,6 +37,32 @@ flowchart TD
 
 Reading frames back and sound start only when you first use them. A program that plays nothing never opens a sound device.
 
+## Wayland or X11 on Linux
+
+A Linux window reaches the screen by one of two systems, the older X11 or the newer Wayland. Normally SDL, the library that opens the window, chooses. In Windows' Linux window (WSLg) it chooses X11, and there [motion stutters](Engine-runtime-pacing#who-waits-for-whom). So under WSLg Kinetra asks for Wayland first. If Wayland, the window or its graphics context fails there, Kinetra closes everything and starts again on SDL's own choice.
+
+```mermaid
+flowchart TD
+    Named{"SDL_VIDEODRIVER<br/>names a driver?"} -->|yes| Given["That driver"]
+    Named -->|no| Switch{"KINETRA_PREFER_WAYLAND?"}
+    Switch -->|1| Wayland["Wayland first"]
+    Switch -->|another value| Own["SDL's own choice"]
+    Switch -->|not set| Wslg{"Under WSLg?"}
+    Wslg -->|yes| Wayland
+    Wslg -->|no| Own
+    Wayland -->|fails| Own
+```
+
+*Takeaway:* what you name yourself wins, and a failing Wayland never keeps the window shut.
+
+Wayland needs SDL 2.0.22 or newer and the package `libxkbcommon`. Without `libdecor` the window can lack a title bar. On Arch: `sudo pacman -S libxkbcommon libdecor`. The log says under `runtime.window` that Wayland opened, or warns why it did not and what is missing.
+
+- **Back to X11:** start the program with `KINETRA_PREFER_WAYLAND=0`.
+- **Wayland on another Linux:** `KINETRA_PREFER_WAYLAND=1`. It is not the default there, because nobody has measured whether it helps.
+- **Another X server under WSLg**, such as `xvfb-run` or a forwarded screen, is left alone: Kinetra goes to Wayland by itself only when `DISPLAY` is WSLg's own `:0` or not set.
+
+The rule is `prefers_wayland` in [video_driver.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/detail/video_driver.h), which knows no SDL, so it is tested without a window.
+
 ## What stops the program and what does not
 
 You get an exception when there is no window to work with:
@@ -45,7 +72,7 @@ You get an exception when there is no window to work with:
 
 A driver that is too old counts as such a failure. Windows without a graphics driver offers only OpenGL 1.1. Kinetra checks this at once and names the version it found; otherwise the program would crash at its first drawing.
 
-Things you can do without are only noted as warnings in the log: an icon that does not load, a display that cannot be waited for, a driver that refuses [24 bits of depth](Engine-ui-camera-views-solids#solids-that-overlap) or cannot keep the [last seconds of frames](Engine-runtime-history). Pass your own `kinetra::Log` as the last argument to collect them, and keep it alive as long as the window. Without one the runtime makes a log that prints to the error output. The [workbench page](Work-workbench-log#categories) lists the categories.
+Things you can do without are only noted as warnings in the log: an icon that does not load, a [Wayland that does not open](#wayland-or-x11-on-linux), a display that cannot be waited for, a driver that refuses [24 bits of depth](Engine-ui-camera-views-solids#solids-that-overlap) or cannot keep the [last seconds of frames](Engine-runtime-history). Pass your own `kinetra::Log` as the last argument to collect them, and keep it alive as long as the window. Without one the runtime makes a log that prints to the error output. The [workbench page](Work-workbench-log#categories) lists the categories.
 
 ## Closing
 
@@ -53,7 +80,7 @@ Destruction runs the other way: first the sound device closes, then the drawing 
 
 ## The icon
 
-The window shows the Kinetra icon, made by [make_icon.py](Tools#make_iconpy). Two systems do it their own way. On Linux with Wayland a program cannot set its icon; the desktop takes it from a `.desktop` file. In Windows' Linux window (WSLg) the title bar shows a fixed icon and the taskbar shows yours. On Windows, `kinetra_executable_icon(<target>)` from [KinetraIcon.cmake](https://github.com/SMB-M87/Kinetra/blob/main/cmake/KinetraIcon.cmake) puts the icon in the program file as well, so shortcuts have it.
+The window shows the Kinetra icon, made by [make_icon.py](Tools#make_iconpy). Two systems do it their own way. On Linux with Wayland a program cannot set its icon; the desktop takes it from a `.desktop` file. In WSLg over X11 the title bar shows a fixed icon and the taskbar shows yours. On Windows, `kinetra_executable_icon(<target>)` from [KinetraIcon.cmake](https://github.com/SMB-M87/Kinetra/blob/main/cmake/KinetraIcon.cmake) puts the icon in the program file as well, so shortcuts have it.
 
 ## Inside the runtime
 
