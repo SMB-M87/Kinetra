@@ -547,39 +547,193 @@ TEST_CASE("more cards than fit take pages with < and >, and the focus crosses th
     CHECK_MESSAGE(LaunchMenu({{"ONE", "", {}, 0}}).layout({1280, 800}).pages == 1, "one page has no arrows");
 }
 
-TEST_CASE("a page arrow takes the click where the overlay of the card beside it covers it") {
+namespace {
+std::vector<LaunchChoice> two_pages() {
     std::vector<LaunchChoice> entries;
     for (int i = 0; i < 6; ++i)
         entries.push_back({"LAB " + std::to_string(i), "A LAB", {}, 0});
-    int covering = 0;
-    for (const Vec2 viewport : {Vec2{960, 540}, Vec2{1280, 720}, Vec2{1280, 800}}) {
+    return entries;
+}
+}
+
+TEST_CASE("the enlarged card never covers a page arrow, and an arrow beside it turns the page") {
+    for (const Vec2 viewport : {Vec2{960, 540}, Vec2{1280, 720}, Vec2{1280, 800}, Vec2{1920, 1080},
+                                Vec2{600, 900}, Vec2{320, 480}, Vec2{240, 1200}, Vec2{640, 120}}) {
         CAPTURE(viewport.x);
         CAPTURE(viewport.y);
-        for (const bool hover : {true, false}) {
-            CAPTURE(hover);
-            LaunchMenu menu(entries);
-            SyntheticInput device;
-            if (hover)
-                menu.update(device.move_to(card_point(menu, viewport, 0)).next_frame(), viewport);
-            else {
-                menu.update(device.tap(Key::right).next_frame(), viewport);
-                menu.update(device.tap(Key::left).next_frame(), viewport);
+        for (std::size_t card = 0; card < MenuLayout::page_size; ++card) {
+            CAPTURE(card);
+            for (const bool hover : {true, false}) {
+                CAPTURE(hover);
+                LaunchMenu menu(two_pages());
+                SyntheticInput device;
+                if (hover)
+                    menu.update(device.move_to(card_point(menu, viewport, card)).next_frame(), viewport);
+                else {
+                    for (std::size_t step = 0; step <= card; ++step)
+                        menu.update(device.tap(Key::right).next_frame(), viewport);
+                    menu.update(device.tap(Key::left).next_frame(), viewport);
+                }
+                REQUIRE(menu.overlay_card() == card);
+                const auto layout = menu.layout(viewport);
+                const auto panel = menu.overlay(viewport)->panel;
+                CHECK(panel.left() > layout.previous_page.right());
+                CHECK(panel.right() < layout.next_page.left());
+                CHECK_MESSAGE(panel.contains(layout.card(card).center()), "the enlarged card left its card");
+                const Vec2 arrow{layout.previous_page.right() - 2, layout.previous_page.center().y};
+                const auto started = menu.update(device.move_to(arrow).click().next_frame(), viewport);
+                CHECK_FALSE_MESSAGE(started, "the click on the arrow started the enlarged card");
+                CHECK(menu.took_click());
+                CHECK_MESSAGE(menu.page() == 1, "the click did not turn the page back to the last one");
+                CHECK_FALSE(menu.overlay_card());
             }
-            REQUIRE(menu.overlay_card() == 0);
+        }
+    }
+}
+
+TEST_CASE("a click on the edge of the enlarged card beside a page arrow starts that card") {
+    const Vec2 viewport{1280, 800};
+    for (const std::size_t card : {std::size_t{0}, std::size_t{3}}) {
+        CAPTURE(card);
+        LaunchMenu menu(two_pages());
+        SyntheticInput device;
+        menu.update(device.move_to(card_point(menu, viewport, card)).next_frame(), viewport);
+        REQUIRE(menu.overlay_card() == card);
+        const auto panel = menu.overlay(viewport)->panel;
+        const Vec2 edge{card == 0 ? panel.left() + 2 : panel.right() - 2,
+                        menu.layout(viewport).previous_page.center().y};
+        const auto started = menu.update(device.move_to(edge).click().next_frame(), viewport);
+        CHECK_MESSAGE((started && started->application == card), "the page arrow took the click on the card");
+        CHECK(menu.page() == 0);
+    }
+}
+
+TEST_CASE("one page has no arrows, so its enlarged first card stays centered on its card") {
+    const Vec2 viewport{1280, 800};
+    auto entries = two_pages();
+    entries.resize(MenuLayout::page_size);
+    LaunchMenu menu(entries);
+    SyntheticInput device;
+    menu.update(device.move_to(card_point(menu, viewport, 0)).next_frame(), viewport);
+    REQUIRE(menu.overlay_card() == 0);
+    CHECK(menu.overlay(viewport)->panel.center().x ==
+          doctest::Approx(menu.layout(viewport).card(0).center().x));
+}
+
+TEST_CASE("the > arrow beside the enlarged last card turns the page, for a mouse and for a finger") {
+    for (const Vec2 viewport : {Vec2{1280, 800}, Vec2{412, 915}}) {
+        CAPTURE(viewport.x);
+        for (const bool finger : {false, true}) {
+            CAPTURE(finger);
+            LaunchMenu menu(two_pages());
+            SyntheticInput device;
             const auto layout = menu.layout(viewport);
-            const auto panel = menu.overlay(viewport)->panel;
-            const Vec2 arrow{layout.previous_page.right() - 2, layout.previous_page.center().y};
-            if (!panel.contains(arrow))
-                continue;
-            ++covering;
-            const auto started = menu.update(device.move_to(arrow).click().next_frame(), viewport);
-            CHECK_FALSE_MESSAGE(started, "the overlay over the arrow took the click and started its card");
-            CHECK(menu.took_click());
-            CHECK_MESSAGE(menu.page() == 1, "the click did not turn the page back to the last one");
+            const std::size_t last = layout.columns * layout.rows - 1;
+            const Vec2 card = layout.card(last).center();
+            const Vec2 arrow{layout.next_page.left() + 1, layout.next_page.center().y};
+            menu.update(finger ? device.touch_tap(1, card).next_frame() : device.move_to(card).next_frame(),
+                        viewport);
+            REQUIRE(menu.overlay_card() == last);
+            const auto started = menu.update(finger ? device.touch_tap(2, arrow).next_frame()
+                                                    : device.move_to(arrow).click().next_frame(),
+                                             viewport);
+            CHECK_FALSE(started);
+            CHECK(menu.page() == 1);
             CHECK_FALSE(menu.overlay_card());
         }
     }
-    CHECK_MESSAGE(covering > 0, "no window where the overlay covers an arrow: the case tests nothing");
+}
+
+TEST_CASE("a finger on the enlarged card starts it, also within the touch area of the arrow beside it") {
+    const Vec2 phone{412, 915};
+    LaunchMenu menu(two_pages());
+    SyntheticInput device;
+    const auto layout = menu.layout(phone);
+    menu.update(device.touch_tap(1, layout.card(0).center()).next_frame(), phone);
+    REQUIRE(menu.overlay_card() == 0);
+    const auto panel = menu.overlay(phone)->panel;
+    const Vec2 edge{panel.left() + 1,
+                    std::clamp(layout.previous_page.center().y, panel.top() + 1, panel.bottom() - 1)};
+    REQUIRE(ui::touch_target(layout.previous_page).contains(edge));
+    const auto started = menu.update(device.touch_tap(2, edge).next_frame(), phone);
+    REQUIRE(started);
+    CHECK(started->application == 0);
+    CHECK(menu.page() == 0);
+}
+
+TEST_CASE("on every page the enlarged card covers its own card and stays between the arrows") {
+    const std::string story(400, 'W');
+    std::vector<LaunchChoice> five;
+    for (int i = 0; i < 5; ++i)
+        five.push_back({"LAB " + std::to_string(i), i % 2 ? "" : story, {}, 0});
+    const LaunchChoice nested{"NESTED", "", {"A", "B", "C", "D", "E", "F", "G"}, 0};
+    for (const bool configurations : {false, true})
+        for (const Vec2 viewport :
+             {Vec2{1280, 800}, Vec2{2560, 1080}, Vec2{412, 915}, Vec2{640, 480}, Vec2{300, 200}}) {
+            CAPTURE(configurations);
+            CAPTURE(viewport.x);
+            LaunchMenu menu(configurations ? std::vector{nested} : five);
+            SyntheticInput device;
+            if (configurations) {
+                menu.update(device.tap(Key::enter).next_frame(), viewport);
+                REQUIRE(menu.configuring());
+            }
+            const auto layout = menu.layout(viewport);
+            REQUIRE(layout.pages == 2);
+            const std::size_t cards = configurations ? 7 : 5;
+            for (std::size_t page = 0; page < 2; ++page) {
+                for (std::size_t row = page * MenuLayout::page_size;
+                     row < std::min(cards, (page + 1) * MenuLayout::page_size); ++row) {
+                    CAPTURE(row);
+                    const auto card = layout.card(row % MenuLayout::page_size);
+                    menu.update(device.move_to({1, viewport.y - 1}).next_frame(), viewport);
+                    menu.update(device.move_to(card.center()).next_frame(), viewport);
+                    REQUIRE(menu.overlay_card() == row);
+                    const auto panel = menu.overlay(viewport)->panel;
+                    CHECK(panel.left() > layout.previous_page.right());
+                    CHECK(panel.right() < layout.next_page.left());
+                    CHECK(panel.left() <= card.left() + 0.01f);
+                    CHECK(panel.right() >= card.right() - 0.01f);
+                }
+                menu.update(device.move_to(layout.next_page.center()).click().next_frame(), viewport);
+            }
+        }
+}
+
+TEST_CASE("an enlarged card that is clear of the arrows stays centered on its card") {
+    const Vec2 viewport{1280, 800};
+    LaunchMenu menu(two_pages());
+    SyntheticInput device;
+    const auto layout = menu.layout(viewport);
+    REQUIRE(layout.columns == MenuLayout::page_size);
+    for (const std::size_t card : {std::size_t{1}, std::size_t{2}}) {
+        CAPTURE(card);
+        menu.update(device.move_to({1, viewport.y - 1}).next_frame(), viewport);
+        menu.update(device.move_to(layout.card(card).center()).next_frame(), viewport);
+        REQUIRE(menu.overlay_card() == card);
+        CHECK(menu.overlay(viewport)->panel.center().x == doctest::Approx(layout.card(card).center().x));
+    }
+}
+
+TEST_CASE("an enlarged card beside an arrow keeps its picture, texts and START button inside its panel") {
+    const Vec2 viewport{1280, 800};
+    for (const std::size_t card : {std::size_t{0}, std::size_t{3}}) {
+        CAPTURE(card);
+        LaunchMenu menu(two_pages());
+        SyntheticInput device;
+        menu.update(device.move_to(card_point(menu, viewport, card)).next_frame(), viewport);
+        const auto parts = menu.overlay(viewport);
+        REQUIRE(parts);
+        for (const ui::Rect &part : {parts->picture, parts->title, parts->text, parts->start, parts->hint}) {
+            CHECK(part.left() > parts->panel.left());
+            CHECK(part.right() < parts->panel.right());
+        }
+        CHECK(parts->picture.center().x == doctest::Approx(parts->panel.center().x));
+        const auto started =
+            menu.update(device.move_to(parts->start.center()).click().next_frame(), viewport);
+        REQUIRE(started);
+        CHECK(started->application == card);
+    }
 }
 
 TEST_CASE("the menu takes a click on a card or a button, not one beside them or a key") {
