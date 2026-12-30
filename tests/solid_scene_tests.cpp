@@ -2574,6 +2574,42 @@ TEST_CASE("solids whose bounds overflow are still found and hide nothing near") 
     CHECK(over->surface.distance == doctest::Approx(1.4f));
 }
 
+TEST_CASE("a ray and a swept ball pass the solids whose bounds overflow as if they were not there") {
+    std::mt19937 random{848};
+    constexpr float longest = std::numeric_limits<float>::max();
+    const Tube endless{TubeSize{.radius = 0.1f, .length = longest}};
+    const auto solids = park(63, 6, 5);
+    const SolidScene without = scene_of(solids);
+    SolidScene scene = scene_of(solids);
+    int overflowing = 0;
+    for (const float start : {-longest, 0.f, longest})
+        for (const Vec3 along : {Vec3{1, 0, 0}, Vec3{0, 1, 0}}) {
+            const SolidHandle handle = scene.insert(
+                Solid{endless, {along * start + Vec3{0, 0, 2.5f}, rotation_between({1, 0, 0}, along)}});
+            overflowing += !finite(bounds(scene.solid(handle)).max);
+        }
+    REQUIRE(overflowing > 0);
+    int hits = 0;
+    for (int i = 0; i < 300; ++i) {
+        const Vec3 from = random_point(random, {-6, -6, -3}, {6, 6, 5});
+        const Ray3 ray{from, random_direction(random)};
+        const Vec3 to = random_point(random, {-6, -6, -3}, {6, 6, 5});
+        CAPTURE(i);
+        const auto unlimited = scene.cast(ray);
+        hits += unlimited.has_value();
+        check_bits(unlimited, without.cast(ray));
+        check_bits(scene.cast(ray, 8), without.cast(ray, 8));
+        check_bits(scene.sweep(from, to, 0.3f), without.sweep(from, to, 0.3f));
+    }
+    CHECK(hits > 50);
+    for (const Vec3 way : {Vec3{1, 0, 0}, Vec3{-1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, -1, 0}}) {
+        CAPTURE(way.x);
+        CAPTURE(way.y);
+        CHECK_FALSE(scene.cast({{0, 0, 40}, way}).has_value());
+        check_bits(scene.cast({{0, 0, 2.5f}, way}), without.cast({{0, 0, 2.5f}, way}));
+    }
+}
+
 TEST_CASE("a ray from a corner into one of its solids meets a face it goes into") {
     std::mt19937 random{922};
     for (const float far : {0.f, 30.f})
