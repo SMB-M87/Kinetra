@@ -1855,6 +1855,47 @@ TEST_CASE("SDF text keeps a sharp edge at every scale") {
     }
 }
 
+TEST_CASE("a text shows the same columns of every letter wherever it starts within a pixel") {
+    Runtime runtime("Text columns", 320, 160);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.renderer().text_available());
+    const ui::Theme theme = ui::default_theme();
+    const std::string_view text = "OPEN";
+    const int width = int(std::ceil(text_width(text))) + 2, height = int(font::cap_height) + 2;
+    const auto drawn = [&](float x) {
+        for (int frame = 0; frame < 2; ++frame) {
+            runtime.begin({0, 0, 0, 1});
+            ui::draw_text(runtime, theme, ui::TextRole::body, text, {x, 20}, 1, {1, 1, 1, 1});
+            runtime.end();
+        }
+        REQUIRE(runtime.reader().frame().width == 320);
+        std::vector<std::vector<int>> rows;
+        for (int y = 0; y < height; ++y)
+            rows.push_back(scanline(runtime, 19 + y, int(std::round(x)) - 1, int(std::round(x)) - 1 + width));
+        return rows;
+    };
+    const auto first = drawn(20);
+    for (int tenth = 0; tenth < 40; ++tenth) {
+        const float x = 20 + float(tenth) / 10;
+        CAPTURE(x);
+        const auto rows = drawn(x);
+        int largest = 0;
+        for (std::size_t y = 0; y < rows.size(); ++y)
+            for (std::size_t column = 0; column < rows[y].size(); ++column)
+                largest = std::max(largest, std::abs(rows[y][column] - first[y][column]));
+        CHECK_MESSAGE(largest <= 2, "the same picture, moved by whole pixels");
+    }
+    const int last_leg = 1 + int(std::floor(text_width(text))) - 2;
+    for (int y = 2; y < height - 2; ++y) {
+        CAPTURE(y);
+        const auto &row = first[static_cast<std::size_t>(y)];
+        int ink = 0;
+        for (int column = last_leg; column < width; ++column)
+            ink += row[static_cast<std::size_t>(column)];
+        CHECK_MESSAGE(ink >= 160, "the right leg of the N has ink in every row");
+    }
+}
+
 TEST_CASE("SDF text draws its outline and shadow, in call order with shapes") {
     Runtime runtime("SDF effects", 320, 160);
     runtime.reader().read_back(true);
