@@ -1084,6 +1084,59 @@ TEST_CASE("a spatial query is checked against its limits on whole cells") {
     CHECK_THROWS_AS(grid.query({{0, -1.00000006e9f}, {0, -1.00000006e9f}}), std::invalid_argument);
 }
 
+TEST_CASE("a spatial grid that scans oversized queries finds every box an area overlaps, however large") {
+    const float inf = std::numeric_limits<float>::infinity();
+    const float max = std::numeric_limits<float>::max();
+    const auto many = random_boxes();
+    const std::vector<Aabb> few(many.begin(), many.begin() + 3);
+    const auto scattered = [&] {
+        auto boxes = many;
+        boxes.push_back({{1000000, -1}, {1000001, 1}});
+        return boxes;
+    }();
+    for (const auto *boxes : {&many, &few, &scattered}) {
+        CAPTURE(boxes->size());
+        SpatialGrid grid(1, OversizedQuery::scanned), rejecting(1);
+        grid.rebuild(*boxes);
+        rejecting.rebuild(*boxes);
+        auto accepted = many;
+        accepted.push_back({{0, 0}, {99999.5f, 0.5f}});
+        accepted.push_back({{1e9f, -1e9f}, {1e9f, -1e9f}});
+        for (const auto &area : accepted)
+            CHECK(grid.query(area) == rejecting.query(area));
+        for (const Aabb area :
+             {Aabb{{0, 0}, {100000, 0.5f}}, Aabb{{-1000, 0}, {1000, 1000}}, Aabb{{-1e30f, 0}, {1e30f, 1}},
+              Aabb{{-max, -max}, {max, max}}, Aabb{{-inf, -inf}, {inf, inf}}, Aabb{{0, -inf}, {inf, 0}},
+              Aabb{{2e9f, 0}, {2e9f, 0}}, Aabb{{2e9f, -inf}, {inf, inf}}}) {
+            CAPTURE(area.min.x);
+            CAPTURE(area.max.x);
+            CHECK_THROWS_AS(rejecting.query(area), std::invalid_argument);
+            std::vector<std::size_t> expected;
+            for (std::size_t j = 0; j < boxes->size(); ++j)
+                if ((*boxes)[j].overlaps(area))
+                    expected.push_back(j);
+            CHECK(grid.query(area) == expected);
+        }
+        CHECK(grid.query({{-inf, -inf}, {inf, inf}}).size() == boxes->size());
+    }
+}
+
+TEST_CASE("a spatial grid that scans oversized queries still rejects invalid areas and oversized boxes") {
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    CHECK_THROWS_AS(SpatialGrid(1, static_cast<OversizedQuery>(7)), std::invalid_argument);
+    SpatialGrid grid(1, OversizedQuery::scanned);
+    CHECK(grid.query({{-1e30f, -1e30f}, {1e30f, 1e30f}}).empty());
+    const auto boxes = random_boxes();
+    grid.rebuild(boxes);
+    std::vector<std::size_t> buffer{1, 2, 3};
+    for (const Aabb bad : {Aabb{{1, 0}, {0, 1}}, Aabb{{0, 1e30f}, {1, -1e30f}}, Aabb{{nan, 0}, {1, 1}},
+                           Aabb{{0, 0}, {1, nan}}, Aabb{{-1e30f, nan}, {1e30f, nan}}})
+        CHECK_THROWS_AS(grid.query(bad, buffer), std::invalid_argument);
+    CHECK(buffer == std::vector<std::size_t>{1, 2, 3});
+    CHECK_THROWS_AS(grid.rebuild(std::vector<Aabb>{{{0, 0}, {1000, 1000}}}), std::invalid_argument);
+    CHECK(grid.query({{-1e30f, -1e30f}, {1e30f, 1e30f}}).size() == boxes.size());
+}
+
 TEST_CASE("a rejected spatial query leaves the caller's buffer unchanged") {
     SpatialGrid grid(1);
     grid.rebuild(random_boxes());

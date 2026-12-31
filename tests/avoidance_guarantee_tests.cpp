@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
+#include <random>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -21,6 +22,7 @@ using namespace guarantee_testing;
 
 namespace {
 constexpr float dt = 1 / 60.f;
+constexpr float low_brakings[]{5e-3f, 1e-3f, 1e-20f, 4.7e-34f, 1e-40f};
 
 std::vector<AvoidanceResult> update(std::vector<AvoidanceAgent> &bodies, std::size_t agents,
                                     const std::vector<Vec2> &preferred, const AvoidanceSettings &settings) {
@@ -1050,6 +1052,356 @@ TEST_CASE("Guaranteed avoidance scales by a power of two bit for bit") {
         CHECK(runs[1][i].position == runs[0][i].position * 8.f);
         CHECK(runs[1][i].velocity == runs[0][i].velocity * 8.f);
     }
+}
+
+TEST_CASE("Guarantee bounds stay finite and hold the way to brake, however long it is") {
+    constexpr double most = std::numeric_limits<float>::max();
+    for (const float braking : low_brakings)
+        for (const float speed : {2.f, 1e6f, 1e18f})
+            for (const bool cooperative : {true, false}) {
+                CAPTURE(braking);
+                CAPTURE(speed);
+                CAPTURE(cooperative);
+                auto settings = guaranteed_settings(1);
+                settings.max_acceleration = braking;
+                settings.max_speed = speed;
+                AvoidanceAgent agent = circle(0, {30, -20}, {speed, 0});
+                agent.cooperative = cooperative;
+                Aabb box;
+                REQUIRE_NOTHROW(box = guarantee_bounds(agent, dt, settings));
+                CHECK(finite(box.min));
+                CHECK(finite(box.max));
+                const double way = double(speed) * speed / (2 * double(braking));
+                CHECK(box.max.x >= std::min(most, 30.5 + way));
+                CHECK(box.min.x <= (cooperative ? std::max(-most, 29.5 - way) : 29.5));
+                CHECK(box.max.y >= -19.5f);
+                CHECK(box.min.y <= -20.5f);
+            }
+}
+
+TEST_CASE("Agents under way whose braking falls away keep to their free lanes between two walls") {
+    for (const float braking : low_brakings)
+        for (const float top_speed : {2.f, 1e6f}) {
+            CAPTURE(braking);
+            CAPTURE(top_speed);
+            auto settings = guaranteed_settings(1);
+            settings.passing_bias = 0;
+            std::vector<AvoidanceAgent> bodies;
+            std::vector<Vec2> preferred;
+            for (std::size_t i = 0; i < 4; ++i) {
+                const float side = i % 2 ? -1.f : 1.f;
+                bodies.push_back(circle(i, {side * (-1.5f - 1.2f * float(i / 2)), side * 0.8f}, {}, 0.4f));
+                preferred.push_back({side * 2, 0});
+            }
+            bodies.push_back(wall(10, {0, 2}, {40, 0.5f}));
+            bodies.push_back(wall(11, {0, -2}, {40, 0.5f}));
+            bodies.back().hard_only = true;
+            for (int step = 0; step < 30; ++step)
+                update(bodies, 4, preferred, settings);
+            for (std::size_t i = 0; i < 4; ++i)
+                REQUIRE(std::abs(bodies[i].velocity.x) > 1.5f);
+            settings.max_acceleration = braking;
+            settings.max_speed = top_speed;
+            double least = std::numeric_limits<double>::max(), highest = 0;
+            for (int step = 0; step < 70; ++step) {
+                REQUIRE_NOTHROW(update(bodies, 4, preferred, settings));
+                least = std::min(least, least_gap(bodies, 4));
+                for (std::size_t i = 0; i < 4; ++i)
+                    highest = std::max(highest, double(std::abs(bodies[i].position.y)));
+            }
+            CHECK(least > 0);
+            CHECK(highest < 1.1);
+            for (std::size_t i = 0; i < 4; ++i)
+                CHECK(bodies[i].position.x * preferred[i].x > 0);
+        }
+}
+
+TEST_CASE("Agents that start from rest keep the clearance at every braking and at a very high speed") {
+    for (const float braking : low_brakings)
+        for (const float top_speed : {2.f, 1e18f}) {
+            CAPTURE(braking);
+            CAPTURE(top_speed);
+            std::mt19937 random(11);
+            auto settings = guaranteed_settings(1);
+            Crowd crowd = random_crowd(random, 6, 10, 1, settings.clearance);
+            settings.max_acceleration = braking;
+            settings.max_speed = top_speed;
+            std::vector<Vec2> preferred(crowd.agents);
+            std::size_t unguarded = 0;
+            double least = std::numeric_limits<double>::max();
+            for (int step = 0; step < 60; ++step) {
+                for (std::size_t i = 0; i < crowd.agents; ++i)
+                    preferred[i] = limited((crowd.goals[i] - crowd.bodies[i].position) * 1e6f, top_speed);
+                std::vector<AvoidanceResult> results;
+                REQUIRE_NOTHROW(results = update(crowd.bodies, crowd.agents, preferred, settings));
+                for (const auto &result : results)
+                    unguarded += result.unguarded;
+                least = std::min(least, least_gap(crowd.bodies, crowd.agents));
+            }
+            CHECK(unguarded == 0);
+            CHECK(least >= settings.clearance);
+        }
+}
+
+TEST_CASE("Bodies that cannot brake any more stay apart and inside the walls of their World") {
+    for (const float braking : low_brakings) {
+        CAPTURE(braking);
+        auto settings = guaranteed_settings(1);
+        settings.displacement = StepDisplacement::world_step;
+        World world;
+        for (const Vec2 center : {Vec2{0, 4.5f}, Vec2{0, -4.5f}, Vec2{4.5f, 0}, Vec2{-4.5f, 0}}) {
+            Body side;
+            side.shape = Shape::box;
+            side.motion = Motion::fixed;
+            side.position = center;
+            side.half_extents = center.x == 0 ? Vec2{5, 0.5f} : Vec2{0.5f, 5};
+            world.add(side);
+        }
+        const std::size_t walls = world.bodies().size();
+        for (const Vec2 place : {Vec2{-1.7f, 0.5f}, Vec2{1.7f, 0.5f}, Vec2{0, -1.8f}}) {
+            Body mover;
+            mover.position = place;
+            mover.radius = 0.4f;
+            world.add(mover);
+        }
+        const std::vector<Vec2> wishes{{2, 0}, {-2, 0}, {0, -2}};
+        double deepest = 0, nearest = std::numeric_limits<double>::max(), lowest = 0;
+        for (int step = 0; step < 120; ++step) {
+            if (step == 25)
+                settings.max_acceleration = braking;
+            std::vector<AvoidanceAgent> agents;
+            for (std::size_t i = 0; i < world.bodies().size(); ++i) {
+                const Body &body = world.body(i);
+                agents.push_back(i < walls ? wall(i, body.position, body.half_extents)
+                                           : circle(i, body.position, body.velocity, body.radius));
+                agents.back().hard_only = true;
+            }
+            std::vector<Vec2> accelerations(agents.size());
+            for (std::size_t i = walls; i < agents.size(); ++i) {
+                std::vector<AvoidanceAgent> others = agents;
+                others.erase(others.begin() + std::ptrdiff_t(i));
+                AvoidanceResult result;
+                REQUIRE_NOTHROW(result =
+                                    avoid_collisions(agents[i], wishes[i - walls], others, dt, settings));
+                accelerations[i] = result.acceleration;
+                if (step == 25)
+                    REQUIRE(length(agents[i].velocity) > 1);
+            }
+            for (std::size_t i = walls; i < agents.size(); ++i)
+                world.body(i).acceleration = accelerations[i];
+            world.step(dt);
+            for (std::size_t i = walls; i < world.bodies().size(); ++i) {
+                const Vec2 place = world.body(i).position;
+                deepest = std::max({deepest, std::abs(place.x) + 0.4 - 4, std::abs(place.y) + 0.4 - 4});
+                lowest = std::min(lowest, double(place.y));
+                for (std::size_t j = walls; j < i; ++j)
+                    nearest = std::min(nearest, double(distance(place, world.body(j).position)));
+            }
+        }
+        deepest = std::max(deepest, 0.8 - nearest);
+        CAPTURE(nearest);
+        CAPTURE(lowest);
+        CHECK(nearest < 0.85);
+        CHECK(lowest < -3.55);
+        CHECK(deepest < 0.02);
+    }
+}
+
+TEST_CASE(
+    "The guarantee takes every agent that avoidance without it takes, for any shape, braking and speed") {
+    const std::vector<Vec2> triangle{{-0.5f, -0.4f}, {0.5f, -0.4f}, {0, 0.5f}};
+    std::mt19937 random(1015);
+    const auto within = [&](double low, double high) {
+        return std::uniform_real_distribution<double>(low, high)(random);
+    };
+    const auto agent = [&](std::uint64_t id, double speed) {
+        const double angle = within(-3.14, 3.14), size = std::pow(10, within(0, 6));
+        AvoidanceAgent body = circle(id, {float(size * within(-1, 1)), float(size * within(-1, 1))},
+                                     {float(speed * std::cos(angle)), float(speed * std::sin(angle))});
+        body.angle = float(within(-3, 3));
+        if (id % 3 == 1)
+            body.half_extents = {0.4f, 0.2f};
+        if (id % 3 == 2) {
+            body.polygon = triangle;
+            body.radius = 0.7f;
+        }
+        body.cooperative = within(0, 1) < 0.5;
+        body.hard_only = within(0, 1) < 0.5;
+        return body;
+    };
+    int taken = 0, beyond_float = 0;
+    for (int round = 0; round < 1500; ++round) {
+        CAPTURE(round);
+        auto settings = guaranteed_settings(1);
+        const double speed = std::pow(10, within(0, 17));
+        settings.max_speed = float(speed);
+        settings.max_acceleration = float(std::pow(10, within(-44, 1)));
+        if (round % 4 == 0) {
+            settings.braking_deceleration = settings.max_acceleration;
+            settings.max_acceleration = 12;
+        }
+        if (round % 2)
+            settings.displacement = StepDisplacement::world_step;
+        const AvoidanceAgent acting = agent(std::uint64_t(round % 3), 0.9 * speed);
+        std::vector<AvoidanceAgent> neighbors;
+        for (std::uint64_t id = 3; id < 6; ++id)
+            neighbors.push_back(agent(id, speed * within(0, 0.9)));
+        const float angle = float(within(-3.14, 3.14));
+        const Vec2 preferred = rotated({0.9f * settings.max_speed, 0}, angle);
+        auto free = settings;
+        free.guarantee = AvoidanceGuarantee::off;
+        try {
+            avoid_collisions(acting, preferred, neighbors, dt, free);
+        } catch (const std::invalid_argument &) {
+            continue;
+        }
+        ++taken;
+        const double braking =
+            settings.braking_deceleration > 0 ? settings.braking_deceleration : settings.max_acceleration;
+        beyond_float += 0.4 * speed * speed / braking > std::numeric_limits<float>::max();
+        AvoidanceResult result;
+        REQUIRE_NOTHROW(result = avoid_collisions(acting, preferred, neighbors, dt, settings));
+        REQUIRE(finite(result.velocity));
+        REQUIRE(std::hypot(double(result.acceleration.x), double(result.acceleration.y)) <=
+                settings.max_acceleration * (1 + 1e-6) + 1e-44);
+    }
+    CHECK(taken > 1250);
+    CHECK(beyond_float > 250);
+}
+
+TEST_CASE("A weaker brake never shrinks the guarantee bounds, for any shape and any direction") {
+    const std::vector<Vec2> triangle{{-0.5f, -0.4f}, {0.5f, -0.4f}, {0, 0.5f}};
+    constexpr float most = std::numeric_limits<float>::max();
+    for (const bool cooperative : {true, false})
+        for (const float angle : {0.f, 0.7f, 2.f, -1.2f, -2.8f})
+            for (int shape = 0; shape < 3; ++shape) {
+                CAPTURE(cooperative);
+                CAPTURE(angle);
+                CAPTURE(shape);
+                const Vec2 velocity = rotated({1.5f, 0}, angle);
+                AvoidanceAgent agent = circle(0, {300, -20}, velocity);
+                agent.angle = angle;
+                if (shape == 1)
+                    agent.half_extents = {0.4f, 0.2f};
+                if (shape == 2) {
+                    agent.polygon = triangle;
+                    agent.radius = 0.7f;
+                }
+                agent.cooperative = cooperative;
+                auto settings = guaranteed_settings(1);
+                Aabb last = guarantee_bounds(agent, dt, settings);
+                for (int decade = 0; decade >= -44; --decade) {
+                    CAPTURE(decade);
+                    settings.braking_deceleration = float(std::pow(10, decade));
+                    const Aabb box = guarantee_bounds(agent, dt, settings);
+                    REQUIRE(box.min.x <= last.min.x);
+                    REQUIRE(box.min.y <= last.min.y);
+                    REQUIRE(box.max.x >= last.max.x);
+                    REQUIRE(box.max.y >= last.max.y);
+                    last = box;
+                }
+                CHECK((last.max.x == most || !(cooperative || velocity.x > 0)));
+                CHECK((last.min.x == -most || !(cooperative || velocity.x < 0)));
+                CHECK((last.max.y == most || !(cooperative || velocity.y > 0)));
+                CHECK((last.min.y == -most || !(cooperative || velocity.y < 0)));
+            }
+}
+
+TEST_CASE("However weak its brake, an agent nears a wall no faster than it can stop before it") {
+    for (const float braking : {0.5f, 5e-3f, 1e-3f, 1e-20f, 4.7e-34f, 1e-40f, 1e-44f}) {
+        CAPTURE(braking);
+        auto settings = guaranteed_settings(1);
+        settings.passing_bias = 0;
+        settings.braking_deceleration = braking;
+        const auto side = wall(1, {5, 0}, {0.5f, 5});
+        AvoidanceAgent agent = circle(0, {}, {});
+        for (int step = 0; step < 300; ++step) {
+            CAPTURE(step);
+            const auto result = avoid_collisions(agent, {2, 0}, std::vector{side}, dt, settings);
+            agent.velocity = result.velocity;
+            agent.position += result.velocity * dt;
+            const double room = 5 - 0.5 - 0.5 - double(settings.clearance) - agent.position.x;
+            REQUIRE(double(agent.velocity.x) * agent.velocity.x / (2 * double(braking)) <= room);
+        }
+        CHECK(agent.position.x > 0);
+    }
+}
+
+TEST_CASE("However weak its brake, an agent leaves a wall and drives along it as it prefers") {
+    for (const float braking : low_brakings)
+        for (const Vec2 preferred : {Vec2{-2, 0}, Vec2{-1, 1.7f}, Vec2{-1, -1.7f}, Vec2{0, 2}, Vec2{0, -2}})
+            for (const bool under_way : {false, true}) {
+                CAPTURE(braking);
+                CAPTURE(preferred.x);
+                CAPTURE(preferred.y);
+                CAPTURE(under_way);
+                auto settings = guaranteed_settings(1);
+                settings.braking_deceleration = braking;
+                AvoidanceAgent side = wall(1, {1.2f, 0}, {0.5f, 50});
+                side.hard_only = true;
+                AvoidanceAgent agent = circle(0, {}, under_way ? preferred : Vec2{});
+                for (int step = 0; step < 40; ++step) {
+                    const auto result = avoid_collisions(agent, preferred, std::vector{side}, dt, settings);
+                    agent.velocity = result.velocity;
+                    agent.position += result.velocity * dt;
+                }
+                CHECK(agent.velocity.x == doctest::Approx(preferred.x).epsilon(1e-4));
+                CHECK(agent.velocity.y == doctest::Approx(preferred.y).epsilon(1e-4));
+            }
+}
+
+TEST_CASE("A body whose way to brake is beyond a float bars its own lane and no other, at every angle") {
+    for (const float braking : {1e-38f, 1e-40f, 1e-44f})
+        for (int turn = 0; turn < 24; ++turn) {
+            const float angle = 0.13f + float(turn) * 3.14159265f / 12;
+            CAPTURE(braking);
+            CAPTURE(angle);
+            auto settings = guaranteed_settings(1);
+            settings.braking_deceleration = braking;
+            AvoidanceAgent passing = wall(1, rotated({-6, 0}, angle), {0.4f, 0.3f}, angle);
+            passing.velocity = rotated({1.5f, 0}, angle);
+            passing.hard_only = true;
+            const AvoidanceAgent agent = circle(0, rotated({3, -1.2f}, angle), {});
+            const auto asked = [&](Vec2 wish) {
+                const auto result =
+                    avoid_collisions(agent, rotated(wish, angle), std::vector{passing}, dt, settings);
+                return rotated(result.velocity, -angle);
+            };
+            CHECK(std::abs(asked({0, 2}).y) < 1e-4);
+            CHECK(asked({0, -2}).y == doctest::Approx(-settings.max_acceleration * dt));
+        }
+}
+
+TEST_CASE("Over an index that scans, guarantee bounds find the whole floor at every braking") {
+    std::vector<AvoidanceAgent> bodies;
+    std::vector<Aabb> floor;
+    for (std::uint64_t id = 0; id < 40; ++id) {
+        const Vec2 place{float(id % 8) * 3, float(id / 8) * 3};
+        bodies.push_back(circle(id, place, rotated({2, 0}, float(id))));
+        floor.push_back({place - Vec2{0.5f, 0.5f}, place + Vec2{0.5f, 0.5f}});
+    }
+    SpatialGrid index(1, OversizedQuery::scanned);
+    index.rebuild(floor);
+    for (const float braking : low_brakings)
+        for (const float top_speed : {2.f, 1e6f, 1e18f}) {
+            CAPTURE(braking);
+            CAPTURE(top_speed);
+            auto settings = guaranteed_settings(1);
+            settings.max_speed = top_speed;
+            settings.braking_deceleration = braking;
+            SweptNeighbors swept;
+            CHECK(swept.pairs(bodies, dt, settings).size() == bodies.size() * (bodies.size() - 1) / 2);
+            WideQuery wide;
+            for (const auto &body : bodies) {
+                const Aabb box = guarantee_bounds(body, dt, settings);
+                const Vec2 reach = box.max - box.min;
+                std::vector<std::size_t> found;
+                REQUIRE_NOTHROW(wide.query(index, box.expanded(reach), 1, found));
+                CHECK(found.size() == floor.size());
+                REQUIRE_NOTHROW(index.query(box, found));
+                CHECK(found.size() == floor.size());
+            }
+        }
 }
 
 TEST_CASE("Invalid guarantee settings and polygons throw") {

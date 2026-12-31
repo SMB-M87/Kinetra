@@ -9,9 +9,14 @@
 
 namespace kinetra {
 
+enum class OversizedQuery {
+    rejected,
+    scanned,
+};
+
 class SpatialGrid {
   public:
-    explicit SpatialGrid(float cell_size = 4);
+    explicit SpatialGrid(float cell_size = 4, OversizedQuery oversized = OversizedQuery::rejected);
     void rebuild(std::span<const Aabb> bounds);
     std::vector<std::size_t> query(Aabb area) const;
     void query(Aabb area, std::vector<std::size_t> &result) const;
@@ -31,6 +36,7 @@ class SpatialGrid {
     }
     float cell_size_;
     double inverse_cell_size_;
+    OversizedQuery oversized_;
     std::vector<Aabb> bounds_;
     std::vector<CellRange> ranges_;
     std::vector<CellRange> spare_ranges_;
