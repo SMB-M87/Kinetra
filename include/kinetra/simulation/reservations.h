@@ -2,6 +2,7 @@
 #include <kinetra/simulation/geometry.h>
 #include <kinetra/simulation/math.h>
 #include <kinetra/simulation/roadmap.h>
+#include <kinetra/simulation/weighted_grid.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -158,6 +159,7 @@ struct RouteRequest {
     std::size_t max_expansions{100000};
     std::span<const float> node_margins{};
     ReservationFilter filter{};
+    RouteTies ties{RouteTies::index};
 };
 
 struct PlannedRoute {
