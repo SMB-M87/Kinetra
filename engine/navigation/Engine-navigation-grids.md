@@ -36,7 +36,7 @@ Give `path()` the last argument `RouteTies::travel` when a turned floor must giv
 
 The option also changes what happens on the edge between two cells. By default such a point belongs to the cell toward +x or +y, so a point on the far border lies outside the grid. By travel it belongs to every open cell it touches: the route may start or end in any of them, and the far border counts as inside.
 
-*The rule:* use the same `RouteTies` for a whole route. `clear()` takes it as its last argument, and `route_target` reads it from `GridRouteOptions::ties`. With the default there, a mover may not see a goal on such an edge that its route does reach. `any_angle_path()` and `search()` do not have the option.
+*The rule:* use the same `RouteTies` for a whole route. `clear()` takes it as its last argument, and `route_target` reads it from `GridRouteOptions::ties`. With the default there, a mover may not see a goal on such an edge that its route does reach. `any_angle_path()` and `search()` do not have the option. A route [planned in space and time](Engine-simulation-reservations#finding-the-earliest-arrival) does, for ways that arrive at the same moment.
 
 ## Straight lines while searching
 

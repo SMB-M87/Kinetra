@@ -62,6 +62,10 @@ Time has endlessly many moments, so a planner cannot try them all. The trick is 
 
 `plan_route(roadmap, table, request)` runs it. The request names the start, the goal, the start time, the speed and the shape. The answer holds all moves and waits up to the arrival, each starting where the one before ends. It is the earliest possible arrival on that roadmap, up to the time tolerance.
 
+Often several routes arrive at that same earliest moment. By default the numbering of the places decides, so a turned map, or the same places added in another order, can give another route. Set the request's `ties` to `RouteTies::travel` and the direction of travel decides, [as on a grid](Engine-navigation-grids#routes-of-equal-cost): the way farther to the right of the line from start to goal wins. Arrivals count as equal when they differ by no more than the rounding of the positions, at most a quarter of `time_tolerance`, and the route may arrive that much later than the earliest.
+
+*Beware:* only the arrival counts, not the distance. A vehicle that must wait for its goal anyway has time to spare, so by travel it may drive a detour on the right instead of standing still.
+
 A goal counts only when the vehicle can stay there forever. Otherwise the plan would end with the vehicle parked in someone's way.
 
 One margin does not always suit a whole route. Vehicles on the road need room to brake, while parked ones may stand almost against each other. With the wide margin, a vehicle in a tight parking place could never leave. Give the request `node_margins`, one margin per place of the roadmap, and they replace the margin of its shape. A move between two places takes the smaller of their margins over its whole length. On a map with a sight range one such move can be long, so a parking place then narrows the margin far out on the road.
