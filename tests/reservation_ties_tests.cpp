@@ -1,5 +1,6 @@
 #include <kinetra/simulation/random.h>
 #include <kinetra/simulation/reservations.h>
+#include <kinetra/simulation/weighted_grid.h>
 
 #include <doctest/doctest.h>
 
@@ -235,4 +236,152 @@ TEST_CASE("ties by travel hold after a wait and give way to a faster route") {
         scene.places[right_of_east].y = std::nextafter(3.f, 4.f);
         CHECK(nodes_of(scene.route()) == std::vector<std::size_t>{0, right_of_east, 3, 4});
     }
+}
+
+TEST_CASE("ties by travel on a grid's roadmap give the grid's own route by travel") {
+    int found = 0, turning = 0;
+    for (std::uint32_t seed = 0; seed < 400; ++seed) {
+        CAPTURE(seed);
+        std::mt19937 random(seed);
+        const int columns = 4 + uniform_index(random, 8), rows = 4 + uniform_index(random, 8);
+        WeightedGrid grid({float(columns) * 10, float(rows) * 10}, {10, 10});
+        for (int cell = 0; cell < columns * rows; ++cell)
+            grid.block(cell, uniform_index(random, 5) == 0);
+        const Vec2 body{1, 1};
+        Roadmap roadmap;
+        for (int cell = 0; cell < columns * rows; ++cell)
+            roadmap.add_node(grid.center(cell));
+        for (int a = 0; a < columns * rows; ++a)
+            for (int b = a + 1; b < columns * rows; ++b)
+                if (std::abs(a % columns - b % columns) <= 1 && b / columns - a / columns <= 1 &&
+                    grid.clear(grid.center(a), grid.center(b), body))
+                    roadmap.add_edge(std::size_t(a), std::size_t(b));
+        const int start = uniform_index(random, columns * rows), goal = uniform_index(random, columns * rows);
+        if (start == goal || grid.blocked(start) || grid.blocked(goal))
+            continue;
+        const auto expected = grid.path(grid.center(start), grid.center(goal), body, RouteTies::travel);
+        const auto route = plan_route(roadmap, ReservationTable{},
+                                      {.start = std::size_t(start),
+                                       .goal = std::size_t(goal),
+                                       .speed = 10,
+                                       .shape = disc(0.5f),
+                                       .ties = RouteTies::travel});
+        REQUIRE(route.has_value() == !expected.empty());
+        if (!route)
+            continue;
+        std::vector<Vec2> places;
+        for (const std::size_t node : std::span(route->nodes).subspan(1))
+            places.push_back(roadmap.position(node));
+        CHECK_MESSAGE(places == expected, "The roadmap and the grid choose different ways");
+        ++found;
+        turning += places.size() > 3 ? 1 : 0;
+    }
+    CHECK(found > 200);
+    CHECK(turning > 100);
+}
+
+TEST_CASE("ties by travel turn with a scene by any angle, on the origin or beside it") {
+    int found = 0;
+    for (const float degrees : {15.f, 30.f, 61.7f})
+        for (const float offset : {0.f, 50.f})
+            for (std::uint32_t seed = 0; seed < 80; ++seed) {
+                CAPTURE(degrees);
+                CAPTURE(offset);
+                CAPTURE(seed);
+                const Scene base = lattice(seed);
+                Scene scene = base;
+                const double angle = double(degrees) * 3.14159265358979 / 180;
+                for (Vec2 &place : scene.places) {
+                    const double x = place.x, y = place.y;
+                    place = {float(x * std::cos(angle) - y * std::sin(angle) + offset),
+                             float(x * std::sin(angle) + y * std::cos(angle) + offset)};
+                }
+                const auto expected = base.route();
+                CHECK(nodes_of(scene.route()) == nodes_of(expected));
+                found += expected ? 1 : 0;
+            }
+    CHECK(found > 400);
+}
+
+TEST_CASE("ties by travel of a slow mover far from the origin stay inside the time tolerance") {
+    int found = 0, waits = 0;
+    for (std::uint32_t seed = 0; seed < 200; ++seed) {
+        CAPTURE(seed);
+        Scene scene = lattice(seed);
+        std::mt19937 random(seed);
+        constexpr float far = 16384, one_step = 1.f / 512, slower = 20;
+        for (Vec2 &place : scene.places)
+            place += Vec2{far + one_step * float(uniform_index(random, 5) - 2),
+                          far + one_step * float(uniform_index(random, 5) - 2)};
+        scene.speed /= slower;
+        for (Leg &leg : scene.legs)
+            leg.start *= slower, leg.end *= slower;
+        const auto by_index = scene.route(RouteTies::index), by_travel = scene.route();
+        REQUIRE(by_index.has_value() == by_travel.has_value());
+        if (!by_travel)
+            continue;
+        ++found;
+        CHECK(std::abs(by_travel->arrival - by_index->arrival) <= scene.time_tolerance);
+        const auto table = scene.table();
+        for (const TrajectorySegment &leg : by_travel->segments) {
+            CHECK_FALSE(table.conflicts(disc(scene.radius), leg));
+            const double way = std::hypot(double(leg.to.x) - leg.from.x, double(leg.to.y) - leg.from.y);
+            if (way > 0)
+                CHECK(std::abs(leg.end - leg.start - way / scene.speed) <= scene.time_tolerance);
+            else
+                ++waits;
+        }
+    }
+    CHECK(found > 150);
+    CHECK(waits > 20);
+}
+
+TEST_CASE("two movers that meet at an obstacle keep right by ties by travel and neither waits") {
+    Scene scene;
+    scene.places = {{0, 2}, {2, 0}, {2, 4}, {4, 2}};
+    scene.edges = {{0, 1}, {0, 2}, {1, 3}, {2, 3}};
+    scene.goal = 3;
+    scene.width = 4;
+    const double alone = 2 * std::sqrt(8.0);
+    for (int quarters = 0; quarters < 4; ++quarters) {
+        CAPTURE(quarters);
+        const auto first = scene.route();
+        REQUIRE(first);
+        CHECK(first->nodes == std::vector<std::size_t>{0, 2, 3});
+        ReservationTable table;
+        const auto leave = first->segments.front();
+        table.reserve(0, disc(scene.radius), std::array{leave, first->segments.back()});
+        const auto second =
+            plan_route(scene.roadmap(), table,
+                       {.start = 3, .goal = 0, .shape = disc(scene.radius), .ties = RouteTies::travel});
+        REQUIRE(second);
+        CHECK(second->nodes == std::vector<std::size_t>{3, 1, 0});
+        CHECK(second->arrival == doctest::Approx(alone).epsilon(1e-5));
+        CHECK(plan_route(scene.roadmap(), ReservationTable{},
+                         {.start = 3, .goal = 0, .shape = disc(scene.radius), .ties = RouteTies::travel})
+                  ->nodes == second->nodes);
+        scene = scene.turned();
+    }
+}
+
+TEST_CASE("a mover that steps aside and comes back does so by node number under either rule for ties") {
+    int aside = 0;
+    for (std::uint32_t seed = 0; seed < 250; ++seed) {
+        CAPTURE(seed);
+        Scene scene = lattice(seed);
+        scene.goal = scene.start;
+        const std::size_t neighbor = scene.start == 0 ? 1 : scene.start - 1;
+        scene.legs = {{0, neighbor, neighbor, 0, 3},
+                      {0, neighbor, scene.start, 3, 4},
+                      {0, scene.start, scene.start, 4, 6},
+                      {0, scene.start, neighbor, 6, 7}};
+        const auto by_index = scene.route(RouteTies::index), by_travel = scene.route();
+        REQUIRE(by_index.has_value() == by_travel.has_value());
+        if (!by_index)
+            continue;
+        CHECK(by_travel->arrival == doctest::Approx(by_index->arrival).epsilon(1e-6));
+        CHECK(by_travel->nodes == by_index->nodes);
+        aside += by_travel->nodes.size() > 2 ? 1 : 0;
+    }
+    CHECK(aside > 100);
 }
