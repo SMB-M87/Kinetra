@@ -673,11 +673,27 @@ void ReservationTable::append_safe_intervals(const ConvexShape &shape, float mar
         safe.push_back({time, infinity});
 }
 
+namespace {
+double rounding(const Roadmap &roadmap) {
+    double farthest = 0;
+    for (std::size_t node = 0; node < roadmap.node_count(); ++node) {
+        const Point at = point(roadmap.position(node));
+        farthest = std::max({farthest, std::abs(at.x), std::abs(at.y)});
+    }
+    return 4.0 * std::numeric_limits<float>::epsilon() * farthest;
+}
+}
+
 namespace detail {
 class SafeIntervalSearch {
   public:
     SafeIntervalSearch(const Roadmap &roadmap, const ReservationTable &table, const RouteRequest &request)
-        : roadmap_(roadmap), table_(table), request_(request), places_(roadmap.node_count()) {}
+        : roadmap_(roadmap), table_(table), request_(request), places_(roadmap.node_count()) {
+        if (by_travel()) {
+            rounding_ = rounding(roadmap);
+            tie_ = std::min(rounding_ / double(request.speed), table.settings().time_tolerance / 4);
+        }
+    }
 
     std::optional<PlannedRoute> run();
 
@@ -718,6 +734,7 @@ class SafeIntervalSearch {
     struct Reached {
         double arrival{infinity};
         std::size_t move{no_record};
+        std::size_t record{no_record};
     };
 
     std::span<const TimeInterval> intervals(std::size_t node);
@@ -738,28 +755,36 @@ class SafeIntervalSearch {
         double &to_goal = places_[node].to_goal;
         if (to_goal < 0)
             to_goal = travel(node, request_.goal);
-        return {arrival + to_goal, node, interval, arrival, move, departure, known};
+        return {arrival + std::max(to_goal - 2 * tie_, 0.0), node, interval, arrival, move, departure, known};
     }
     Reached &reached(const Open &open) { return reached_[places_[open.node].first + open.interval]; }
     bool beaten(const Open &open) {
         const Reached &best = reached(open);
+        if (by_travel())
+            return best.arrival + tie_ < open.arrival;
         return std::tie(best.arrival, best.move) < std::tie(open.arrival, open.move);
     }
     void push_exact(const Open &open) {
-        reached(open) = {open.arrival, open.move};
+        Reached &best = reached(open);
+        if (std::tie(open.arrival, open.move) < std::tie(best.arrival, best.move))
+            best = {open.arrival, open.move, best.record};
         open_.push(open);
     }
+    bool by_travel() const { return request_.ties == RouteTies::travel; }
+    bool more_rightward(std::size_t node, std::size_t other) const;
+    void take_tied_parent(std::size_t index, const Open &open);
     void open_edges(std::size_t node);
     void offer(std::size_t index);
     void enter(std::size_t node, std::size_t move);
     std::optional<Open> depart(const Open &open);
     std::size_t settle(const Open &open, std::size_t parent);
-    std::size_t settle_next();
+    std::size_t settle_next(double latest_estimate = infinity);
     PlannedRoute route(std::size_t last) const;
 
     const Roadmap &roadmap_;
     const ReservationTable &table_;
     const RouteRequest &request_;
+    double rounding_{}, tie_{};
     std::vector<Place> places_;
     std::vector<TimeInterval> intervals_;
     std::vector<Reached> reached_;
@@ -770,6 +795,26 @@ class SafeIntervalSearch {
     std::vector<std::pair<float, QueryMemory>> memories_;
     std::priority_queue<Open, std::vector<Open>, std::greater<>> open_;
 };
+
+bool SafeIntervalSearch::more_rightward(std::size_t node, std::size_t other) const {
+    const Point travelled =
+        point(roadmap_.position(request_.goal)) - point(roadmap_.position(request_.start));
+    const Point step = point(roadmap_.position(node)) - point(roadmap_.position(other));
+    const double rightward = cross(travelled, step);
+    if (std::abs(rightward) > rounding_ * (step.length() + travelled.length()))
+        return rightward > 0;
+    return dot(travelled, step) > 0;
+}
+
+void SafeIntervalSearch::take_tied_parent(std::size_t index, const Open &open) {
+    Record &record = records_[index];
+    const std::size_t parent = moves_[open.move].record;
+    if (open.departure < record.arrival &&
+        more_rightward(records_[parent].node, records_[record.parent].node)) {
+        record.parent = parent;
+        record.departure = open.departure;
+    }
+}
 
 std::span<const TimeInterval> SafeIntervalSearch::intervals(std::size_t node) {
     Place &place = places_[node];
@@ -877,14 +922,14 @@ PlannedRoute SafeIntervalSearch::route(std::size_t last) const {
 }
 
 std::size_t SafeIntervalSearch::settle(const Open &open, std::size_t parent) {
-    reached(open) = {open.arrival, open.move};
+    reached(open) = {open.arrival, open.move, records_.size()};
     records_.push_back({open.node, open.interval, open.arrival, parent, open.departure,
                         intervals(open.node)[open.interval].end});
     return records_.size() - 1;
 }
 
-std::size_t SafeIntervalSearch::settle_next() {
-    while (!open_.empty()) {
+std::size_t SafeIntervalSearch::settle_next(double latest_estimate) {
+    while (!open_.empty() && open_.top().estimate <= latest_estimate) {
         Open open = open_.top();
         open_.pop();
         if (open.known == Known::distance) {
@@ -902,6 +947,11 @@ std::size_t SafeIntervalSearch::settle_next() {
                 continue;
             }
             open = *exact;
+        }
+        const std::size_t settled = reached(open).record;
+        if (by_travel() && settled != no_record && records_[settled].arrival <= open.arrival + tie_) {
+            take_tied_parent(settled, open);
+            continue;
         }
         return settle(open, moves_[open.move].record);
     }
@@ -922,8 +972,12 @@ std::optional<PlannedRoute> SafeIntervalSearch::run() {
                                no_record);
     for (std::size_t expansions = 0; index != no_record; index = settle_next()) {
         const Record &record = records_[index];
-        if (record.node == request_.goal && record.latest == infinity)
+        if (record.node == request_.goal && record.latest == infinity) {
+            const double last_tied = record.arrival + tie_;
+            while (by_travel() && settle_next(last_tied) != no_record)
+                continue;
             return route(index);
+        }
         if (++expansions > request_.max_expansions)
             return std::nullopt;
         offer(index);

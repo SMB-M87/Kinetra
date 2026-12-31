@@ -195,6 +195,15 @@ WeightedGrid random_grid(std::mt19937 &random, int columns, int rows, float bloc
     return grid;
 }
 
+bool keeps_speed(const TrajectorySegment &segment, float speed, double tolerance) {
+    if (segment.from == segment.to)
+        return true;
+    const double way =
+        std::hypot(double(segment.to.x) - segment.from.x, double(segment.to.y) - segment.from.y);
+    const double rounding = 1e-15 * std::abs(segment.end);
+    return std::abs(segment.end - segment.start - way / speed) <= tolerance + rounding;
+}
+
 ReservationSettings settings_with(float clearance, double tolerance = 0.001) {
     ReservationSettings settings;
     settings.clearance = clearance;
@@ -1094,12 +1103,18 @@ TEST_CASE("a goal so far away that its distance swallows the arrival times hides
         RouteRequest request;
         request.goal = 5;
         request.shape = mover;
-        const auto route = plan_route(roadmap, table, request);
-        REQUIRE(route);
-        for (const TrajectorySegment &segment : route->segments)
-            CHECK_FALSE(table.conflicts(mover, segment));
-        if (distance <= 1e17f)
-            CHECK(route->nodes == std::vector<std::size_t>{0, 4, 2, 3, 5});
+        for (const RouteTies ties : {RouteTies::index, RouteTies::travel}) {
+            CAPTURE(int(ties));
+            request.ties = ties;
+            const auto route = plan_route(roadmap, table, request);
+            REQUIRE(route);
+            for (const TrajectorySegment &segment : route->segments) {
+                CHECK_FALSE(table.conflicts(mover, segment));
+                CHECK(keeps_speed(segment, request.speed, table.settings().time_tolerance));
+            }
+            if (distance <= 1e17f)
+                CHECK(route->nodes == std::vector<std::size_t>{0, 4, 2, 3, 5});
+        }
     }
 }
 
@@ -1107,7 +1122,7 @@ TEST_CASE("random routes to a goal at any distance pass through no reservation")
     std::mt19937 random(53);
     const Range coordinate{0, 6}, pause{0.5f, 4};
     const PlanningShape mover = disc(0.2f);
-    int found = 0, through = 0;
+    std::array<int, 2> found{}, through{}, off_speed{};
     for (int trial = 0; trial < 4000; ++trial) {
         const float distance = std::pow(10.0f, float(1 + trial % 30));
         Roadmap roadmap;
@@ -1136,16 +1151,28 @@ TEST_CASE("random routes to a goal at any distance pass through no reservation")
         RouteRequest request;
         request.goal = near;
         request.shape = mover;
-        const auto route = plan_route(roadmap, table, request);
-        if (!route)
-            continue;
-        ++found;
-        through += std::ranges::any_of(route->segments, [&](const TrajectorySegment &segment) {
-            return table.conflicts(mover, segment);
-        });
+        for (const RouteTies ties : {RouteTies::index, RouteTies::travel}) {
+            request.ties = ties;
+            const auto route = plan_route(roadmap, table, request);
+            if (!route)
+                continue;
+            const auto rule = std::size_t(ties);
+            ++found[rule];
+            through[rule] += std::ranges::any_of(route->segments, [&](const TrajectorySegment &segment) {
+                return table.conflicts(mover, segment);
+            });
+            off_speed[rule] += !std::ranges::all_of(route->segments, [&](const TrajectorySegment &segment) {
+                return keeps_speed(segment, request.speed, table.settings().time_tolerance);
+            });
+        }
     }
-    CHECK(found > 2000);
-    CHECK(through == 0);
+    for (const RouteTies ties : {RouteTies::index, RouteTies::travel}) {
+        CAPTURE(int(ties));
+        const auto rule = std::size_t(ties);
+        CHECK(found[rule] > 2000);
+        CHECK(through[rule] == 0);
+        CHECK(off_speed[rule] == 0);
+    }
 }
 
 TEST_CASE("prioritized fleets keep every pair of planned trajectories apart by the clearance") {
