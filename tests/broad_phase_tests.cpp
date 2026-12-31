@@ -433,6 +433,27 @@ TEST_CASE("a wide query asks for the area itself when the index rejects the wide
     }
 }
 
+TEST_CASE("a wide query over an index that scans oversized queries serves an area of any size") {
+    const float inf = std::numeric_limits<float>::infinity();
+    for (const auto &frame : frames) {
+        CAPTURE(frame.scale);
+        const auto boxes = pillars(frame, 10, 10);
+        SpatialGrid index(frame.scale, OversizedQuery::scanned);
+        index.rebuild(boxes);
+        WideQuery wide;
+        std::vector<std::size_t> result;
+        const float slack = 2 * frame.scale;
+        for (const Aabb area : {frame.box({12, 12}, {1, 1}), frame.box({0, 0}, {200, 200}),
+                                Aabb{frame.at({12, 12}), {inf, inf}}, Aabb{{-inf, -inf}, {inf, inf}},
+                                frame.box({5, 5}, {1, 1})}) {
+            CAPTURE(area.min.x);
+            CAPTURE(area.max.x);
+            wide.query(index, area, slack, result);
+            CHECK(result == asked(index, area));
+        }
+    }
+}
+
 TEST_CASE("a wide query rejects an invalid slack or area and keeps what it held") {
     const float nan = std::numeric_limits<float>::quiet_NaN();
     const float inf = std::numeric_limits<float>::infinity();

@@ -25,9 +25,12 @@ double floor_of(double value) {
 }
 }
 
-SpatialGrid::SpatialGrid(float size) : cell_size_(size), inverse_cell_size_(1 / double(size)) {
+SpatialGrid::SpatialGrid(float size, OversizedQuery oversized)
+    : cell_size_(size), inverse_cell_size_(1 / double(size)), oversized_(oversized) {
     if (!std::isfinite(size) || size <= 0)
         throw std::invalid_argument("Grid cell size must be finite and positive");
+    if (oversized != OversizedQuery::rejected && oversized != OversizedQuery::scanned)
+        throw std::invalid_argument("A spatial grid requires a known OversizedQuery");
 }
 
 SpatialGrid::CellRange SpatialGrid::cells(Aabb a) const {
@@ -179,6 +182,13 @@ void SpatialGrid::query(Aabb area, std::vector<std::size_t> &result) const {
             if (boxes[id].overlaps(a))
                 result.push_back(id);
     };
+    if (oversized_ == OversizedQuery::scanned && !clearly_within_limits(area)) {
+        if (!(area.min.x <= area.max.x) || !(area.min.y <= area.max.y))
+            throw std::invalid_argument("Invalid spatial query bounds");
+        result.clear();
+        scan();
+        return;
+    }
     if (storage_ == Storage::none) {
         if (!clearly_within_limits(area))
             cells(area);
