@@ -42,6 +42,7 @@ constexpr float guard_epsilons = 32;
 constexpr std::size_t max_polygon_vertices = 32;
 constexpr int trajectory_iterations = 48;
 constexpr double trajectory_progress = 1e-12;
+constexpr double farthest_float = std::numeric_limits<float>::max();
 
 struct Local {
     std::array<D2, max_polygon_vertices> points;
@@ -161,7 +162,18 @@ double guard(const AvoidanceAgent &agent, double reach) {
            (norm(wide(agent.position)) + agent.radius + reach);
 }
 
-ConvexShape swept_shape(const Local &core, D2 offset, D2 sweep) {
+D2 drawable_sweep(const Local &core, D2 offset, D2 sweep) {
+    double farthest = 0;
+    for (std::size_t i = 0; i < core.count; ++i) {
+        const D2 p = offset + core.points[i];
+        farthest = std::max({farthest, std::abs(p.x), std::abs(p.y)});
+    }
+    const double left = farthest_float - farthest;
+    const double longest = std::max(std::abs(sweep.x), std::abs(sweep.y));
+    return longest > left ? sweep * (left / (2 * longest)) : sweep;
+}
+ConvexShape swept_shape(const Local &core, D2 offset, D2 given) {
+    const D2 sweep = drawable_sweep(core, offset, given);
     ConvexShape shape;
     for (std::size_t i = 0; i < core.count; ++i) {
         const D2 p = offset + core.points[i];
@@ -320,18 +332,17 @@ Aabb bounds_of(const AvoidanceAgent &agent, const Local &core, const Reach &moti
     const double max_x = x + high.x + std::max(0.0, motion.sweep.x) + grow;
     const double min_y = y + low.y + std::min(0.0, motion.sweep.y) - grow;
     const double max_y = y + high.y + std::max(0.0, motion.sweep.y) + grow;
-    const auto down = [](double v) {
+    const auto down = [](double value) {
+        const double v = std::clamp(value, -farthest_float, farthest_float);
         const float f = float(v);
         return double(f) > v ? std::nextafter(f, -std::numeric_limits<float>::infinity()) : f;
     };
-    const auto up = [](double v) {
+    const auto up = [](double value) {
+        const double v = std::clamp(value, -farthest_float, farthest_float);
         const float f = float(v);
         return double(f) < v ? std::nextafter(f, std::numeric_limits<float>::infinity()) : f;
     };
-    const Aabb box{{down(min_x), down(min_y)}, {up(max_x), up(max_y)}};
-    if (!finite(box.min) || !finite(box.max))
-        throw std::invalid_argument("Guarantee bounds exceed numerical range");
-    return box;
+    return {{down(min_x), down(min_y)}, {up(max_x), up(max_y)}};
 }
 
 Aabb enclosing_bounds(const AvoidanceAgent &agent, float dt, const AvoidanceSettings &settings,
