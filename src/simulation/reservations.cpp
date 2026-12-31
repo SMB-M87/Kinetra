@@ -948,7 +948,8 @@ std::size_t SafeIntervalSearch::settle_next(double latest_estimate) {
             }
             open = *exact;
         }
-        if (const std::size_t settled = reached(open).record; by_travel() && settled != no_record) {
+        const std::size_t settled = reached(open).record;
+        if (by_travel() && settled != no_record && records_[settled].arrival <= open.arrival + tie_) {
             take_tied_parent(settled, open);
             continue;
         }
