@@ -25,6 +25,8 @@ Two things to know when you use it:
 
 With a handful of boxes the grid skips the squares and just tests every box, because that is faster.
 
+**An area far larger than the world.** Sometimes you ask about everything a body could reach, and that can be kilometers on a floor of a few meters. Such an area spans more squares than the grid accepts, and the query throws. For an index that gets such questions, pass `OversizedQuery::scanned` to the constructor. An area over the limit, even an infinite one, is then answered by testing every box: the same exact answer, only slower. The default, `OversizedQuery::rejected`, throws, so that a mistake in an area shows.
+
 A `World` keeps two of these, one for bodies that move and one for bodies that do not. You need the tools below only when you move bodies yourself, as i4sim does.
 
 ## Remembering the last tick
@@ -62,8 +64,8 @@ If the table also has to serve a route planner, let an [occupancy raster](Engine
 ## Edge cases
 
 - One box may cover at most 100,000 squares, at most 10^9 squares from the origin. That keeps a single broken box from eating all memory. `rebuild` refuses such a box, or one that is not finite or is inside out, and keeps the previous grid.
-- A query with a bad area throws and leaves your result list as it was.
+- The same limits hold for the area of a query, unless the grid was made with `OversizedQuery::scanned`. An area that holds a NaN or is inside out throws either way. A query that throws leaves your result list as it was.
 - `OverlapSweep` never refuses a box. A box with a NaN overlaps nothing.
 - Lists returned as a view are valid until the next call or rebuild.
-- `WideQuery` throws for a negative or nonfinite slack. When only the widened area is too large, it asks the grid for the exact area and keeps nothing.
+- `WideQuery` throws for a negative or nonfinite slack. When only the widened area is too large for a grid that rejects it, it asks for the exact area and keeps nothing. A grid that scans answers the widened area too, and that list is kept.
 - Every grid function throws when the number of cells does not equal rows times columns, or when the cell size is not finite and positive. `grid_length` also throws for a negative count, for more than 2^23 cells, and for a length no float can hold.
