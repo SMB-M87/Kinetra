@@ -42,7 +42,8 @@ flowchart LR
 The promise is that a pair that starts at least the clearance apart stays so, at every step size and every speed. It holds under these conditions, and the game must see to them:
 
 - **Everybody who cooperates runs it**, on the same snapshot, with the same `dt`, clearance, limits, braking and `displacement`.
-- **Each mover gets all neighbors it could meet.** `guarantee_bounds()` gives a box around everything a body can reach in one update and in braking after it. Two bodies whose boxes do not touch can ignore each other. `SweptNeighbors` finds the pairs.
+- **Each mover gets all neighbors it could meet.** `guarantee_bounds()` gives a box around everything a body can reach in one update and in braking after it. Two bodies whose boxes do not touch can ignore each other. `SweptNeighbors` finds the pairs. With weak braking or a high speed that box can be far larger than your world; it stays finite, but a `SpatialGrid` you ask about it must be made to [answer such an area](Engine-math-physics-broad-phase#a-grid-of-boxes).
+- **Braking does not get weaker under way.** A mover that could just stop in time no longer can once you lower `braking_deceleration`. The update still runs, but such a pair may touch, and your game's own contacts have to hold them.
 - **Movers move as announced**, and do not turn during the step.
 - **Everything else is fixed or keeps its velocity** during the update.
 
